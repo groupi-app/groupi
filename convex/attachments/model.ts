@@ -1,8 +1,8 @@
-import { type Infer, v } from 'convex/values';
+import { ConvexError, type Infer, v } from 'convex/values';
 
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { requireEventRole } from '../auth';
+import { getEventMembershipForPerson } from '../auth';
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 10;
@@ -88,7 +88,9 @@ export async function requireAttachmentParentAccess(
     const post = await ctx.db.get(parent.postId);
     if (!post) throw new Error('Attachment parent not found');
 
-    await requireEventRole(ctx, post.eventId, 'ATTENDEE');
+    if (!(await getEventMembershipForPerson(ctx, post.eventId, personId))) {
+      throw new ConvexError('Event membership required');
+    }
     if (requireParentAuthor && post.authorId !== personId) {
       throw new Error('You can only attach files to your own content');
     }
@@ -101,7 +103,9 @@ export async function requireAttachmentParentAccess(
   const post = await ctx.db.get(reply.postId);
   if (!post) throw new Error('Attachment parent not found');
 
-  await requireEventRole(ctx, post.eventId, 'ATTENDEE');
+  if (!(await getEventMembershipForPerson(ctx, post.eventId, personId))) {
+    throw new ConvexError('Event membership required');
+  }
   if (requireParentAuthor && reply.authorId !== personId) {
     throw new Error('You can only attach files to your own content');
   }

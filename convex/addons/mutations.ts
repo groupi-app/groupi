@@ -1,3 +1,4 @@
+import { setAddonDataForPerson, deleteAddonDataForPerson } from './data';
 import { mutation, type MutationCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
@@ -73,26 +74,6 @@ function areConfigsEqual(left: unknown, right: unknown): boolean {
         areConfigsEqual(leftRecord[key], rightRecord[key])
     )
   );
-}
-
-const RESERVED_PERSON_KEY_PREFIXES = ['response:', 'claims:'] as const;
-
-/**
- * Response and claim keys are identity-bearing records. Their person suffix
- * must always match the authenticated caller, including for moderators.
- */
-function requireOwnedReservedKey(key: string, personId: string): boolean {
-  for (const prefix of RESERVED_PERSON_KEY_PREFIXES) {
-    if (key.startsWith(prefix)) {
-      if (key.slice(prefix.length) !== personId) {
-        throw new Error(
-          'Reserved add-on data key must belong to the current user'
-        );
-      }
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -498,94 +479,10 @@ export const setAddonData = mutation({
     data: v.any(),
   },
   returns: v.object({ id: v.id('addonData'), created: v.boolean() }),
-  handler: async (ctx, { eventId, addonType, key, data }) => {
+  handler: async (ctx, args) => {
     const { person } = await requireAuth(ctx);
-
-    // Verify addon type is registered
-    const handler = getAddonHandler(addonType);
-    if (!handler) {
-      throw new Error(`Unknown add-on type: ${addonType}`);
-    }
-
-    // Verify membership
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', person._id).eq('eventId', eventId)
-      )
-      .first();
-    if (!membership) {
-      throw new Error('You are not a member of this event');
-    }
-
-    const isOwnedReservedKey = requireOwnedReservedKey(key, person._id);
-
-    // Verify addon is enabled
-    const addonConfig = await ctx.db
-      .query('eventAddonConfigs')
-      .withIndex('by_event_addon', q =>
-        q.eq('eventId', eventId).eq('addonType', addonType)
-      )
-      .first();
-    if (!addonConfig?.enabled) {
-      throw new Error(`Add-on ${addonType} is not enabled for this event`);
-    }
-
-    // Validate data size
-    validateDataSize(data);
-
-    const now = Date.now();
-
-    // Check for existing entry
-    const existing = await ctx.db
-      .query('addonData')
-      .withIndex('by_event_addon_key', q =>
-        q.eq('eventId', eventId).eq('addonType', addonType).eq('key', key)
-      )
-      .first();
-
-    let resultId: Id<'addonData'>;
-    let created;
-
-    if (existing) {
-      // Only the creator or a MODERATOR+ can update existing entries
-      const isCreator = existing.createdBy === person._id || isOwnedReservedKey;
-      if (!isCreator) {
-        await requireEventRole(ctx, eventId, 'MODERATOR');
-      }
-
-      await ctx.db.patch(existing._id, {
-        data,
-        ...(isOwnedReservedKey && { createdBy: person._id }),
-        updatedAt: now,
-      });
-      resultId = existing._id;
-      created = false;
-    } else {
-      resultId = await ctx.db.insert('addonData', {
-        eventId,
-        addonType,
-        key,
-        data,
-        createdBy: person._id,
-        createdAt: now,
-        updatedAt: now,
-      });
-      created = true;
-    }
-
-    // Dispatch onDataSubmitted lifecycle to all enabled addons of this type
-    await dispatchSingleAddonLifecycle(
-      ctx,
-      eventId,
-      addonType,
-      'onDataSubmitted',
-      undefined,
-      undefined,
-      { key, data, submitterId: person._id }
-    );
-
-    return { id: resultId, created };
+    const { id, created } = await setAddonDataForPerson(ctx, person._id, args);
+    return { id, created };
   },
 });
 
@@ -601,41 +498,9 @@ export const deleteAddonData = mutation({
     key: v.string(),
   },
   returns: successValidator,
-  handler: async (ctx, { eventId, addonType, key }) => {
+  handler: async (ctx, args) => {
     const { person } = await requireAuth(ctx);
-
-    // Verify membership first
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', person._id).eq('eventId', eventId)
-      )
-      .first();
-    if (!membership) {
-      throw new Error('You are not a member of this event');
-    }
-
-    const isOwnedReservedKey = requireOwnedReservedKey(key, person._id);
-
-    const entry = await ctx.db
-      .query('addonData')
-      .withIndex('by_event_addon_key', q =>
-        q.eq('eventId', eventId).eq('addonType', addonType).eq('key', key)
-      )
-      .first();
-
-    if (!entry) {
-      return { success: true };
-    }
-
-    // Only the creator or a MODERATOR+ can delete
-    const isCreator = entry.createdBy === person._id || isOwnedReservedKey;
-    if (!isCreator) {
-      await requireEventRole(ctx, eventId, 'MODERATOR');
-    }
-
-    await ctx.db.delete(entry._id);
-    return { success: true };
+    return deleteAddonDataForPerson(ctx, person._id, args);
   },
 });
 

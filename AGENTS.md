@@ -56,6 +56,14 @@ convex/{domain}/
   mutations.ts  # Write operations
 ```
 
+Reusable operations belong to the domain (`writes.ts`, `management.ts`, or a
+focused model). Native functions and domain `rest.ts` modules adapt verified
+identity to those operations. REST version folders own HTTP routes and schemas;
+domains must not import them. Shared REST authentication lives in `convex/api/`.
+Enforce the actor's permissions inside each write transaction; an HTTP preflight
+query is insufficient. Preserve public native function paths and versioned wire
+contracts when moving implementations. See `docs/adr/0003-domain-owned-backend-operations.md`.
+
 ### Key Tables
 
 - `persons` - App profiles (linked to Better Auth users via `userId` string)
@@ -88,6 +96,18 @@ import { Button } from '@/components/ui/button';
 // Use platform abstractions
 import { navigation, toast } from '@groupi/shared/platform';
 ```
+
+Workspace consumers use shared package source exports. Use pnpm for packaging;
+publication overrides provide compiled JavaScript and declarations. Read
+`docs/workspace-source-ownership-design.md` before changing resolution or generated
+output policy.
+
+### GDL ownership
+
+Use `@groupi/shared/gdl` for parsing with explicit `{ referenceDate, timeZone }`.
+Web and mobile supply the device zone; REST defaults omitted `timezone` to UTC.
+Keep grammar and timezone behavior in the focused shared module and its
+conformance suite. See `docs/shared-gdl-design.md` before changing date semantics.
 
 ## Feature Development Order
 
@@ -182,6 +202,12 @@ A three-layer token system ensures visual consistency:
 Run `pnpm lint:tokens` to check for violations.
 
 ### Atomic Component Architecture
+
+Application features own their UI, hooks, supporting logic, and tests under
+`packages/web/features/<feature>/`. Routes compose public feature entry points;
+reusable UI stays in the atomic design system below. Add-ons are the first migrated
+feature, with ESLint enforcing private imports and runtime/authoring separation.
+See `docs/adr/0002-feature-owned-application-modules.md` for the ownership decision.
 
 Components are organized by complexity:
 

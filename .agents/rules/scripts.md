@@ -229,7 +229,7 @@ Deploys Convex functions and schema to production.
 
 ### `pnpm generate`
 
-**Command:** `pnpx convex codegen`
+**Command:** `node scripts/convex-codegen.mjs`
 
 Regenerates Convex TypeScript types without starting the development server. Updates files in `convex/_generated/` based on your current schema and functions.
 
@@ -543,3 +543,15 @@ pnpm format       # Format all files
 pnpm build              # Build web and shared packages
 pnpm convex:deploy      # Deploy Convex to production
 ```
+
+## Workspace source and packaging
+
+Applications and checks consume shared TypeScript through package exports. Run
+`pnpm check:workspace-source` to verify resolution without compiling shared.
+Use `pnpm generate` for canonical Convex contracts; its wrapper anchors the CLI
+at the repository root even when a package invokes it.
+
+Distribution uses pnpm publication overrides. CI compiles shared, runs `pnpm
+pack`, and passes the tarball to `scripts/check-shared-package.mjs` to verify
+compiled exports. Agents validate source with permitted checks and leave this
+compilation to CI under the build restrictions above.
