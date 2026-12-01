@@ -4,6 +4,7 @@ import {
   ScrollView,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
+  type ScrollViewProps,
 } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { Text } from '@/components/ui/text';
@@ -16,6 +17,7 @@ interface DetailScreenTemplateProps {
   children: ReactNode;
   floatingAction?: ReactNode;
   scrollable?: boolean;
+  keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   className?: string;
 }
@@ -26,6 +28,7 @@ export function DetailScreenTemplate({
   children,
   floatingAction,
   scrollable = true,
+  keyboardShouldPersistTaps,
   onScroll,
   className,
 }: DetailScreenTemplateProps) {
@@ -47,6 +50,7 @@ export function DetailScreenTemplate({
         <ScrollView
           className='flex-1'
           contentContainerClassName='px-4 pb-24'
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
           onScroll={onScroll}
           scrollEventThrottle={16}
         >

@@ -277,7 +277,7 @@ it('pages shared logistics without participant queries or unsupported admission 
     </ConvexProvider>
   );
   expect(
-    screen.getByText('No active Events on this page.')
+    screen.getByText('No upcoming or undated events to show.')
   ).toBeInTheDocument();
   await userEvent
     .setup()
@@ -347,7 +347,7 @@ it('recovers a revoked query through the accessible retry action', async () => {
     .setup()
     .click(screen.getByRole('button', { name: 'Retry Event sharing' }));
   expect(
-    await screen.findByText('No active Events on this page.')
+    await screen.findByText('No upcoming or undated events to show.')
   ).toBeInTheDocument();
   mounted.unmount();
   await client.close();
@@ -454,7 +454,7 @@ it('shows loading without implying a missing Event list', async () => {
     'Loading Group-shared Events'
   );
   expect(
-    screen.queryByText('No active Events on this page.')
+    screen.queryByText('No upcoming or undated events to show.')
   ).not.toBeInTheDocument();
   mounted.unmount();
   await client.close();
@@ -507,4 +507,29 @@ it('pages server-filtered Groups and removes revoked options without dropping th
   expect(mutation).not.toHaveBeenCalled();
   mounted.unmount();
   await client.close();
+});
+
+it('links event creators from the events section to the group-specific form', () => {
+  const { client } = fixture({
+    'groupEventAudiences/queries:listGroupSharedEvents': {
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    },
+  });
+  const mounted = render(
+    <ConvexProvider client={client}>
+      <GroupSharedEvents groupId={groupId} />
+    </ConvexProvider>
+  );
+  expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
+  mounted.rerender(
+    <ConvexProvider client={client}>
+      <GroupSharedEvents groupId={groupId} canCreate />
+    </ConvexProvider>
+  );
+  expect(screen.getByRole('link', { name: 'Create event' })).toHaveAttribute(
+    'href',
+    '/create/group/group-one'
+  );
 });

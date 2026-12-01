@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import type { Id } from '@/convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,14 +10,19 @@ import {
 } from '@/hooks/convex/use-group-event-audiences';
 import { GroupPagination } from './group-pagination';
 import { AudienceBoundary } from './audience-boundary';
-export function GroupSharedEvents({ groupId }: { groupId: Id<'groups'> }) {
+type GroupSharedEventsProps = { groupId: Id<'groups'>; canCreate?: boolean };
+
+export function GroupSharedEvents({
+  groupId,
+  canCreate,
+}: GroupSharedEventsProps) {
   return (
     <AudienceBoundary key={groupId}>
-      <SharedEvents groupId={groupId} />
+      <SharedEvents groupId={groupId} canCreate={canCreate} />
     </AudienceBoundary>
   );
 }
-function SharedEvents({ groupId }: { groupId: Id<'groups'> }) {
+function SharedEvents({ groupId, canCreate }: GroupSharedEventsProps) {
   const [cursor, setCursor] = useState<string | null>(null),
     [busy, setBusy] = useState<Id<'events'> | null>(null),
     [message, setMessage] = useState(''),
@@ -31,20 +37,29 @@ function SharedEvents({ groupId }: { groupId: Id<'groups'> }) {
       className='space-y-4'
       aria-labelledby='group-shared-events-heading'
     >
-      <h2
-        id='group-shared-events-heading'
-        className='font-heading text-xl font-semibold'
-      >
-        Group-shared Events
-      </h2>
-      <p className='max-w-2xl text-sm leading-relaxed text-muted-foreground'>
-        Events shared with this Group.
-      </p>
+      <div className='flex flex-wrap items-center justify-between gap-3'>
+        <h2
+          id='group-shared-events-heading'
+          className='font-heading text-xl font-semibold'
+        >
+          Events
+        </h2>
+        {canCreate && (
+          <Button asChild>
+            <Link href={`/create/group/${groupId}`}>
+              <Plus aria-hidden='true' className='size-4' />
+              Create event
+            </Link>
+          </Button>
+        )}
+      </div>
       {events === undefined ? (
         <p role='status'>Loading Group-shared Events…</p>
       ) : (
         <>
-          {events.page.length === 0 && <p>No active Events on this page.</p>}
+          {events.page.length === 0 && (
+            <p>No upcoming or undated events to show.</p>
+          )}
           <ul className='grid gap-4 sm:grid-cols-2'>
             {events.page.map(({ event, canWithdraw }) => (
               <li
