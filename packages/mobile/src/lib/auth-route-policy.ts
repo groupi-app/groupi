@@ -48,12 +48,18 @@ export function getAuthRouteDecision({
   pathname,
   returnTo,
 }: AuthRouteState): AuthRouteDecision {
-  if (isLoading) return { kind: 'loading' };
-
   const isAuthRoute = rootSegment === '(auth)';
   const isInviteRoute = rootSegment === 'invite' || rootSegment === 'g';
   const isEventPreview =
     rootSegment === 'event' && /^\/event\/[^/?#]+\/preview$/.test(pathname);
+
+  // A signed-out session refresh can run when the user returns from email.
+  // Keep sign-in mounted so the in-progress code entry survives the refresh.
+  if (!isAuthenticated && isAuthRoute && pathname === '/sign-in') {
+    return { kind: 'allow' };
+  }
+
+  if (isLoading) return { kind: 'loading' };
 
   if (!isAuthenticated) {
     if (isAuthRoute || isInviteRoute || isEventPreview)
