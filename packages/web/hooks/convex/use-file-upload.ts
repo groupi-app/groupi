@@ -397,7 +397,7 @@ export function useAttachments() {
         );
 
         try {
-          const uploadUrl = await generateUploadUrl();
+          const uploadUrl = await generateUploadUrl({});
 
           const response = await fetch(uploadUrl, {
             method: 'POST',
