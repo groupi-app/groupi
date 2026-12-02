@@ -260,6 +260,16 @@ export default defineSchema({
     .index('by_groupId', ['groupId'])
     .index('by_groupId_and_kind', ['groupId', 'kind'])
     .index('by_creatorId', ['creatorId']),
+  contentFeedToolPins: defineTable({
+    toolId: v.id('groupTools'),
+    groupId: v.optional(v.id('groups')),
+    eventId: v.optional(v.id('events')),
+    pinnedAt: v.optional(v.number()),
+    pinRevision: v.number(),
+  })
+    .index('by_toolId', ['toolId'])
+    .index('by_groupId_and_pinnedAt', ['groupId', 'pinnedAt'])
+    .index('by_eventId_and_pinnedAt', ['eventId', 'pinnedAt']),
   groupLists: defineTable({
     ...groupListOptionFields,
     toolId: v.id('groupTools'),

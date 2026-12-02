@@ -1,5 +1,5 @@
 import { postControls, controlFields, pinnedPosts } from './controls';
-import { postDocument } from './model';
+import { eventFeedPost, presentEventFeedPost } from './feedPresentation';
 import { requireDiscussionRole } from '../lib/discussionAccess';
 import { requireEventPost } from '../lib/discussionAccess';
 import { requireNoEventExclusion } from '../groups/exclusions';
@@ -572,45 +572,9 @@ export const getPostReplies = query({
   },
 });
 
-const pinnedUser = v.object({
-  _id: v.string(),
-  name: v.union(v.string(), v.null()),
-  username: v.union(v.string(), v.null()),
-  email: v.union(v.string(), v.null()),
-  image: v.union(v.string(), v.null()),
-});
-const pinnedFeedPost = v.object({
-  ...postDocument.fields,
-  eventId: v.id('events'),
-  ...controlFields,
-  author: v.union(
-    v.object({
-      kind: v.union(v.literal('user'), v.literal('integration')),
-      user: pinnedUser,
-      person: v.object({
-        _id: v.union(v.id('persons'), v.id('authorizationPrincipals')),
-        user: pinnedUser,
-      }),
-    }),
-    v.null()
-  ),
-  replyCount: v.number(),
-  recentReplyAuthors: v.array(
-    v.object({
-      id: v.string(),
-      kind: v.union(v.literal('user'), v.literal('integration')),
-      _creationTime: v.number(),
-      user: v.object({
-        name: v.union(v.string(), v.null()),
-        email: v.string(),
-        image: v.union(v.string(), v.null()),
-      }),
-    })
-  ),
-});
 export const getPinnedEventPosts = query({
   args: { eventId: v.id('events') },
-  returns: v.array(pinnedFeedPost),
+  returns: v.array(eventFeedPost),
   handler: async (ctx, { eventId }) => {
     const { person } = await requireAuth(ctx);
     const membership = await requireDiscussionRole(
@@ -620,57 +584,14 @@ export const getPinnedEventPosts = query({
       'ATTENDEE'
     );
     return Promise.all(
-      (await pinnedPosts(ctx, { eventId })).map(async storedPost => {
-        const post = requireEventPost(storedPost);
-        const actor = await getDiscussionActorWithUser(ctx, post.authorId);
-        const user = actor
-          ? {
-              _id: actor.user._id,
-              name: actor.user.name ?? null,
-              username: actor.user.username ?? null,
-              email: actor.user.email ?? null,
-              image: actor.user.image ?? null,
-            }
-          : null;
-        const replies = await ctx.db
-          .query('replies')
-          .withIndex('by_post', q => q.eq('postId', post._id))
-          .order('desc')
-          .collect();
-        const seen = new Set<string>();
-        const recentReplyAuthors = [];
-        for (const reply of replies) {
-          if (seen.has(reply.authorId)) continue;
-          seen.add(reply.authorId);
-          const by = await getDiscussionActorWithUser(ctx, reply.authorId);
-          if (by)
-            recentReplyAuthors.push({
-              id: String(reply.authorId),
-              kind: by.kind,
-              _creationTime: reply._creationTime,
-              user: {
-                name: by.user.name ?? null,
-                email: by.user.email ?? '',
-                image: by.user.image ?? null,
-              },
-            });
-          if (recentReplyAuthors.length === 3) break;
-        }
-        return {
-          ...post,
-          ...postControls(post, person._id, membership.role !== 'ATTENDEE'),
-          author:
-            actor && user
-              ? {
-                  kind: actor.kind,
-                  user,
-                  person: { _id: actor.person._id, user },
-                }
-              : null,
-          replyCount: replies.length,
-          recentReplyAuthors,
-        };
-      })
+      (await pinnedPosts(ctx, { eventId })).map(post =>
+        presentEventFeedPost(
+          ctx,
+          person._id,
+          membership.role !== 'ATTENDEE',
+          post
+        )
+      )
     );
   },
 });
