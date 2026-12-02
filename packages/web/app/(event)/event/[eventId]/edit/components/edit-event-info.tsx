@@ -160,9 +160,10 @@ export default function EditEventInfo({
 
       if (imageFile) {
         // Upload new file
-        const uploadResult = await uploadFile(imageFile);
+        const uploadResult = await uploadFile(imageFile, message =>
+          toast.error(message)
+        );
         if (!uploadResult) {
-          toast.error('Failed to upload image.');
           return;
         }
         imageStorageId = uploadResult.storageId as Id<'_storage'>;

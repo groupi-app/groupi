@@ -121,9 +121,10 @@ export function NewEventReview({ onBack }: NewEventReviewProps) {
     try {
       let imageStorageId: string | undefined;
       if (imageFile) {
-        const uploadResult = await uploadFile(imageFile);
+        const uploadResult = await uploadFile(imageFile, message =>
+          toast.error(message)
+        );
         if (!uploadResult) {
-          toast.error('Failed to upload image.');
           setIsSaving(false);
           return;
         }

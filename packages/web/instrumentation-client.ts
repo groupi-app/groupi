@@ -18,8 +18,9 @@ Sentry.init({
   tracePropagationTargets: [
     // Match Convex endpoints
     /\.convex\.cloud/,
-    // Match API routes except auth
-    /\/api\/(?!auth)/,
+    // Match same-origin API paths except auth. Anchoring prevents Convex storage
+    // upload URLs from receiving tracing headers that their CORS policy rejects.
+    /^\/api\/(?!auth)/,
   ],
 
   tracesSampleRate: isDev ? 1 : 0.2,

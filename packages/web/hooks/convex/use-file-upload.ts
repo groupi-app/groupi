@@ -4,17 +4,9 @@ import { useMutation } from 'convex/react';
 import { useState, useCallback } from 'react';
 import { Id } from '@/convex/_generated/dataModel';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let fileMutations: any;
+import { api } from '@/convex/_generated/api';
 
-function initApi() {
-  if (!fileMutations) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { api } = require('@/convex/_generated/api');
-    fileMutations = api.files?.mutations ?? {};
-  }
-}
-initApi();
+const fileMutations = api.files.mutations;
 
 // File limits (matching Convex mutations)
 export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
@@ -83,14 +75,15 @@ export function validateFile(file: File): { valid: boolean; error?: string } {
   if (file.size > MAX_FILE_SIZE) {
     return {
       valid: false,
-      error: `File "${file.name}" is too large. Maximum size is ${MAX_FILE_SIZE / 1024 / 1024}MB.`,
+      error: `This file is too large. Choose a file that is ${MAX_FILE_SIZE / 1024 / 1024} MB or smaller, or compress it and try again.`,
     };
   }
 
   if (!ALL_ALLOWED_TYPES.includes(file.type)) {
     return {
       valid: false,
-      error: `File type "${file.type}" is not allowed for "${file.name}".`,
+      error:
+        'This file format is not supported. For a cover photo, save it as a JPG, PNG, GIF, WebP, or SVG and try again.',
     };
   }
 
@@ -173,11 +166,15 @@ export function useFileUpload() {
   const [isUploading, setIsUploading] = useState(false);
 
   const uploadFile = useCallback(
-    async (file: File): Promise<UploadResult | null> => {
+    async (
+      file: File,
+      onError?: (message: string) => void
+    ): Promise<UploadResult | null> => {
       // Validate file
       const validation = validateFile(file);
       if (!validation.valid) {
         console.error(validation.error);
+        onError?.(validation.error!);
         return null;
       }
 
@@ -200,7 +197,16 @@ export function useFileUpload() {
         });
 
         if (!response.ok) {
-          throw new Error(`Upload failed: ${response.statusText}`);
+          const message =
+            response.status === 413
+              ? 'This file is too large. Choose a file that is 10 MB or smaller, or compress it and try again.'
+              : response.status === 415
+                ? 'This file format could not be uploaded. For a cover photo, save it as a JPG, PNG, GIF, WebP, or SVG and try again.'
+                : response.status === 401 || response.status === 403
+                  ? 'Your upload could not be authorized. Refresh the page, sign in again if needed, and retry.'
+                  : 'The upload could not be completed. Please try again in a few minutes.';
+          onError?.(message);
+          return null;
         }
 
         // Step 3: Get the storage ID from the response
@@ -216,6 +222,11 @@ export function useFileUpload() {
         };
       } catch (error) {
         console.error('File upload failed:', error);
+        onError?.(
+          error instanceof TypeError
+            ? 'The upload could not connect to Groupi. Check your internet connection and try again.'
+            : 'The upload could not be completed. Check your connection and try again. If it keeps failing, try again in a few minutes.'
+        );
         return null;
       } finally {
         setIsUploading(false);

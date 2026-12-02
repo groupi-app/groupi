@@ -8,6 +8,7 @@ vi.mock('@/hooks/convex/use-file-upload', () => ({
     uploadFile: vi.fn(),
     isUploading: false,
   }),
+  MAX_FILE_SIZE: 10 * 1024 * 1024,
   ALLOWED_MIME_TYPES: {
     IMAGE: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
   },
@@ -176,6 +177,40 @@ describe('EventImageUpload', () => {
       fireEvent.change(fileInput);
 
       // Should not be called because the file type is not allowed
+      expect(mockOnFileChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Choose a JPG, PNG, GIF, WebP, or SVG'
+      );
+    });
+
+    it('explains the size limit and clears the error when a valid photo is selected', () => {
+      render(<EventImageUpload onFileChange={mockOnFileChange} />);
+      const fileInput = document.querySelector('input[type="file"]')!;
+      const oversized = new File(['test'], 'large.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(oversized, 'size', { value: 10 * 1024 * 1024 + 1 });
+      fireEvent.change(fileInput, { target: { files: [oversized] } });
+      expect(mockOnFileChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent('10 MB or smaller');
+
+      const valid = new File(['test'], 'small.jpg', { type: 'image/jpeg' });
+      fireEvent.change(fileInput, { target: { files: [valid] } });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockOnFileChange).toHaveBeenCalledWith(valid);
+    });
+
+    it('explains unsupported formats dropped onto the picker', () => {
+      render(<EventImageUpload onFileChange={mockOnFileChange} />);
+      const dropZone = screen
+        .getByText('Add a cover image')
+        .closest('[class*="border-dashed"]')!;
+      fireEvent.drop(dropZone, {
+        dataTransfer: {
+          files: [new File(['test'], 'photo.heic', { type: 'image/heic' })],
+        },
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Choose a JPG, PNG, GIF, WebP, or SVG'
+      );
       expect(mockOnFileChange).not.toHaveBeenCalled();
     });
   });
