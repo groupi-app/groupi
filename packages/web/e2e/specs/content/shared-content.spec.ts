@@ -229,6 +229,10 @@ for (const narrow of [false, true]) {
     let eventId: Id<'events'> | undefined;
     let groupId: Id<'groups'> | undefined;
     const errors = manifest.diagnostics.pageErrors;
+    // Exclude Vercel's injected preview toolbar from the application journey.
+    await page.route('https://vercel.live/_next-live/feedback/**', route =>
+      route.abort('blockedbyclient')
+    );
     page.on('pageerror', error => {
       errors.push(
         redact(
