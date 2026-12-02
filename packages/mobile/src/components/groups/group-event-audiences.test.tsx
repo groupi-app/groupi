@@ -31,6 +31,8 @@ const external = vi.hoisted(() => ({
   watches: vi.fn(),
   mutation: vi.fn(),
   push: vi.fn(),
+  menu: vi.fn(),
+  confirm: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
 vi.unmock('react');
@@ -43,6 +45,13 @@ vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
 }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: external.menu }),
+}));
+vi.mock('../ui/confirm-dialog', () => ({
+  showConfirmDialog: external.confirm,
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
 vi.mock('expo-router', () => ({
   router: { push: external.push, back: vi.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({ groupId: 'group-123', eventId: 'event-123' }),
@@ -250,7 +259,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
     });
     expect(texts(m!)).toContain('Date not yet chosen');
     expect(texts(m!)).toContain('Riverside park');
-    await press(m!, 'View logistics for Park picnic');
+    await press(m!, 'Open Park picnic');
     expect(external.push).toHaveBeenCalledWith('/event/event-123/preview');
     expect(external.mutation).not.toHaveBeenCalled();
     expect(
@@ -279,15 +288,26 @@ describe('native Group Event audiences via production SDK and provider', () => {
     await act(async () => {
       m = renderer.create(screen(GroupSharedEventsScreen));
     });
-    await press(m!, 'Withdraw Group audience for Park picnic');
+    await press(m!, 'Options for Park picnic');
+    const option = external.menu.mock.calls[0][0].options[0];
+    expect(option.label).toBe('Stop sharing');
+    option.onPress();
+    expect(external.mutation).not.toHaveBeenCalled();
+    const confirmation = external.confirm.mock.calls[0][0];
+    expect(confirmation).toMatchObject({
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Stop sharing',
+      message: expect.stringContaining('existing RSVPs'),
+    });
+    await act(async () => confirmation.onConfirm());
     expect(external.mutation).toHaveBeenCalledWith(
       'groupEventAudiences/mutations:withdrawGroupEventAudience',
       { eventId: 'event-123', groupId: 'group-123' }
     );
     external.events = [];
     await notify();
-    expect(control(m!, 'View logistics for Park picnic')).toBeUndefined();
-    expect(texts(m!)).toContain('No shared Events on this page.');
+    expect(control(m!, 'Open Park picnic')).toBeUndefined();
+    expect(texts(m!)).toContain('No upcoming shared events.');
     await act(async () => m!.unmount());
   });
   it('recovers denied current onboarding/access through a mounted boundary without leaking cached logistics', async () => {
@@ -303,7 +323,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
     external.error = false;
     external.events = [{ event, canWithdraw: false }];
     await press(m!, 'Retry shared Event access');
-    expect(control(m!, 'View logistics for Park picnic')).toBeDefined();
+    expect(control(m!, 'Open Park picnic')).toBeDefined();
     await act(async () => m!.unmount());
   });
   it('removes cached logistics immediately when the current Group read grant is lost', async () => {
@@ -312,10 +332,10 @@ describe('native Group Event audiences via production SDK and provider', () => {
     await act(async () => {
       m = renderer.create(screen(GroupSharedEventsScreen));
     });
-    expect(control(m!, 'View logistics for Park picnic')).toBeDefined();
+    expect(control(m!, 'Open Park picnic')).toBeDefined();
     external.error = true;
     await notify();
-    expect(control(m!, 'View logistics for Park picnic')).toBeUndefined();
+    expect(control(m!, 'Open Park picnic')).toBeUndefined();
     expect(texts(m!)).toContain(
       'Shared Events unavailable. Your access may have changed.'
     );
@@ -353,7 +373,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
     expect(control(m!, 'Next Group shared Events page')).toBeUndefined();
     external.loading = false;
     await notify();
-    expect(texts(m!)).toContain('No shared Events on this page.');
+    expect(texts(m!)).toContain('No upcoming shared events.');
     expect(control(m!, 'Next Group shared Events page')).toBeDefined();
     await act(async () => m!.unmount());
   });

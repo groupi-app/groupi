@@ -41,7 +41,7 @@ export function GroupInvitationCard({
         const result = await accept({ inviteId: invite.inviteId });
         setResolvedStatus(result.status);
         router.replace(
-          result.joiningQuestionnaire.shouldPrompt
+          result.joiningQuestionnaire.requiresCompletion
             ? `/groups/${result.groupId}/questionnaire`
             : `/groups/${result.groupId}`
         );
@@ -129,17 +129,12 @@ export function GroupInvitationCard({
               </Button>
             ) : null}
           </>
-        ) : (
+        ) : invite.available ? (
           <>
-            {!invite.available ? (
-              <Text className='text-muted-foreground'>
-                This invitation is currently unavailable.
-              </Text>
-            ) : null}
             <Button
               accessibilityLabel={`Accept invitation to ${invite.group.name}`}
               onPress={() => respond('accept')}
-              disabled={busy || !invite.available}
+              disabled={busy}
               isLoading={busy}
             >
               Accept
@@ -153,6 +148,10 @@ export function GroupInvitationCard({
               Decline
             </Button>
           </>
+        ) : (
+          <Text className='text-muted-foreground'>
+            This invitation is currently unavailable.
+          </Text>
         )
       ) : null}
       {error ? (
