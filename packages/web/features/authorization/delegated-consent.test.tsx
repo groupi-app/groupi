@@ -1,5 +1,6 @@
-import { expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { StrictMode } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMutation, useQuery } from 'convex/react';
 import { DelegatedConsent } from './delegated-consent';
@@ -8,10 +9,19 @@ vi.mock('@/convex/_generated/api', () => ({
     auth: { queries: { getCurrentUser: 'current-user' } },
     delegatedApps: {
       queries: { getConsentRequest: 'request' },
-      mutations: { approveConsent: 'approve', denyConsent: 'deny' },
+      hosted: { getAppearance: 'appearance' },
+      mutations: {
+        approveConsent: 'approve',
+        denyConsent: 'deny',
+        resumeConsent: 'resume',
+      },
     },
   },
 }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
 it('shows the exact requested actions checked and disabled without granting before Allow', async () => {
   mockConsent(consentRequest());
   const approve = vi.fn().mockRejectedValue(new Error('Stop continuation'));
@@ -50,6 +60,8 @@ it('requires explicit background consent and shows the instance, account, app an
     purpose: 'Show events',
     requestedScopes: ['openid', 'events.read', 'offline_access'],
     requestedActions: ['events.read'],
+    canResume: false,
+    forceLogin: false,
     account: { displayName: 'Alice' },
     events: [{ _id: 'e-1', title: 'Dinner' }],
     expiresAt: Date.now() + 60000,
@@ -90,6 +102,8 @@ const consentRequest = () => ({
     'offline_access',
   ],
   requestedActions: ['identity.email', 'events.read'],
+  canResume: false,
+  forceLogin: false,
   account: { displayName: 'Alice' },
   events: [{ _id: 'e-1', title: 'Dinner' }],
   expiresAt: Date.now() + 60000,
@@ -493,3 +507,158 @@ it.each(['account', 'interaction'])(
     }
   }
 );
+
+function mockNavigation() {
+  const assign = vi.fn();
+  const originalWindow = window;
+  vi.stubGlobal(
+    'window',
+    new Proxy(originalWindow, {
+      get(target, key) {
+        return key === 'location' ? { assign } : Reflect.get(target, key);
+      },
+    })
+  );
+  return assign;
+}
+
+function mockResume(result: { resumeUrl: string } | null | Error) {
+  const resume =
+    result instanceof Error
+      ? vi.fn().mockRejectedValue(result)
+      : vi.fn().mockResolvedValue(result);
+  const approve = vi
+    .fn()
+    .mockRejectedValue(new Error('Stop manual continuation'));
+  const deny = vi.fn();
+  vi.mocked(useMutation).mockImplementation(reference => {
+    if (reference === ('resume' as never)) return resume as never;
+    if (reference === ('approve' as never)) return approve as never;
+    return deny as never;
+  });
+  return { resume, approve, deny };
+}
+
+it('returns through saved consent once under StrictMode without requiring another Allow decision', async () => {
+  mockConsent({ ...consentRequest(), canResume: true });
+  const resumeUrl =
+    'https://groupi.example/oauth/interaction/i-1?approval=fresh';
+  const { resume, approve, deny } = mockResume({ resumeUrl });
+  const assign = mockNavigation();
+  render(
+    <StrictMode>
+      <DelegatedConsent interactionId='i-1' />
+    </StrictMode>
+  );
+  await waitFor(() =>
+    expect(assign).toHaveBeenCalledExactlyOnceWith(resumeUrl)
+  );
+  expect(resume).toHaveBeenCalledExactlyOnceWith({ interactionId: 'i-1' });
+  expect(approve).not.toHaveBeenCalled();
+  expect(deny).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole('button', { name: 'Allow access' })
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute(
+    'href',
+    resumeUrl
+  );
+});
+
+it('does not resume a first-time connection before its explicit Allow decision', async () => {
+  mockConsent({
+    ...consentRequest(),
+    requestedScopes: ['openid'],
+    requestedActions: [],
+  });
+  const { resume, approve, deny } = mockResume(null);
+  const user = userEvent.setup();
+  render(<DelegatedConsent interactionId='i-1' />);
+  expect(resume).not.toHaveBeenCalled();
+  expect(approve).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Allow access' }));
+  expect(approve).toHaveBeenCalledExactlyOnceWith({
+    interactionId: 'i-1',
+    actions: [],
+    selector: { kind: 'selected', eventIds: [] },
+    background: false,
+  });
+  expect(resume).not.toHaveBeenCalled();
+  expect(deny).not.toHaveBeenCalled();
+});
+
+it('keeps forced account selection explicit even when saved consent exists', async () => {
+  mockConsent({
+    ...consentRequest(),
+    canResume: true,
+    forceLogin: true,
+    requestedScopes: ['openid'],
+    requestedActions: [],
+  });
+  const { resume, approve } = mockResume(null);
+  const user = userEvent.setup();
+  render(<DelegatedConsent interactionId='i-1' />);
+  expect(
+    screen.getByRole('heading', { name: 'Choose your Groupi account' })
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: 'Choose another account' })
+  ).toHaveAttribute(
+    'href',
+    '/sign-in?mode=add-account&redirect=%2Foauth%2Fconsent%3FinteractionId%3Di-1'
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Allow access' })
+  ).not.toBeInTheDocument();
+  expect(resume).not.toHaveBeenCalled();
+  expect(approve).not.toHaveBeenCalled();
+  await user.click(
+    screen.getByRole('button', { name: 'Continue with this account' })
+  );
+  expect(
+    screen.getByRole('button', { name: 'Allow access' })
+  ).toBeInTheDocument();
+  expect(resume).not.toHaveBeenCalled();
+  expect(approve).not.toHaveBeenCalled();
+});
+
+it('returns to manual consent if saved access disappears before continuation', async () => {
+  mockConsent({ ...consentRequest(), canResume: true });
+  const { resume, approve } = mockResume(null);
+  render(<DelegatedConsent interactionId='i-1' />);
+  expect(
+    await screen.findByRole('button', { name: 'Allow access' })
+  ).toBeInTheDocument();
+  expect(resume).toHaveBeenCalledExactlyOnceWith({ interactionId: 'i-1' });
+  expect(approve).not.toHaveBeenCalled();
+});
+
+it('offers explicit access review if restoring saved consent fails', async () => {
+  mockConsent({ ...consentRequest(), canResume: true });
+  const { resume, approve } = mockResume(new Error('Connection unavailable'));
+  const user = userEvent.setup();
+  render(<DelegatedConsent interactionId='i-1' />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Connection unavailable'
+  );
+  await user.click(screen.getByRole('button', { name: 'Review access' }));
+  expect(
+    screen.getByRole('button', { name: 'Allow access' })
+  ).toBeInTheDocument();
+  expect(resume).toHaveBeenCalledTimes(1);
+  expect(approve).not.toHaveBeenCalled();
+});
+
+it('rejects an unexpected origin when restoring saved access', async () => {
+  mockConsent({ ...consentRequest(), canResume: true });
+  mockResume({ resumeUrl: 'https://untrusted.example/oauth/interaction/i-1' });
+  const assign = mockNavigation();
+  render(<DelegatedConsent interactionId='i-1' />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'does not match this instance'
+  );
+  expect(assign).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole('link', { name: 'Continue' })
+  ).not.toBeInTheDocument();
+});

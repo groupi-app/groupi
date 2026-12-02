@@ -561,3 +561,89 @@ test('a browser with an existing issuer session can consent again without losing
     'https://ui.example/oauth/error'
   );
 });
+
+test('an issuer session cannot reuse selected-Group authority for a different group_id when prompt is omitted', async () => {
+  const context = await setup({ confidential: true });
+  const { t, owner, appId } = context;
+  const firstGroup = await owner.auth.mutation(
+    api.groups.mutations.createGroup,
+    { name: 'First community' }
+  );
+  const secondGroup = await owner.auth.mutation(
+    api.groups.mutations.createGroup,
+    { name: 'Second community' }
+  );
+  const initial = await beginConsent(
+    context,
+    'openid groups.context.read',
+    firstGroup
+  );
+  const approval = await owner.auth.mutation(
+    api.delegatedApps.mutations.approveConsent,
+    {
+      interactionId: initial.interactionId,
+      actions: ['groups.context.read'],
+      selector: { kind: 'selected-group', groupId: firstGroup },
+      background: false,
+    }
+  );
+  const cookiePairs = (response: Response) =>
+    response.headers.getSetCookie().map(value => value.split(';')[0]);
+  async function finish(resumeUrl: string, cookies: string) {
+    const approvedUrl = new URL(resumeUrl);
+    const approved = await t.fetch(approvedUrl.pathname + approvedUrl.search, {
+      headers: { cookie: cookies },
+    });
+    expect(approved.status, await approved.clone().text()).toBe(303);
+    const resume = new URL(approved.headers.get('location')!);
+    const completed = await t.fetch(resume.pathname + resume.search, {
+      headers: { cookie: cookies },
+    });
+    expect(completed.status, await completed.clone().text()).toBe(303);
+    const callback = new URL(completed.headers.get('location')!);
+    expect(callback.searchParams.get('code')).toBeTruthy();
+    return completed;
+  }
+  const completed = await finish(approval.resumeUrl, initial.cookies);
+  const sessionCookies = cookiePairs(completed)
+    .filter(
+      cookie =>
+        cookie.startsWith('_session=') || cookie.startsWith('_session.sig=')
+    )
+    .join('; ');
+  expect(sessionCookies).toContain('_session=');
+  for (const groupId of [firstGroup, secondGroup]) {
+    const request = authorizationUrl(appId, 'openid groups.context.read');
+    request.searchParams.delete('prompt');
+    request.searchParams.set('group_id', groupId);
+    const started = await t.fetch(request.pathname + request.search, {
+      headers: { cookie: sessionCookies },
+    });
+    expect(started.status).toBe(303);
+    const interaction = new URL(started.headers.get('location')!);
+    expect(interaction.pathname).toMatch(/^\/oauth\/interaction\//);
+    const cookies = [sessionCookies, ...cookiePairs(started)].join('; ');
+    const hosted = await t.fetch(interaction.pathname + interaction.search, {
+      headers: { cookie: cookies },
+    });
+    expect(hosted.status).toBe(303);
+    const destination = new URL(hosted.headers.get('location')!);
+    expect(destination.origin + destination.pathname).toBe(
+      'https://ui.example/oauth/consent'
+    );
+    const interactionId = destination.searchParams.get('interactionId')!;
+    const consent = await owner.auth.query(
+      api.delegatedApps.queries.getConsentRequest,
+      { interactionId }
+    );
+    expect(consent?.canResume).toBe(groupId === firstGroup);
+    const resumed = await owner.auth.mutation(
+      api.delegatedApps.mutations.resumeConsent,
+      { interactionId }
+    );
+    if (groupId === firstGroup) {
+      expect(resumed).not.toBeNull();
+      await finish(resumed!.resumeUrl, cookies);
+    } else expect(resumed).toBeNull();
+  }
+});
