@@ -1,11 +1,7 @@
 import { useState } from 'react';
-import type { Id } from 'convex/_generated/dataModel';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
-import {
-  useMyGroupInvites,
-  useMyGroupInviteForGroup,
-} from '@/hooks/use-group-invitations';
+import { useMyGroupInvites } from '@/hooks/use-group-invitations';
 import { GroupInvitationCard } from './group-invitation-card';
 import { GroupPageControls } from './group-page-controls';
 
@@ -36,26 +32,6 @@ export function GroupInviteInbox() {
         onPage={setCursor}
         label='Group invitations'
       />
-    </View>
-  );
-}
-
-export function GroupLandingInvitation({ groupId }: { groupId: Id<'groups'> }) {
-  const invite = useMyGroupInviteForGroup(groupId);
-  return (
-    <View className='gap-3'>
-      <Text className='text-muted-foreground'>
-        Sharing this link does not invite or join anyone.
-      </Text>
-      {invite === undefined ? (
-        <Text className='text-muted-foreground'>Loading your invitation…</Text>
-      ) : invite ? (
-        <GroupInvitationCard invite={invite} />
-      ) : (
-        <Text className='text-muted-foreground'>
-          You have no invitation to this Group.
-        </Text>
-      )}
     </View>
   );
 }
