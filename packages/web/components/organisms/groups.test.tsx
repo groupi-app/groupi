@@ -505,7 +505,7 @@ describe('Groups directory navigation', () => {
       status: 'PENDING',
       available: true,
     };
-    vi.mocked(useQuery).mockImplementation((query, args) => {
+    vi.mocked(useQuery).mockImplementation((...[query, args]) => {
       if (String(query) !== 'inbox')
         return { page: [], isDone: true, continueCursor: '' };
       const pending = typeof args === 'object' && args.status === 'PENDING';

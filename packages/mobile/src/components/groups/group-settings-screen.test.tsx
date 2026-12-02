@@ -54,6 +54,7 @@ vi.mock('./group-form', () => ({ GroupForm: 'GroupForm' }));
 import GroupSettingsRoute from '../../../app/groups/[groupId]/settings/index';
 
 beforeEach(() => {
+  state.group.canManageRoles = false;
   state.group.canManageMembers = true;
   state.group.canManageInvitations = true;
   state.push.mockReset();
@@ -87,3 +88,21 @@ it('keeps the management index private to Group managers', () => {
     )
   ).toBe(false);
 });
+
+it.each([
+  { owner: true, target: 'settings' },
+  { owner: false, target: 'answers' },
+])(
+  'opens the appropriate questionnaire screen for a manager (owner: $owner)',
+  ({ owner, target }) => {
+    state.group.canManageRoles = owner;
+    const questionnaire = elements(GroupSettingsRoute()).find(
+      row => row.props.accessibilityLabel === 'Questionnaire'
+    );
+    expect(questionnaire).toBeDefined();
+    (questionnaire?.props.onPress as () => void)();
+    expect(state.push).toHaveBeenCalledWith(
+      `/groups/group-one/questionnaire/${target}`
+    );
+  }
+);

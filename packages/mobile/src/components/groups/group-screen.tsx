@@ -354,17 +354,18 @@ function GroupAdmission({ groupId }: { groupId: Id<'groups'> }) {
         <Button accessibilityLabel='Apply to join' onPress={openApplication}>
           Apply to join
         </Button>
-      ) : invitation ? (
-        <View className='w-full'>
-          <GroupInvitationCard invite={invitation} />
-        </View>
-      ) : (
+      ) : invitation ? null : (
         <Text className='text-muted-foreground'>
           {form.applicationsEnabled
             ? 'Applications are unavailable for your account right now.'
             : 'Membership is by invitation.'}
         </Text>
       )}
+      {!group && invitation && !actionable ? (
+        <View className='w-full'>
+          <GroupInvitationCard invite={invitation} />
+        </View>
+      ) : null}
       {form.pending ? (
         <>
           <Text accessibilityLiveRegion='polite'>

@@ -4,6 +4,8 @@
 
 The web design was approved for implementation after the journey review. The
 Group settings and Discord setup changes below were requested during implementation.
+The published [implementation spec and verification tracker](https://github.com/groupi-app/groupi/issues/468)
+also includes the approved native mobile parity.
 
 Start the web redesign with Group home (`/groups/[groupId]`). Review the Groups
 directory (`/groups`) as the entry point and follow the handoffs into joining,

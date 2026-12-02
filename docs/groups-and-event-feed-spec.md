@@ -106,12 +106,32 @@ This is the Groups structural follow-through from #420. The Group-specific creat
 
 The tasks below form one integration graph. The Group and Event UI use the shared feed contract. Responsive settings and Discord selection can progress independently. Native contracts use the same server authorization and feed API. Validation follows each slice and is repeated at integration.
 
-| Workstream                                                                          | Depends on                                     | State at spec publication                        |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
-| Groups directory, admission, membership and Group home on web                       | Existing Group and Event routes                | In progress on the integration branch            |
-| Standard Group Event creation on web                                                | Existing Event wizard and atomic Group sharing | Implemented locally, focused tests passed        |
-| Shared feed and cross-type pinning                                                  | Existing post and tool contracts               | Implemented locally, focused Convex tests passed |
-| Web Group and Event feed integration                                                | Shared feed                                    | In progress                                      |
-| Web Group settings and staged Discord setup                                         | Existing settings and Discord provider         | In progress                                      |
-| Native parity for directory, admission, home, creation, feeds, settings and Discord | Shared feed and approved web patterns          | Pending                                          |
-| Cross-platform journeys, repository checks and Discord smoke test                   | All applicable workstreams                     | Pending                                          |
+| Workstream                                                         | Depends on                                                | Integration state                                             |
+| ------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------- |
+| Groups directory, admission, membership and Group home on web      | Existing Group and Event routes                           | Integrated and covered by consuming-route tests               |
+| Standard Group Event creation on web and mobile                    | Existing Event wizards and atomic Group sharing           | Integrated and covered by both route suites                   |
+| Shared feed and cross-type pinning                                 | Existing post and tool contracts                          | Integrated and passed Convex tests                            |
+| Group and Event feed integration on both platforms                 | Shared feed                                               | Integrated, including browser fixture coverage for web        |
+| Group settings and staged Discord setup on both platforms          | Existing settings and Discord provider                    | Integrated and passed consuming UI and provider-fixture tests |
+| Native Group directory, home and admission                         | Shared feed and native routes                             | Integrated and covered by native consuming tests              |
+| Authenticated browser, native device and live Discord smoke checks | A runnable preview of this branch and a linked test guild | Open                                                          |
+
+### Validation record
+
+- `pnpm check` passed across the integration branch, including lint, type
+  checking, formatting, SDK freshness, and 843 Convex query/mutation contracts.
+- The full web suite passed 1,678 tests. Focused tests passed after the final
+  type-only fixture corrections.
+- The full native suite passed 708 tests. It exercises the consuming routes and
+  renderer with local data and provider boundaries.
+- The full Convex suite passed 1,403 tests with localhost HTTP enabled,
+  including the Discord provider fixtures and current ACL checks.
+- The browser fixture passed at 1,440, 320, 375, and 390 px. It exercises real
+  feed/card components, responsive actions, pin ordering, and focus with
+  synthetic access and mutations. It does not validate an authenticated
+  deployed journey.
+- Standard Convex codegen could not run without a configured deployment.
+  The installed SDK generator produced the new module registrations offline.
+  The existing component-aware declarations were retained.
+- A deployed build and live Discord link/server/channel discovery remain to
+  be checked. A simulator could not be confirmed for this checkout.

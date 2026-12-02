@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   canApply: false,
   hasPendingApplication: false,
   hasInvitation: false,
+  invitationStatus: 'PENDING',
   push: vi.fn(),
   menu: vi.fn(),
   readRoster: vi.fn(),
@@ -90,7 +91,9 @@ vi.mock('../../hooks/use-groups', () => ({
 }));
 vi.mock('../../hooks/use-group-invitations', () => ({
   useMyGroupInviteForGroup: () =>
-    state.hasInvitation ? { status: 'PENDING', available: true } : null,
+    state.hasInvitation
+      ? { status: state.invitationStatus, available: true }
+      : null,
   useGroupMembers: () => {
     state.readRoster();
     return { page: [{ personId: 'person-123', name: 'Robin' }] };
@@ -170,6 +173,7 @@ describe('Native Group home and admission', () => {
       canApply: false,
       hasPendingApplication: false,
       hasInvitation: false,
+      invitationStatus: 'PENDING',
     });
   });
 
@@ -251,4 +255,23 @@ describe('Native Group home and admission', () => {
     expect(state.push).toHaveBeenCalledWith('/groups/group-123/apply');
     await act(async () => mounted.unmount());
   });
+  it.each([false, true])(
+    'keeps a past invitation visible beside application actions (pending: %s)',
+    async pending => {
+      Object.assign(state, {
+        authenticated: true,
+        member: false,
+        canApply: true,
+        hasPendingApplication: pending,
+        hasInvitation: true,
+        invitationStatus: 'DECLINED',
+      });
+      const mounted = await mount(GroupLandingScreen);
+      expect(children(mounted)).toContain('Group invitation');
+      const action = pending ? 'Manage application' : 'Apply to join';
+      press(mounted, action);
+      expect(state.push).toHaveBeenCalledWith('/groups/group-123/apply');
+      await act(async () => mounted.unmount());
+    }
+  );
 });

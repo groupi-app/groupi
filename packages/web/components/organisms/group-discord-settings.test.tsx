@@ -50,7 +50,7 @@ it('selects a named channel after selecting a server and creates a Group role by
   }));
   const action = vi
     .spyOn(client, 'action')
-    .mockImplementation(async functionRef => {
+    .mockImplementation(async (...[functionRef]) => {
       switch (getFunctionName(functionRef)) {
         case 'discord/actions:getAvailableGuilds':
           return discoveredServers;
@@ -475,7 +475,7 @@ it('requests only the selected Group mode capabilities through the existing bot 
   }));
   const action = vi
     .spyOn(client, 'action')
-    .mockImplementation(async functionRef =>
+    .mockImplementation(async (...[functionRef]) =>
       getFunctionName(functionRef) === 'discord/actions:getAvailableGuilds'
         ? {
             ...discoveredServers,

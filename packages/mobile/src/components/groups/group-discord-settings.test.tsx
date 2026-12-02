@@ -9,6 +9,12 @@ vi.unmock('react');
 vi.unmock('convex/react');
 vi.unmock('convex/_generated/api');
 vi.unmock('@groupi/shared/hooks');
+vi.mock('../../lib/auth-client', () => ({
+  authClient: { linkSocial: vi.fn() },
+}));
+vi.mock('../../lib/native-auth', () => ({
+  getNativeAuthCallbackPath: vi.fn(),
+}));
 vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
@@ -45,6 +51,11 @@ it('selects a Discord server, named role, and named channel before saving', asyn
         ? { discord: true }
         : null,
   }));
+  let rejectOptions!: (error: Error) => void;
+  const firstOptions = new Promise<never>((_, reject) => {
+    rejectOptions = reject;
+  });
+  let attempts = 0;
   const action = vi
     .spyOn(client, 'action')
     .mockImplementation(async (...[ref]) => {
@@ -55,6 +66,7 @@ it('selects a Discord server, named role, and named channel before saving', asyn
             invitable: [],
           };
         case 'groupDiscord/actions:listSetupOptions':
+          if (++attempts === 1) return firstOptions;
           return {
             channels: [{ id: '789', name: 'welcome' }],
             roles: [{ id: '456', name: 'Readers' }],
@@ -77,7 +89,9 @@ it('selects a Discord server, named role, and named channel before saving', asyn
   });
   const button = (label: string) =>
     mounted.root.findAll(
-      n => n.type === 'Pressable' && n.props.accessibilityLabel === label
+      n =>
+        n.type === 'Pressable' &&
+        (n.props.accessibilityLabel === label || n.props.children === label)
     )[0];
   const press = async (label: string) => {
     await act(async () => (button(label).props.onPress as () => void)());
@@ -85,6 +99,10 @@ it('selects a Discord server, named role, and named channel before saving', asyn
 
   expect(button('Landing channel (optional)')).toBeUndefined();
   await press('Choose Community');
+  expect(button('Save Discord connection')).toBeUndefined();
+  await act(async () => rejectOptions(new Error('Provider unavailable')));
+  expect(button('Save Discord connection')).toBeUndefined();
+  await press('Retry loading channels and roles');
   await press('Landing channel (optional)');
   await press('#welcome');
   await press('Group role option');

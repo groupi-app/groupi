@@ -65,8 +65,12 @@ function settingsLinks(group: Group) {
     },
     {
       label: 'Questionnaire',
-      description: 'Manage Group onboarding',
-      path: 'questionnaire/settings',
+      description: group.canManageRoles
+        ? 'Manage Group onboarding'
+        : 'Review private questionnaire answers',
+      path: group.canManageRoles
+        ? 'questionnaire/settings'
+        : 'questionnaire/answers',
       icon: 'list-outline',
       show: group.canManageMembers,
     },

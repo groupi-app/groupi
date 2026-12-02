@@ -824,9 +824,7 @@ describe('native Group invitations with production providers', () => {
         selected: true,
       }
     );
-    expect(
-      control(mounted!, 'Accept invitation to Book club').props.disabled
-    ).toBe(true);
+    expect(control(mounted!, 'Accept invitation to Book club')).toBeUndefined();
     await act(async () => mounted!.unmount());
   });
 

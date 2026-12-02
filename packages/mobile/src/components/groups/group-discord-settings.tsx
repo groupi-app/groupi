@@ -273,14 +273,6 @@ function DiscordSetup({
             guildId={selection.id}
             form={form}
           />
-          <Button
-            accessibilityLabel='Save Discord connection'
-            disabled={form.busy}
-            isLoading={form.busy}
-            onPress={() => void form.save()}
-          >
-            Save Discord connection
-          </Button>
         </>
       ) : null}
       {form.connection?.synchronizationError ? (
@@ -370,7 +362,11 @@ function DiscordOptions({
         <Text accessibilityRole='alert'>
           Could not load channels and roles.
         </Text>
-        <Button variant='outline' onPress={retry}>
+        <Button
+          variant='outline'
+          accessibilityLabel='Retry loading channels and roles'
+          onPress={retry}
+        >
           Retry loading channels and roles
         </Button>
       </View>
@@ -410,6 +406,14 @@ function DiscordOptions({
           disabled={form.busy}
         />
       ) : null}
+      <Button
+        accessibilityLabel='Save Discord connection'
+        disabled={form.busy}
+        isLoading={form.busy}
+        onPress={() => void form.save()}
+      >
+        Save Discord connection
+      </Button>
     </View>
   );
 }
