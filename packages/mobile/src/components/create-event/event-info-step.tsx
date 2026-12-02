@@ -9,9 +9,10 @@ import { useCreateEventForm } from '@/context/create-event-context';
 
 interface EventInfoStepProps {
   onNext: () => void;
+  groupName?: string;
 }
 
-export function EventInfoStep({ onNext }: EventInfoStepProps) {
+export function EventInfoStep({ onNext, groupName }: EventInfoStepProps) {
   const { formState, updateFormState } = useCreateEventForm();
   const {
     title,
@@ -97,16 +98,23 @@ export function EventInfoStep({ onNext }: EventInfoStepProps) {
             onChangeText={value => updateFormState({ location: value })}
           />
 
-          {/* Visibility selector */}
-          <View>
-            <Text className='mb-1.5 text-sm font-medium text-foreground'>
-              Visibility
+          {groupName !== undefined ? (
+            <Text className='text-sm text-muted-foreground'>
+              Shared with{' '}
+              <Text className='font-semibold text-foreground'>{groupName}</Text>
+              . You can send invitations after creating the event.
             </Text>
-            <EventVisibilitySelector
-              value={visibility}
-              onChange={value => updateFormState({ visibility: value })}
-            />
-          </View>
+          ) : (
+            <View>
+              <Text className='mb-1.5 text-sm font-medium text-foreground'>
+                Visibility
+              </Text>
+              <EventVisibilitySelector
+                value={visibility}
+                onChange={value => updateFormState({ visibility: value })}
+              />
+            </View>
+          )}
 
           <Button onPress={onNext} disabled={!isValid} className='mt-2'>
             Next
