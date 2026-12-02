@@ -62,6 +62,21 @@ describe('getAuthRouteDecision', () => {
     ).toEqual({ kind: 'loading' });
   });
 
+  it('keeps sign-in mounted when the signed-out session refreshes', () => {
+    for (const isLoading of [false, true, false]) {
+      expect(
+        getAuthRouteDecision({
+          ...authenticated,
+          isLoading,
+          isAuthenticated: false,
+          needsOnboarding: undefined,
+          rootSegment: '(auth)',
+          pathname: '/sign-in',
+        })
+      ).toEqual({ kind: 'allow' });
+    }
+  });
+
   it('allows signed-out auth and public invite routes', () => {
     for (const rootSegment of ['(auth)', 'invite']) {
       expect(

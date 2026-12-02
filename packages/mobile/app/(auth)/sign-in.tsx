@@ -84,6 +84,7 @@ export default function SignInScreen() {
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const otpInputRef = useRef<TextInput>(null);
+  const isVerifyingCode = useRef(false);
   const authDestination = (getSafeAuthReturnPath(returnTo) ??
     '/(tabs)') as Href;
   const passkeyAvailable = isNativePasskeyAvailable();
@@ -146,22 +147,24 @@ export default function SignInScreen() {
     }
   }
 
-  async function handleVerifyCode() {
-    const code = otpCode.trim();
+  async function handleVerifyCode(code: string) {
+    if (anyLoading || isVerifyingCode.current) return;
+
     if (code.length !== 6) {
       setError('Please enter the 6-digit code');
       return;
     }
 
+    if (!lastSentEmail) {
+      setError('Request a new code and try again');
+      return;
+    }
+
+    isVerifyingCode.current = true;
     setError('');
     setIsLoading(true);
 
     try {
-      if (!lastSentEmail) {
-        setError('Request a new code and try again');
-        return;
-      }
-
       const result = await verifyNativeEmailOtp(lastSentEmail, code);
 
       if (!result.success) {
@@ -173,6 +176,7 @@ export default function SignInScreen() {
     } catch {
       setError('An unexpected error occurred');
     } finally {
+      isVerifyingCode.current = false;
       setIsLoading(false);
     }
   }
@@ -384,6 +388,7 @@ export default function SignInScreen() {
                   onChangeText={text => {
                     const digits = text.replace(/\D/g, '').slice(0, 6);
                     setOtpCode(digits);
+                    if (digits.length === 6) void handleVerifyCode(digits);
                   }}
                   keyboardType='number-pad'
                   maxLength={6}
@@ -422,7 +427,7 @@ export default function SignInScreen() {
               {/* Verify button */}
               <Button
                 className='items-center rounded-button bg-primary py-3.5'
-                onPress={handleVerifyCode}
+                onPress={() => void handleVerifyCode(otpCode)}
                 disabled={anyLoading || otpCode.length !== 6}
               >
                 {isLoading ? (
