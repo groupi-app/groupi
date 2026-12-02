@@ -6,6 +6,8 @@ import {
   type ReactNode,
 } from 'react';
 import { useQuery } from 'convex/react';
+import { useLocalSearchParams } from 'expo-router';
+import GroupPostsIndex from '../../../app/groups/[groupId]/posts';
 import { useGroup } from '../../hooks/use-groups';
 import { useGroupPosts } from '../../hooks/use-group-posts';
 import type { Id } from 'convex/_generated/dataModel';
@@ -30,6 +32,10 @@ vi.mock('../../hooks/use-group-posts', () => ({ useGroupPosts: vi.fn() }));
 import { GroupPosts, GroupPostDetail, GroupPostEditor } from './group-posts';
 const groupId = 'group' as Id<'groups'>;
 const postId = 'post' as Id<'posts'>;
+it('opens Group home from saved links to the former posts index', () => {
+  vi.mocked(useLocalSearchParams).mockReturnValue({ groupId });
+  expect(GroupPostsIndex().props.href).toBe('/groups/group');
+});
 it('uses canonical new/edit native screens with an explicit Group parent', () => {
   expect(GroupPostEditor({ groupId }).props).toEqual({ groupId });
   expect(GroupPostEditor({ groupId, postId }).props).toEqual({

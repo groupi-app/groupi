@@ -13,8 +13,6 @@ vi.mock('@groupi/shared/hooks', async importOriginal => ({
 
 const mocks = vi.hoisted(() => ({
   useQuery: vi.fn(),
-  loadMore: vi.fn(),
-  posts: [{ _id: 'post-1', title: 'First post' }],
 }));
 
 vi.mock('expo-router', () => ({
@@ -41,15 +39,8 @@ vi.mock('convex/_generated/api', async importOriginal => {
     },
   };
 });
-vi.mock('../../src/hooks/use-paginated-event-posts', () => ({
-  usePaginatedEventPosts: () => ({
-    results: mocks.posts,
-    status: 'CanLoadMore',
-    loadMore: mocks.loadMore,
-  }),
-}));
 vi.mock('../../src/hooks/use-addons', () => ({
-  useEventAddons: () => [],
+  useEventAddons: () => [{ addonType: 'reminders' }],
 }));
 vi.mock('../../src/lib/event-access-policy', () => ({
   canRoleViewAttendeeList: () => true,
@@ -60,8 +51,8 @@ vi.mock('../../src/components/events/event-header', () => ({
 vi.mock('../../src/components/events/member-list', () => ({
   MemberList: 'MemberList',
 }));
-vi.mock('../../src/components/posts/post-feed', () => ({
-  PostFeed: 'PostFeed',
+vi.mock('../../src/components/events/event-content-feed', () => ({
+  EventContentFeed: 'EventContentFeed',
 }));
 vi.mock('../../src/components/events/event-detail-skeleton', () => ({
   EventDetailSkeleton: 'EventDetailSkeleton',
@@ -89,7 +80,7 @@ function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   return [node, ...elements(node.props.children as ReactNode)];
 }
 
-describe('event detail post feed', () => {
+describe('event detail feed', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.useQuery.mockImplementation((query: string) => {
@@ -111,15 +102,13 @@ describe('event detail post feed', () => {
     });
   });
 
-  it('uses one continuous virtualized feed and forwards cursor state', () => {
+  it('opens the mixed Event feed with the existing event details and participation above it', () => {
     const screen = EventDetailScreen();
     const tree = elements(screen);
-    const feed = tree.find(element => element.type === 'PostFeed');
+    const feed = tree.find(element => element.type === 'EventContentFeed');
 
     expect(feed).toBeDefined();
-    expect(feed?.props.posts).toBe(mocks.posts);
-    expect(feed?.props.status).toBe('CanLoadMore');
-    expect(feed?.props.loadMore).toBe(mocks.loadMore);
+    expect(feed?.props.eventId).toBe('event-123');
     expect(feed?.props.currentPersonId).toBe('person-current');
     expect(feed?.props.userRole).toBe('ORGANIZER');
     expect(feed?.props.eventPermissions).toEqual({
@@ -128,5 +117,17 @@ describe('event detail post feed', () => {
       viewAttendeeList: 'EVERYONE',
     });
     expect(tree.some(element => element.type === 'ScrollView')).toBe(false);
+    const header = elements(feed?.props.header as ReactNode);
+    expect(header.map(element => element.type)).toEqual(
+      expect.arrayContaining([
+        'EventHeader',
+        'MemberList',
+        'EventPlanningFeatures',
+        'EventParticipationFeatures',
+      ])
+    );
+    expect(
+      header.some(element => element.props.accessibilityLabel === 'Event polls')
+    ).toBe(false);
   });
 });
