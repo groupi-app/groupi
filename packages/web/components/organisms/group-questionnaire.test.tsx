@@ -1,5 +1,6 @@
 import {
   GroupAdmissionsSettings,
+  GroupMembershipSettings,
   GroupQuestionnaireManagement,
 } from '@/features/groups';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -17,6 +18,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GroupLanding } from './group-landing';
 import GroupQuestionnairePage from '@/app/(groups)/groups/[groupId]/questionnaire/page';
 import { GroupDetail } from './group-detail';
+
+vi.mock('@/features/group-posts', () => ({ GroupContentFeed: () => null }));
 
 const navigation = vi.hoisted(() => ({
   navigate: undefined as ((path: string) => void) | undefined,
@@ -82,9 +85,14 @@ const invite = {
   canBan: true,
 };
 const groupId = 'group-one' as Id<'groups'>;
+const homePath = `/groups/${groupId}`;
+const landingPath = `/g/${groupId}`;
+const membershipPath = `${homePath}/settings/membership`;
+const questionnairePath = `${homePath}/questionnaire`;
 const detail = {
   _id: groupId,
   name: 'Neighbors',
+  memberCount: 1,
   viewerRole: 'MEMBER',
   canManageIdentity: true,
   canManageInvitations: true,
@@ -94,6 +102,7 @@ const detail = {
   canManageMembers: true,
   canManageRoles: true,
   canLeave: true,
+  joiningQuestionnaire: { enabled: true, canAccessMemberContent: true },
 };
 const questionnaire = {
   requiredCompletion: false,
@@ -141,6 +150,49 @@ function AppProvider({
     </ConvexProviderWithAuth>
   );
 }
+function GroupRoutes({ initialPath = homePath }: { initialPath?: string }) {
+  const [path, setPath] = useState(initialPath);
+  useEffect(() => {
+    navigation.navigate = setPath;
+    return () => {
+      navigation.navigate = undefined;
+    };
+  }, []);
+
+  return (
+    <div
+      onClickCapture={event => {
+        const href = (event.target as HTMLElement)
+          .closest('a')
+          ?.getAttribute('href');
+        if (
+          href &&
+          [homePath, landingPath, membershipPath, questionnairePath].includes(
+            href
+          )
+        ) {
+          event.preventDefault();
+          setPath(href);
+        }
+      }}
+    >
+      {path === homePath && <GroupDetail groupId={groupId} />}
+      {path === landingPath && <GroupLanding groupId={groupId} />}
+      {path === membershipPath && <GroupMembershipSettings groupId={groupId} />}
+      {path === questionnairePath && <GroupQuestionnairePage />}
+    </div>
+  );
+}
+
+async function openMembershipSettings() {
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Group actions' })
+  );
+  await userEvent.click(
+    await screen.findByRole('menuitem', { name: 'Your membership' })
+  );
+}
+
 function fixtureClient(overrides: Record<string, unknown> = {}) {
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
@@ -255,18 +307,24 @@ function fixtureClient(overrides: Record<string, unknown> = {}) {
   return { client, mutation, setData };
 }
 afterAll(() => aliasCleanup());
-it('prompts an admitted member for an optional questionnaire without a second admission mutation', async () => {
+it('keeps optional onboarding in membership settings without reopening admission', async () => {
   const { client, mutation } = fixtureClient();
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupRoutes />
     </AppProvider>
   );
-  expect(await screen.findByText(/already a Group member/)).toBeInTheDocument();
-  expect(screen.getByLabelText('Introduce yourself')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Members' })).toBeVisible();
+  expect(screen.queryByLabelText('Introduce yourself')).not.toBeInTheDocument();
+  await openMembershipSettings();
   expect(
     screen.getByRole('button', { name: 'Leave Group' })
   ).toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole('link', { name: 'Your joining questionnaire' })
+  );
+  expect(await screen.findByText(/already a Group member/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Introduce yourself')).toBeInTheDocument();
   expect(mutation).not.toHaveBeenCalled();
   mounted.unmount();
   await client.close();
@@ -334,7 +392,7 @@ it('submits and edits all seven supported answer types while keeping immediate m
   });
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupQuestionnairePage />
     </AppProvider>
   );
   const user = userEvent.setup();
@@ -388,9 +446,10 @@ it('submits and edits all seven supported answer types while keeping immediate m
   expect(mutation.mock.calls[1][1]).toMatchObject({
     answers: { short: 'Alexandra', yes: false },
   });
-  expect(
-    screen.getByRole('button', { name: 'Leave Group' })
-  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to group' })).toHaveAttribute(
+    'href',
+    homePath
+  );
   mounted.unmount();
   await client.close();
 });
@@ -558,7 +617,7 @@ it('allows manager private answer review but exposes no admission approval actio
   mounted.unmount();
   await client.close();
 });
-it('accepts an invitation into immediate membership and then prompts through the production landing and detail routes', async () => {
+it('accepts an invitation directly into Group home while optional onboarding stays available', async () => {
   const { client, mutation, setData } = fixtureClient({
     'groups/queries:getGroup': null,
     'groupQuestionnaires/queries:getJoiningQuestionnaireAccess': {
@@ -592,23 +651,9 @@ it('accepts an invitation into immediate membership and then prompts through the
       },
     };
   });
-  function Routes() {
-    const [path, setPath] = useState('/g/group-one');
-    useEffect(() => {
-      navigation.navigate = setPath;
-      return () => {
-        navigation.navigate = undefined;
-      };
-    }, []);
-    return path.startsWith('/groups/') ? (
-      <GroupDetail groupId={groupId} />
-    ) : (
-      <GroupLanding groupId={groupId} />
-    );
-  }
   const mounted = render(
     <AppProvider client={client}>
-      <Routes />
+      <GroupRoutes initialPath={landingPath} />
     </AppProvider>
   );
   expect(screen.queryByLabelText('Introduce yourself')).not.toBeInTheDocument();
@@ -620,11 +665,15 @@ it('accepts an invitation into immediate membership and then prompts through the
   expect(
     await screen.findByRole('heading', { name: 'Neighbors', level: 1 })
   ).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Members' })).toBeVisible();
+  expect(screen.queryByLabelText('Introduce yourself')).not.toBeInTheDocument();
+  await openMembershipSettings();
+  expect(screen.getByRole('button', { name: 'Leave Group' })).toBeVisible();
+  await userEvent.click(
+    screen.getByRole('link', { name: 'Your joining questionnaire' })
+  );
   expect(await screen.findByText(/already a Group member/)).toBeInTheDocument();
   expect(screen.getByLabelText('Introduce yourself')).toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: 'Leave Group' })
-  ).toBeInTheDocument();
   expect(mutation).toHaveBeenCalledTimes(1);
   expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
     'groupInvites/mutations:acceptGroupInvite'
@@ -652,9 +701,7 @@ it('does not query another person’s form or review records from a public Group
     </AppProvider>
   );
   expect(
-    await screen.findByText(
-      /manager invitation or an approved application is required/
-    )
+    await screen.findByText('Membership is by invitation.')
   ).toBeInTheDocument();
   const names = vi
     .mocked(client.watchQuery)
@@ -679,16 +726,17 @@ it('uses the real app provider despite a distinct shared SDK and lets members sk
   const { client, mutation } = fixtureClient();
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupQuestionnairePage />
     </AppProvider>
   );
   await userEvent
     .setup()
     .click(await screen.findByRole('button', { name: 'Do this later' }));
   expect(screen.queryByLabelText('Introduce yourself')).not.toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: 'Leave Group' })
-  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to group' })).toHaveAttribute(
+    'href',
+    homePath
+  );
   expect(mutation).not.toHaveBeenCalled();
   expect(
     screen.queryByRole('button', {
@@ -723,7 +771,7 @@ it('validates required checkbox answers locally and handles an authoritative ser
   mutation.mockRejectedValueOnce(new Error('Private server details'));
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupQuestionnairePage />
     </AppProvider>
   );
   const user = userEvent.setup();
@@ -742,9 +790,10 @@ it('validates required checkbox answers locally and handles an authoritative ser
     'questions or your access may have changed'
   );
   expect(screen.queryByText('Private server details')).not.toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: 'Leave Group' })
-  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to group' })).toHaveAttribute(
+    'href',
+    homePath
+  );
   expect(mutation).toHaveBeenCalledTimes(1);
   mounted.unmount();
   await client.close();
@@ -872,7 +921,7 @@ it('reuses saved answers on return and reflects disable and re-enable without di
   });
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupQuestionnairePage />
     </AppProvider>
   );
   expect(await screen.findByLabelText('Introduce yourself')).toHaveValue(
@@ -940,6 +989,7 @@ it('recovers required onboarding before ordinary roster reads without repeating 
     canManageMembers: false,
     canManageIdentity: false,
     canManageInvitations: false,
+    canManageRoles: false,
     joiningQuestionnaire: required,
   };
   const { client, mutation, setData } = fixtureClient({
@@ -948,20 +998,14 @@ it('recovers required onboarding before ordinary roster reads without repeating 
   });
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupRoutes />
     </AppProvider>
   );
-  expect(
-    (
-      await screen.findAllByText(
-        /Complete required onboarding before accessing Group member content/
-      )
-    )[0]
-  ).toBeInTheDocument();
+  const finishOnboarding = await screen.findByRole('link', {
+    name: 'Finish onboarding',
+  });
+  expect(finishOnboarding).toHaveAttribute('href', questionnairePath);
   expect(screen.queryByText('Alex')).not.toBeInTheDocument();
-  expect(
-    screen.getByRole('button', { name: 'Leave Group' })
-  ).toBeInTheDocument();
   expect(
     vi.mocked(client.watchQuery).mock.calls.map(([ref]) => getFunctionName(ref))
   ).not.toContain('groups/queries:listGroupMembers');
@@ -979,10 +1023,15 @@ it('recovers required onboarding before ordinary roster reads without repeating 
     });
     return complete;
   });
-  await userEvent.type(screen.getByLabelText(/Introduce yourself/), 'Ready');
+  await userEvent.click(finishOnboarding);
+  await userEvent.type(
+    await screen.findByLabelText(/Introduce yourself/),
+    'Ready'
+  );
   await userEvent.click(
     screen.getByRole('button', { name: 'Save questionnaire answers' })
   );
+  await userEvent.click(screen.getByRole('link', { name: 'Back to group' }));
   expect(await screen.findByText('Alex')).toBeInTheDocument();
   expect(mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual([
     'groupQuestionnaires/mutations:submitJoiningQuestionnaire',
@@ -1019,13 +1068,13 @@ it('owner can require completion without changing admission or deleting definiti
   await client.close();
 });
 
-it('shows the optional questionnaire when application approval makes Group detail available in realtime', async () => {
+it('opens Group home when application approval arrives in realtime and keeps onboarding optional', async () => {
   const { client, mutation, setData } = fixtureClient({
     'groups/queries:getGroup': null,
   });
   const mounted = render(
     <AppProvider client={client}>
-      <GroupDetail groupId={groupId} />
+      <GroupRoutes />
     </AppProvider>
   );
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1040,6 +1089,12 @@ it('shows the optional questionnaire when application approval makes Group detai
       canManageRoles: false,
     });
   });
+  expect(await screen.findByRole('heading', { name: 'Members' })).toBeVisible();
+  expect(screen.queryByLabelText('Introduce yourself')).not.toBeInTheDocument();
+  await openMembershipSettings();
+  await userEvent.click(
+    screen.getByRole('link', { name: 'Your joining questionnaire' })
+  );
   expect(await screen.findByText(/already a Group member/)).toBeInTheDocument();
   expect(screen.getByLabelText('Introduce yourself')).toBeInTheDocument();
   expect(mutation).not.toHaveBeenCalled();
@@ -1089,46 +1144,21 @@ it('opens an approved application into required recovery without a second admiss
     },
     'groupQuestionnaires/queries:getJoiningQuestionnaire': required,
   });
-  function Routes() {
-    const [path, setPath] = useState('/g/group-one');
-    return (
-      <div
-        onClickCapture={event => {
-          const link = (event.target as HTMLElement).closest('a');
-          if (link?.getAttribute('href') === '/groups/group-one') {
-            event.preventDefault();
-            setPath('/groups/group-one');
-          }
-        }}
-      >
-        {path.startsWith('/groups/') ? (
-          <GroupDetail groupId={groupId} />
-        ) : (
-          <GroupLanding groupId={groupId} />
-        )}
-      </div>
-    );
-  }
   const mounted = render(
     <AppProvider client={client}>
-      <Routes />
+      <GroupRoutes initialPath={landingPath} />
     </AppProvider>
   );
+  await userEvent.click(await screen.findByText('Your application history'));
   await userEvent.click(
     within(
       await screen.findByRole('article', { name: 'Application approved-one' })
     ).getByRole('link', { name: 'Open Group' })
   );
-  expect(
-    (
-      await screen.findAllByText(
-        /Complete required onboarding before accessing Group member content/
-      )
-    ).length
-  ).toBeGreaterThan(0);
-  expect(
-    screen.getByRole('button', { name: 'Leave Group' })
-  ).toBeInTheDocument();
+  const finishOnboarding = await screen.findByRole('link', {
+    name: 'Finish onboarding',
+  });
+  expect(finishOnboarding).toHaveAttribute('href', questionnairePath);
   expect(
     vi.mocked(client.watchQuery).mock.calls.map(([ref]) => getFunctionName(ref))
   ).not.toContain('groups/queries:listGroupMembers');
@@ -1146,10 +1176,15 @@ it('opens an approved application into required recovery without a second admiss
     });
     return completed;
   });
-  await userEvent.type(screen.getByLabelText(/Introduce yourself/), 'Current');
+  await userEvent.click(finishOnboarding);
+  await userEvent.type(
+    await screen.findByLabelText(/Introduce yourself/),
+    'Current'
+  );
   await userEvent.click(
     screen.getByRole('button', { name: 'Save questionnaire answers' })
   );
+  await userEvent.click(screen.getByRole('link', { name: 'Back to group' }));
   expect(await screen.findByText('Alex')).toBeInTheDocument();
   expect(mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual([
     'groupQuestionnaires/mutations:submitJoiningQuestionnaire',
@@ -1186,10 +1221,8 @@ it('keeps Group shared Event content gated for an owner with required onboarding
     </AppProvider>
   );
   expect(
-    await screen.findByText(
-      'Complete required Group onboarding to view shared Event logistics.'
-    )
-  ).toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Finish onboarding' })
+  ).toHaveAttribute('href', questionnairePath);
   expect(
     screen.getByRole('combobox', {
       name: 'Who may share Events with this Group?',

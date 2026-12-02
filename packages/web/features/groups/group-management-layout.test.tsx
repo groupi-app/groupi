@@ -1,8 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupManagementLayout } from './group-management-layout';
+import { GroupAddonsSettings } from './group-addons-settings';
+import { GroupSettingsHome } from './group-settings-navigation';
+import LegacyDiscordSettings from '@/app/(groups)/groups/[groupId]/settings/discord/page';
+import type { Id } from '@/convex/_generated/dataModel';
 import { useGroup } from '@/hooks/convex/use-groups';
 
+const groupId = 'group-one' as Id<'groups'>;
 const state = vi.hoisted(() => ({
   authenticated: true,
   role: 'OWNER',
@@ -20,6 +25,9 @@ vi.mock('convex/react', () => ({
     isLoading: false,
   }),
 }));
+vi.mock('@/components/organisms/group-discord-settings', () => ({
+  GroupDiscordSettings: () => <p>Discord controls</p>,
+}));
 vi.mock('@/hooks/convex/use-groups', () => ({
   useGroup: vi.fn(() => ({
     name: 'Neighbors',
@@ -36,6 +44,7 @@ beforeEach(() => {
   state.authenticated = true;
   state.role = 'OWNER';
   state.pathname = '/groups/group-one/settings/invitations';
+  window.innerWidth = 1024;
 });
 describe('Group management navigation', () => {
   it('provides visible settings links and identifies the current screen', () => {
@@ -45,7 +54,7 @@ describe('Group management navigation', () => {
       </GroupManagementLayout>
     );
     const nav = screen.getByRole('navigation', { name: 'Group settings' });
-    expect(nav).toBeVisible();
+    expect(nav.closest('aside')).toHaveClass('hidden', 'md:block');
     expect(
       screen.queryByRole('link', { name: 'Announcements' })
     ).not.toBeInTheDocument();
@@ -71,7 +80,13 @@ describe('Group management navigation', () => {
     expect(
       screen.queryByRole('link', { name: 'Edit Group' })
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Discord' })).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Discord' })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add-ons' })).toHaveAttribute(
+      'href',
+      '/groups/group-one/settings/addons'
+    );
   });
   it('withholds management content from ordinary members', () => {
     state.role = 'MEMBER';
@@ -140,7 +155,14 @@ it('allows members to open only their personal membership settings', () => {
   ).not.toBeInTheDocument();
 });
 
-it.each(['admissions', 'invitations', 'questionnaire', 'discord', 'ownership'])(
+it.each([
+  'admissions',
+  'invitations',
+  'questionnaire',
+  'discord',
+  'addons',
+  'ownership',
+])(
   'keeps ordinary members out of %s management after adding personal settings',
   path => {
     state.role = 'MEMBER';
@@ -192,4 +214,93 @@ it('redirects signed-out retired links without querying Group data; the destinat
     '/groups/group-one'
   );
   expect(screen.queryByText('Obsolete sender')).not.toBeInTheDocument();
+});
+
+describe('Group settings by screen width', () => {
+  it('keeps a category list on narrow screens and opens the default category at the desktop breakpoint', () => {
+    state.pathname = '/groups/group-one/settings';
+    window.innerWidth = 767;
+    render(<GroupSettingsHome />);
+    expect(state.replace).not.toHaveBeenCalled();
+    const categories = screen.getByRole('navigation', {
+      name: 'Group settings categories',
+    });
+    expect(categories.parentElement).toHaveClass('md:hidden');
+    expect(screen.getByRole('link', { name: 'Add-ons' })).toHaveAttribute(
+      'href',
+      '/groups/group-one/settings/addons'
+    );
+
+    act(() => {
+      window.innerWidth = 768;
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(state.replace).toHaveBeenCalledWith(
+      '/groups/group-one/settings/admissions'
+    );
+  });
+
+  it('returns mobile details to the category list for managers', () => {
+    render(
+      <GroupManagementLayout>
+        <p>Invitation controls</p>
+      </GroupManagementLayout>
+    );
+    expect(
+      screen.getByRole('link', { name: 'Group settings' })
+    ).toHaveAttribute('href', '/groups/group-one/settings');
+  });
+
+  it('returns mobile membership details directly to the Group for ordinary members', () => {
+    state.pathname = '/groups/group-one/settings/membership';
+    state.role = 'MEMBER';
+    render(
+      <GroupManagementLayout>
+        <p>Personal controls</p>
+      </GroupManagementLayout>
+    );
+    expect(
+      screen
+        .getAllByRole('link', { name: 'Neighbors' })
+        .find(link => link.classList.contains('md:hidden'))
+    ).toHaveAttribute('href', '/groups/group-one');
+  });
+
+  it('preserves legacy Discord settings links and their target on the Add-ons page', () => {
+    render(<LegacyDiscordSettings />);
+    expect(state.replace).toHaveBeenCalledWith(
+      '/groups/group-one/settings/addons#group-discord-heading'
+    );
+    expect(
+      screen.getByRole('link', { name: 'Open Discord settings' })
+    ).toHaveAttribute(
+      'href',
+      '/groups/group-one/settings/addons#group-discord-heading'
+    );
+  });
+});
+
+it('keeps Discord and policy recovery together under Add-ons for managers', () => {
+  const { rerender } = render(<GroupAddonsSettings groupId={groupId} />);
+  expect(screen.getByRole('heading', { name: 'Discord' })).toHaveAttribute(
+    'id',
+    'group-discord-heading'
+  );
+  expect(screen.getByRole('link', { name: 'Forms' })).toHaveAttribute(
+    'href',
+    '/groups/group-one/forms'
+  );
+  expect(screen.getByRole('link', { name: 'Lists' })).toHaveAttribute(
+    'href',
+    '/groups/group-one/lists'
+  );
+  expect(screen.getByRole('link', { name: 'Polls' })).toHaveAttribute(
+    'href',
+    '/groups/group-one/polls'
+  );
+
+  state.role = 'MEMBER';
+  rerender(<GroupAddonsSettings groupId={groupId} />);
+  expect(screen.queryByText('Discord controls')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Forms' })).not.toBeInTheDocument();
 });

@@ -410,13 +410,16 @@ function FormEditor({
 export function GroupFormInteraction({
   groupId,
   toolId,
+  embedded = false,
 }: {
   groupId: ContentOwnerId;
   toolId: Id<'groupTools'>;
+  embedded?: boolean;
 }) {
   const form = useForm({ toolId });
   const [feedback, setFeedback] = useState({ toolId, message: '' });
-  if (!form) return <p role='status'>Loading form…</p>;
+  if (form === undefined) return <p role='status'>Loading form…</p>;
+  if (!form) return <p role='alert'>Form unavailable.</p>;
   if ((form.groupId ?? form.eventId) !== groupId)
     return <p role='alert'>Form unavailable in this context.</p>;
   return (
@@ -424,6 +427,7 @@ export function GroupFormInteraction({
       key={`${form._id}:${form.version}:${form.responseRevision}`}
       form={form}
       groupId={groupId}
+      embedded={embedded}
       message={feedback.toolId === toolId ? feedback.message : ''}
       onMessage={message => setFeedback({ toolId, message })}
     />
@@ -432,11 +436,13 @@ export function GroupFormInteraction({
 function FormInteraction({
   form,
   groupId,
+  embedded,
   message,
   onMessage: setMessage,
 }: {
   form: NonNullable<ReturnType<typeof useForm>>;
   groupId: ContentOwnerId;
+  embedded: boolean;
   message: string;
   onMessage: (message: string) => void;
 }) {
@@ -446,12 +452,15 @@ function FormInteraction({
   const [busy, setBusy] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const actionAnchor = useRef<HTMLDivElement>(null);
+  const Tag = embedded ? 'div' : 'main';
   return (
-    <main className={formSurface}>
+    <Tag className={embedded ? 'space-y-3' : formSurface}>
       <header className='flex min-w-0 items-start justify-between gap-2'>
-        <h1 className='min-w-0 flex-1 font-heading text-lg font-semibold leading-snug'>
-          {form.title}
-        </h1>
+        {!embedded && (
+          <h1 className='min-w-0 flex-1 font-heading text-lg font-semibold leading-snug'>
+            {form.title}
+          </h1>
+        )}
         {(form.savedVersion !== null || form.canManage) && (
           <FormActions
             anchor={actionAnchor}
@@ -463,7 +472,7 @@ function FormInteraction({
           />
         )}
       </header>
-      {form.description && (
+      {!embedded && form.description && (
         <p className='text-sm leading-relaxed'>{form.description}</p>
       )}
       <p className='text-xs text-muted-foreground'>
@@ -527,7 +536,7 @@ function FormInteraction({
           </DialogContent>
         </Dialog>
       )}
-    </main>
+    </Tag>
   );
 }
 /** The same action inventory drives desktop dropdown/context menu and mobile drawer. */

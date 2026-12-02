@@ -22,7 +22,6 @@ vi.mock('@/hooks/convex/use-availability', () => ({
 }));
 vi.mock('@/hooks/convex/use-posts', () => ({
   usePostDetailWithSkip: () => undefined,
-  useEventPostFeedWithSkip: () => ({}),
 }));
 vi.mock('@/hooks/convex/use-replies', () => ({
   useRepliesByPostWithSkip: () => undefined,
@@ -46,7 +45,6 @@ vi.mock('@/features/addons/runtime', () => ({
   EventPlanningFeatures: () => <div>Reminder preference</div>,
   EventContentFeatures: () => <div>Your details</div>,
 }));
-vi.mock('@/components/new-post-button', () => ({ NewPostButton: () => null }));
 vi.mock('@/components/skeletons', () => ({
   EventPageSkeleton: () => <div>Loading event</div>,
 }));

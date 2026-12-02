@@ -27,9 +27,9 @@ onFlowComplete:
 - assertVisible: '.*Groupi Test Lab.*'
 - tapOn: '.*${output.authenticatedFixture.eventTitle}.*'
 - extendedWaitUntil:
-    visible: 'Posts'
+    visible: 'Feed'
     timeout: 15000
-- assertVisible: 'Posts'
+- assertVisible: 'Feed'
 - assertVisible: '.*${output.authenticatedFixture.postTitle}.*'
 - tapOn: '.*${output.authenticatedFixture.postTitle}.*'
 - extendedWaitUntil:

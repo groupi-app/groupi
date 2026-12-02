@@ -494,12 +494,23 @@ export function GroupOrdinaryPoll({
     </View>
   );
 }
-function AnswerLoader({
+export function InlineGroupPollVote({
   groupId,
   toolId,
 }: {
   groupId: GroupId;
   toolId: ToolId;
+}) {
+  return <AnswerLoader groupId={groupId} toolId={toolId} inline />;
+}
+function AnswerLoader({
+  groupId,
+  toolId,
+  inline = false,
+}: {
+  groupId: GroupId;
+  toolId: ToolId;
+  inline?: boolean;
 }) {
   const poll = hooks.usePoll({ toolId });
   if (!poll) return <Text>Loading poll…</Text>;
@@ -510,10 +521,19 @@ function AnswerLoader({
       key={`${poll.version}-${poll.voteRevision}`}
       groupId={groupId}
       poll={poll}
+      inline={inline}
     />
   );
 }
-function PollVotes({ groupId, poll }: { groupId: GroupId; poll: Poll }) {
+function PollVotes({
+  groupId,
+  poll,
+  inline,
+}: {
+  groupId: GroupId;
+  poll: Poll;
+  inline: boolean;
+}) {
   const router = useToolRouter();
   const submit = hooks.useSubmitPollVote();
   const remove = hooks.useRemovePollVote();
@@ -535,17 +555,25 @@ function PollVotes({ groupId, poll }: { groupId: GroupId; poll: Poll }) {
   }
   return (
     <View className='gap-3'>
-      <Text accessibilityRole='header'>{poll.title}</Text>
+      {!inline ? (
+        <>
+          <Text accessibilityRole='header'>{poll.title}</Text>
+          <Text>
+            Polls do not choose Event dates or change RSVP. Votes save one
+            latest selection; editing uses the current revision. If choices or
+            voting rules change, review the new choices before voting again.
+          </Text>
+          <Text>{poll.description}</Text>
+        </>
+      ) : null}
       <Text>
-        Polls do not choose Event dates or change RSVP. Votes save one latest
-        selection; editing uses the current revision. If choices or voting rules
-        change, review the new choices before voting again.
-      </Text>
-      <Text>{poll.description}</Text>
-      <Text>
-        {poll.resultsVisibility === 'MANAGERS'
-          ? 'Private votes are visible to you and current eligible managers. Leaving or being removed from this context retains your saved vote with your author identity and private snapshots. Explicitly removing your vote clears its selections and private history. Account deletion purges your private votes and history.'
-          : 'Shared votes are visible to current eligible members. Leaving or being removed from this context retains your saved vote with your author identity and private snapshots. Explicitly removing your vote clears its selections and private history. Account deletion preserves shared latest votes anonymously and purges private history.'}
+        {inline
+          ? poll.resultsVisibility === 'MANAGERS'
+            ? 'Your vote is visible to you and eligible managers.'
+            : 'Your vote is visible to eligible members.'
+          : poll.resultsVisibility === 'MANAGERS'
+            ? 'Private votes are visible to you and current eligible managers. Leaving or being removed from this context retains your saved vote with your author identity and private snapshots. Explicitly removing your vote clears its selections and private history. Account deletion purges your private votes and history.'
+            : 'Shared votes are visible to current eligible members. Leaving or being removed from this context retains your saved vote with your author identity and private snapshots. Explicitly removing your vote clears its selections and private history. Account deletion preserves shared latest votes anonymously and purges private history.'}
       </Text>
       <Text>
         {poll.mode === 'SINGLE'
@@ -596,7 +624,7 @@ function PollVotes({ groupId, poll }: { groupId: GroupId; poll: Poll }) {
       >
         Save votes
       </Button>
-      {poll.savedVersion !== null ? (
+      {!inline && poll.savedVersion !== null ? (
         <>
           <Text>
             Saved definitions from version {poll.savedVersion}. Your original
@@ -630,7 +658,7 @@ function PollVotes({ groupId, poll }: { groupId: GroupId; poll: Poll }) {
           </Button>
         </>
       ) : null}
-      {poll.canManage ? (
+      {!inline && poll.canManage ? (
         <Button
           accessibilityLabel='Manage poll'
           onPress={() =>
@@ -640,7 +668,7 @@ function PollVotes({ groupId, poll }: { groupId: GroupId; poll: Poll }) {
           Manage poll
         </Button>
       ) : null}
-      {poll.canReview ? (
+      {!inline && poll.canReview ? (
         <Button
           accessibilityLabel='View poll results'
           onPress={() =>

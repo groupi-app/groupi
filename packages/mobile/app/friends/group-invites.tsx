@@ -1,10 +1,7 @@
-import { DetailScreenTemplate } from '@/components/templates/detail-screen-template';
-import { GroupInviteInbox } from '@/components/groups/group-invitation-panels';
+import { Redirect } from 'expo-router';
 
 export default function GroupInviteInboxScreen() {
   return (
-    <DetailScreenTemplate title='Group invitations'>
-      <GroupInviteInbox />
-    </DetailScreenTemplate>
+    <Redirect href={{ pathname: '/groups', params: { tab: 'invited' } }} />
   );
 }

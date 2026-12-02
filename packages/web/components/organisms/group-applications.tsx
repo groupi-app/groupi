@@ -5,7 +5,7 @@ import { useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import type { Doc, Id } from '@/convex/_generated/dataModel';
 import type { ApplicationAnswers } from '@groupi/shared/hooks';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
   useGroupApplicationForm,
@@ -37,25 +37,35 @@ class ApplicationsBoundary extends Component<
     );
   }
 }
+type LandingApplicationContext = {
+  member: boolean;
+  invited: boolean;
+  showHistory: boolean;
+};
+
 export function GroupApplications({
   groupId,
   review = false,
+  landing,
 }: {
   groupId: Id<'groups'>;
   review?: boolean;
+  landing?: LandingApplicationContext;
 }) {
   return (
     <ApplicationsBoundary key={`${groupId}-${review}`}>
-      <ApplicationContent groupId={groupId} review={review} />
+      <ApplicationContent groupId={groupId} review={review} landing={landing} />
     </ApplicationsBoundary>
   );
 }
 function ApplicationContent({
   groupId,
   review,
+  landing,
 }: {
   groupId: Id<'groups'>;
   review: boolean;
+  landing?: LandingApplicationContext;
 }) {
   const form = useGroupApplicationForm({ groupId });
   if (form === undefined)
@@ -68,6 +78,55 @@ function ApplicationContent({
         Only the current Group owner and moderators can review applications.
       </p>
     );
+  if (landing) {
+    const canStart = form.canApply && !landing.member && !landing.invited;
+    return (
+      <section
+        id='group-applications'
+        aria-label='Group application'
+        className='flex flex-col items-start gap-3'
+      >
+        {form.pending && <p role='status'>Application pending review</p>}
+        {(form.pending || canStart) && (
+          <details className='w-full'>
+            <summary
+              className={buttonVariants({
+                variant: form.pending ? 'outline' : 'default',
+              })}
+            >
+              {form.pending ? 'Manage application' : 'Apply to join'}
+            </summary>
+            <div className='mt-4 flex flex-col gap-3'>
+              <p className='text-sm text-muted-foreground'>
+                Your answers and history are visible to you and the current
+                Group owner and moderators.
+              </p>
+              <ApplicantForm
+                key={form.pending?._id ?? JSON.stringify(form.questions)}
+                groupId={groupId}
+                pending={form.pending}
+                questions={form.pending?.questions ?? form.questions}
+                canApply={form.canApply}
+                compact
+              />
+            </div>
+          </details>
+        )}
+        {!form.pending && !canStart && !landing.invited && !landing.member && (
+          <p role='status'>
+            {form.applicationsEnabled
+              ? 'Applications are unavailable for your account right now.'
+              : 'Membership is by invitation.'}
+          </p>
+        )}
+        <ApplicationRecords
+          groupId={groupId}
+          review={false}
+          disclosure={{ open: landing.showHistory }}
+        />
+      </section>
+    );
+  }
   return (
     <section
       id='group-applications'
@@ -109,11 +168,13 @@ function ApplicantForm({
   pending,
   questions,
   canApply,
+  compact = false,
 }: {
   groupId: Id<'groups'>;
   pending: Doc<'groupApplications'> | null;
   questions: Doc<'groupApplications'>['questions'];
   canApply: boolean;
+  compact?: boolean;
 }) {
   const submit = useSubmitGroupApplication();
   const edit = useEditGroupApplication();
@@ -159,21 +220,25 @@ function ApplicantForm({
         );
       }}
     >
-      {pending && <p role='status'>Application pending review</p>}
-      <ApplicationQuestionFields
-        questions={questions}
-        answers={answers}
-        onChange={setAnswers}
-        disabled={busy || !canApply}
-      />
+      {pending && !compact && <p role='status'>Application pending review</p>}
+      {(canApply || !compact) && (
+        <ApplicationQuestionFields
+          questions={questions}
+          answers={answers}
+          onChange={setAnswers}
+          disabled={busy || !canApply}
+        />
+      )}
       <div className='flex flex-wrap gap-3'>
-        <Button disabled={busy || !canApply}>
-          {busy
-            ? 'Saving…'
-            : pending
-              ? 'Save application'
-              : 'Submit application'}
-        </Button>
+        {(canApply || !compact) && (
+          <Button disabled={busy || !canApply}>
+            {busy
+              ? 'Saving…'
+              : pending
+                ? 'Save application'
+                : 'Submit application'}
+          </Button>
+        )}
         {pending && (
           <Button
             type='button'
@@ -212,9 +277,11 @@ function ApplicantForm({
 function ApplicationRecords({
   groupId,
   review,
+  disclosure,
 }: {
   groupId: Id<'groups'>;
   review: boolean;
+  disclosure?: { open: boolean };
 }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<
@@ -226,19 +293,10 @@ function ApplicationRecords({
     review ? { ...args, ...(status === 'ALL' ? {} : { status }) } : 'skip'
   );
   const records = review ? queue : history;
-  return (
-    <section
-      id={review ? 'group-applications' : undefined}
-      className='space-y-4'
-      aria-label={
-        review
-          ? 'Group application review queue'
-          : 'Your Group application history'
-      }
-    >
-      <h2 className='font-heading text-xl font-semibold'>
-        {review ? 'Review Group applications' : 'Your application history'}
-      </h2>
+  if (disclosure && !disclosure.open && !cursor && !records?.page.length)
+    return null;
+  const content = (
+    <>
       {review && (
         <>
           <p>
@@ -298,6 +356,31 @@ function ApplicationRecords({
           />
         </>
       )}
+    </>
+  );
+  if (disclosure)
+    return (
+      <details open={disclosure.open || undefined} className='w-full'>
+        <summary className='cursor-pointer text-sm font-medium text-primary'>
+          Your application history
+        </summary>
+        <div className='mt-3 flex flex-col gap-3'>{content}</div>
+      </details>
+    );
+  return (
+    <section
+      id={review ? 'group-applications' : undefined}
+      className='space-y-4'
+      aria-label={
+        review
+          ? 'Group application review queue'
+          : 'Your Group application history'
+      }
+    >
+      <h2 className='font-heading text-xl font-semibold'>
+        {review ? 'Review Group applications' : 'Your application history'}
+      </h2>
+      {content}
     </section>
   );
 }

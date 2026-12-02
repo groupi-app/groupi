@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import type { Id } from '@/convex/_generated/dataModel';
 import { FormProvider, useFormContext } from './form-context';
 import NewEventInfo from './new-event-info';
 import { DateTypeSelection } from './date-type-selection';
@@ -47,8 +48,12 @@ const transition = {
   opacity: { duration: 0.08 },
 };
 
-function WizardContent() {
-  const { formState } = useFormContext();
+interface CreateWizardProps {
+  group?: { id: Id<'groups'>; name: string };
+}
+
+function WizardContent({ group }: CreateWizardProps) {
+  const { formState, setFormState } = useFormContext();
   const [stepState, setStepState] = useState<Step>('info');
   const [direction, setDirection] = useState(1);
   const [isInitialMount, setIsInitialMount] = useState(true);
@@ -90,7 +95,21 @@ function WizardContent() {
     goToStep('permissions');
   };
 
+  const handleDateLater = () => {
+    setFormState({
+      ...formState,
+      dateType: undefined,
+      singleDateTime: undefined,
+      multiDateTimeOptions: undefined,
+    });
+    goToStep('permissions');
+  };
+
   const handlePermissionsBack = () => {
+    if (group && !formState.dateType) {
+      goToStep('date-type');
+      return;
+    }
     goToStep(formState.dateType === 'multi' ? 'multi-date' : 'single-date');
   };
 
@@ -116,7 +135,7 @@ function WizardContent() {
             transition={transition}
             className='w-full'
           >
-            <NewEventInfo onNext={handleInfoNext} />
+            <NewEventInfo onNext={handleInfoNext} groupName={group?.name} />
           </motion.div>
         )}
         {step === 'date-type' && (
@@ -134,6 +153,7 @@ function WizardContent() {
               onSelectSingle={() => handleDateTypeSelect('single')}
               onSelectMulti={() => handleDateTypeSelect('multi')}
               onBack={handleDateTypeBack}
+              onDecideLater={group ? handleDateLater : undefined}
             />
           </motion.div>
         )}
@@ -205,7 +225,7 @@ function WizardContent() {
             className='w-full'
           >
             <h1 className='text-4xl font-heading mt-10'>Add-ons</h1>
-            <NewEventAddons onBack={handleAddonsBack} />
+            <NewEventAddons onBack={handleAddonsBack} groupId={group?.id} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -213,10 +233,10 @@ function WizardContent() {
   );
 }
 
-export function CreateWizard() {
+export function CreateWizard({ group }: CreateWizardProps) {
   return (
     <FormProvider>
-      <WizardContent />
+      <WizardContent group={group} />
     </FormProvider>
   );
 }

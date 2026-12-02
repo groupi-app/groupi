@@ -3,6 +3,7 @@ import {
   createEventActionHooks,
   createEventHooks,
 } from '@groupi/shared/hooks';
+import { useMutation } from 'convex/react';
 import { api } from 'convex/_generated/api';
 
 const eventDataHooks = createEventDataHooks(api);
@@ -19,8 +20,12 @@ export const {
   useMutualEvents,
 } = eventDataHooks;
 
+// Bind creation to the Convex SDK used by the native app provider.
+export function useCreateEvent() {
+  return useMutation(api.events.mutations.createEvent);
+}
+
 export const {
-  useCreateEvent,
   useUpdateEvent,
   useDeleteEvent,
   useJoinEvent,

@@ -9,16 +9,13 @@ import { NewContentMenu } from './new-content-menu';
 export function GroupNewContent({
   groupId,
   manager,
-  eligible,
 }: {
   groupId: Id<'groups'>;
   manager: boolean;
-  eligible: boolean;
 }) {
   const forms = useFormPolicy({ groupId });
   const lists = useListPolicy({ groupId });
   const polls = usePollPolicy({ groupId });
-  if (!eligible) return null;
   const canCreate = (
     policy: Pick<NonNullable<typeof forms>, 'enabled' | 'creation'> | undefined
   ) => Boolean(policy?.enabled && (manager || policy.creation === 'MEMBERS'));

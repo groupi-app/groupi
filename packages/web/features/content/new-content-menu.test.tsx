@@ -19,7 +19,7 @@ beforeEach(() => {
   });
 });
 describe('shared creation menu', () => {
-  it('supports keyboard opening, ordered choices, disabled policies and Escape dismissal', async () => {
+  it('supports keyboard opening, only permitted choices and Escape dismissal', async () => {
     const user = userEvent.setup();
     render(
       <NewContentMenu
@@ -36,11 +36,11 @@ describe('shared creation menu', () => {
       'Post',
       'Form',
       'List',
-      'Poll (unavailable)',
     ]);
     expect(items[0]).toHaveAttribute('href', '/groups/community/posts/new');
-    expect(items[3]).toHaveAttribute('aria-disabled', 'true');
-    expect(items[3]).not.toHaveAttribute('href');
+    expect(
+      screen.queryByRole('menuitem', { name: 'Poll' })
+    ).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();

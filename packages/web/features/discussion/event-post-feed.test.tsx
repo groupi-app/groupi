@@ -1,70 +1,102 @@
+import type { ComponentProps, ReactNode } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { Id } from '@/convex/_generated/dataModel';
 import { PostFeed } from '@/app/(event)/event/[eventId]/components/post-feed';
-const fixture = vi.hoisted(() => ({ pinned: [] as unknown[] | undefined }));
-vi.mock('@/hooks/convex/use-post-controls', () => ({
-  usePinnedEventPosts: () => fixture.pinned,
-}));
+
+const post = {
+  _id: 'event-post',
+  title: 'Discussion post',
+  author: null,
+  recentReplyAuthors: [{ id: 'reply-author', _creationTime: 1 }],
+};
 vi.mock('@/components/post-card', () => ({
-  PostCard: ({ postData }: { postData: { title: string } }) => (
-    <article data-feed-item>{postData.title}</article>
+  PostCard: ({
+    postData,
+  }: {
+    postData: {
+      title: string;
+      event: { _id: string };
+      replies: { author: { id: string } }[];
+    };
+  }) => (
+    <article>
+      {postData.title} under {postData.event._id}
+      <span>{postData.replies[0]?.author.id}</span>
+    </article>
   ),
 }));
-vi.mock('@/components/organisms/group-polls', () => ({
-  GroupPollFeed: () => <div data-feed-item>Poll cards</div>,
+vi.mock('@/features/content/feed', () => ({
+  ContentFeed: ({
+    parent,
+    newAction,
+    renderPost,
+  }: {
+    parent: { eventId: string };
+    newAction: ReactNode;
+    renderPost: (row: { scope: string; post: typeof post }) => ReactNode;
+  }) => (
+    <section aria-label={`${parent.eventId} feed`}>
+      {newAction}
+      {renderPost({ scope: 'EVENT', post })}
+      {renderPost({ scope: 'GROUP', post: { ...post, title: 'Group post' } })}
+    </section>
+  ),
 }));
 vi.mock('@/features/content', () => ({
-  EventToolScope: ({ children }: { children: React.ReactNode }) => children,
+  NewContentMenu: ({
+    basePath,
+    allowed,
+  }: {
+    basePath: string;
+    allowed: Record<string, boolean>;
+  }) => (
+    <button aria-label={`New content for ${basePath}`}>
+      {Object.keys(allowed)
+        .filter(key => allowed[key])
+        .join(', ')}
+    </button>
+  ),
 }));
-vi.mock('@/hooks/convex', () => ({ useEventPostFeed: () => null }));
 vi.mock('@/hooks/convex/use-muting', () => ({
-  MutedPostsProvider: ({ children }: { children: React.ReactNode }) => children,
+  MutedPostsProvider: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock('framer-motion', () => ({
-  LayoutGroup: ({ children }: { children: React.ReactNode }) => children,
-  motion: {
-    div: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+
+const data = {
+  event: { _id: 'picnic' as Id<'events'> },
+  userMembership: { personId: 'viewer' as Id<'persons'>, role: 'ATTENDEE' },
+  permissions: {
+    createPosts: 'EVERYONE',
+    inviteMembers: 'MODERATOR',
+    viewAttendeeList: 'EVERYONE',
   },
-}));
-const post = (id: string, pinnedAt?: number) => ({
-  _id: id,
-  title: id,
-  authorId: 'author',
-  recentReplyAuthors: [],
-  pinnedAt,
-});
-const data = (posts: unknown[]) => ({
-  event: { _id: 'event', posts, memberships: [] },
-  userMembership: { personId: 'viewer', role: 'ATTENDEE' },
-});
+} satisfies ComponentProps<typeof PostFeed>['data'];
+
 afterEach(cleanup);
-beforeEach(() => {
-  fixture.pinned = [];
+
+it('renders Event posts and their reply previews in the shared feed', () => {
+  render(<PostFeed data={data} />);
+
+  expect(screen.getByRole('region', { name: 'picnic feed' })).toBeVisible();
+  expect(screen.getByText('Discussion post under picnic')).toBeVisible();
+  expect(screen.getByText('reply-author')).toBeVisible();
+  expect(screen.queryByText('Group post under picnic')).toBeNull();
 });
-it('renders independently retrieved pins newest first above Polls and excludes every duplicate from the normal feed', () => {
-  fixture.pinned = [
-    post('older pin', 10),
-    post('newest pin', 20),
-    post('older pin', 10),
-  ];
-  const view = render(
+
+it('offers one New action for every feed type only when Event policy permits creation', () => {
+  const { rerender } = render(<PostFeed data={data} />);
+
+  expect(
+    screen.getByRole('button', { name: 'New content for /event/picnic' })
+  ).toHaveTextContent('post, form, list, poll');
+  rerender(
     <PostFeed
-      data={data([post('normal'), post('older pin', 10), post('newest pin')])}
+      data={{
+        ...data,
+        permissions: { ...data.permissions, createPosts: 'MODERATOR' },
+      }}
     />
   );
-  expect(
-    [...view.container.querySelectorAll('[data-feed-item]')].map(
-      node => node.textContent
-    )
-  ).toEqual(['newest pin', 'older pin', 'Poll cards', 'normal']);
-  expect(screen.getAllByText('older pin')).toHaveLength(1);
-});
-it('does not call a pinned-only feed empty and keeps normal rows readable while pins load', () => {
-  fixture.pinned = [post('pinned', 10)];
-  const { rerender } = render(<PostFeed data={data([])} />);
-  expect(screen.queryByText('No posts yet.')).not.toBeInTheDocument();
-  fixture.pinned = undefined;
-  rerender(<PostFeed data={data([post('normal')])} />);
-  expect(screen.getByRole('status')).toHaveTextContent('Loading pinned');
-  expect(screen.getByText('normal')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /new content/i })).toBeNull();
+  expect(screen.getByText('Discussion post under picnic')).toBeVisible();
 });

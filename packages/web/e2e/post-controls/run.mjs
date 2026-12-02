@@ -76,7 +76,7 @@ const result = await esbuild.build({
           resolveDir: root,
         }));
         build.onResolve(
-          { filter: /^@\/components\/organisms\/group-polls$/ },
+          { filter: /^@\/components\/organisms\/group-(polls|forms|lists)$/ },
           () => ({ path: 'poll-unrelated', namespace: 'empty' })
         );
         build.onResolve(
@@ -88,8 +88,8 @@ const result = await esbuild.build({
         );
         build.onLoad({ filter: /.*/, namespace: 'empty' }, () => ({
           contents:
-            'export const GroupPollFeed=()=>"Synthetic poll boundary"; export const ProfileViewDialog=()=>null; export const ReportDialog=()=>null; export const DeletePostDialog=()=>null; export default ()=>null;',
-          loader: 'js',
+            'export const GroupPollFeed=()=>"Synthetic poll boundary"; export const GroupPollInteraction=({extraActions})=><section><h3>Synthetic poll boundary</h3>{extraActions}</section>; export const GroupFormInteraction=()=> "Synthetic form boundary"; export const GroupListInteraction=()=> "Synthetic list boundary"; export const ProfileViewDialog=()=>null; export const ReportDialog=()=>null; export const DeletePostDialog=()=>null; export default ()=>null;',
+          loader: 'jsx',
         }));
         build.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, args => ({
           path: require.resolve(args.path),
@@ -313,7 +313,7 @@ try {
       'Pinned announcement 2',
       'Pinned announcement 1',
     ]);
-    const order = await page.locator('section').innerText();
+    const order = await page.getByRole('region', { name: 'Feed' }).innerText();
     expect(order.indexOf('Pinned announcement 1')).toBeLessThan(
       order.indexOf('Synthetic poll boundary')
     );
@@ -329,6 +329,55 @@ try {
       eventOrder.indexOf('Synthetic poll boundary')
     );
     ok(`Event pins precede poll without duplicate ${width}`);
+    if (width === 1440 || width === 320) {
+      for (const owner of ['event', 'group']) {
+        await open(owner === 'event' ? 'event=1&feed=1' : 'feed=1');
+        const feed = page.getByRole('region', { name: 'Feed' });
+        await expect(
+          feed.getByRole('heading', { name: 'Meal preferences' })
+        ).toBeHidden();
+        await feed.getByRole('button', { name: 'Load more' }).click();
+        await expect(
+          feed.getByRole('heading', { name: 'Meal preferences' })
+        ).toBeVisible();
+        await feed.getByRole('button', { name: 'Fill out form' }).click();
+        await expect(feed.getByText('Synthetic form boundary')).toBeVisible();
+        await feed.getByRole('button', { name: 'Open list' }).click();
+        await expect(feed.getByText('Synthetic list boundary')).toBeVisible();
+        const firstCard = feed.getByRole('listitem').first();
+        const listActions = feed.getByRole('button', {
+          name: 'Actions for Supplies',
+        });
+        await listActions.click();
+        await action('Pin').click();
+        await expect(
+          firstCard.getByRole('heading', { name: 'Supplies' })
+        ).toBeVisible();
+        await expect(
+          firstCard.getByText('Pinned', { exact: true })
+        ).toBeVisible();
+        await listActions.click();
+        await action('Unpin').click();
+        await expect(
+          firstCard.getByRole('heading', { name: 'Supplies' })
+        ).toBeHidden();
+        await feed.getByRole('button', { name: 'Pin', exact: true }).click();
+        await expect(
+          firstCard.getByRole('heading', { name: 'Synthetic poll boundary' })
+        ).toBeVisible();
+        const formActions = feed.getByRole('button', {
+          name: 'Actions for Meal preferences',
+        });
+        await formActions.click();
+        await action('Pin').click();
+        await expect(
+          firstCard.getByRole('heading', { name: 'Meal preferences' })
+        ).toBeVisible();
+        ok(
+          `${owner} mixed feed expands and pins all three tool types ${width}`
+        );
+      }
+    }
     await open('event=1&locked=1');
     await capture(`event-full-post-${width}`);
     await openMenu();

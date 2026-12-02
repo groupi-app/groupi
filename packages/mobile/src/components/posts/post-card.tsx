@@ -17,6 +17,8 @@ import { useDeletePost } from '@/hooks/use-posts';
 import { useIsPostMuted, useTogglePostMute } from '@/hooks/use-muting';
 import { useCreateReport } from '@/hooks/use-reports';
 import { toast } from '@groupi/shared/platform';
+import { ContentCardActions } from '@/components/content/content-card-actions';
+import { cn } from '@/lib/utils';
 import { htmlToPlainText } from './html-content';
 
 export interface PostCardProps {
@@ -38,6 +40,9 @@ export interface PostCardProps {
       user?: { name: string | null; image?: string | null } | null;
     } | null;
     replyCount?: number;
+    replyCountIsLowerBound?: boolean;
+    unreadCount?: number;
+    unreadCountIsLowerBound?: boolean;
     pinnedAt?: number;
     repliesDisabled?: boolean;
   };
@@ -45,6 +50,7 @@ export interface PostCardProps {
   groupId?: string;
   currentPersonId: string;
   userRole?: string;
+  pinAction?: ActionMenuOption;
 }
 
 export function PostCard({
@@ -53,6 +59,7 @@ export function PostCard({
   groupId,
   currentPersonId,
   userRole,
+  pinAction,
 }: PostCardProps) {
   // Handle both author.user and author.person.user shapes
   const authorName =
@@ -66,6 +73,13 @@ export function PostCard({
     post.author?.person?.user?.image ??
     undefined;
   const replyCount = post.replyCount;
+  const repliesLabel =
+    replyCount === undefined
+      ? undefined
+      : `${replyCount}${post.replyCountIsLowerBound ? '+' : ''} ${replyCount === 1 ? 'reply' : 'replies'}`;
+  const unreadLabel = post.unreadCount
+    ? `${post.unreadCount}${post.unreadCountIsLowerBound ? '+' : ''} unread ${post.unreadCount === 1 ? 'notification' : 'notifications'}`
+    : undefined;
   const isEdited =
     post.updatedAt !== undefined && post.updatedAt !== post._creationTime;
   const isAuthor = post.authorId === currentPersonId;
@@ -96,6 +110,7 @@ export function PostCard({
         onPress: () => togglePostMute(post._id),
       },
     ];
+    if (pinAction) options.unshift(pinAction);
 
     if (isAuthor || (groupId && canModerate)) {
       options.push({
@@ -143,12 +158,12 @@ export function PostCard({
     showActionMenu({ title: post.title, options });
   }
 
-  return (
+  const card = (
     <Pressable
       onPress={() => path && router.push(path)}
       onLongPress={handleLongPress}
       accessibilityRole='button'
-      accessibilityLabel={`${post.pinnedAt === undefined ? '' : 'Pinned, '}${post.title}, by ${authorName}${post.repliesDisabled ? ', replies closed' : ''}${replyCount === undefined ? '' : `, ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`}`}
+      accessibilityLabel={`${post.pinnedAt === undefined ? '' : 'Pinned, '}${post.title}, by ${authorName}${post.repliesDisabled ? ', replies closed' : ''}${repliesLabel === undefined ? '' : `, ${repliesLabel}`}${unreadLabel ? `, ${unreadLabel}` : ''}`}
       accessibilityHint='Opens post and replies. Long press for post actions.'
     >
       <Card>
@@ -158,7 +173,9 @@ export function PostCard({
           </Text>
         ) : null}
         {/* Author row */}
-        <View className='flex-row items-center gap-2'>
+        <View
+          className={cn('flex-row items-center gap-2', pinAction && 'pr-12')}
+        >
           {post.author?.kind === 'integration' || !post.authorId ? (
             <UserAvatar src={authorImage} name={authorName} size='sm' />
           ) : (
@@ -199,15 +216,36 @@ export function PostCard({
           </Text>
         ) : null}
         {/* Reply count */}
-        {replyCount !== undefined && replyCount > 0 ? (
-          <View className='mt-3 flex-row items-center gap-1'>
-            <Ionicons name='chatbubble-outline' size={14} color='#9ca3af' />
-            <Text variant='muted' className='text-sm'>
-              {replyCount} {replyCount === 1 ? 'reply' : 'replies'}
-            </Text>
+        {replyCount || unreadLabel ? (
+          <View className='mt-3 flex-row flex-wrap items-center gap-1'>
+            {replyCount ? (
+              <>
+                <Ionicons name='chatbubble-outline' size={14} color='#9ca3af' />
+                <Text variant='muted' className='text-sm'>
+                  {repliesLabel}
+                </Text>
+              </>
+            ) : null}
+            {unreadLabel ? (
+              <Text className='ml-2 text-sm font-medium text-primary'>
+                Unread
+              </Text>
+            ) : null}
           </View>
         ) : null}
       </Card>
     </Pressable>
+  );
+  return pinAction ? (
+    <View className='relative'>
+      {card}
+      <ContentCardActions
+        title={post.title}
+        onPress={handleLongPress}
+        className='absolute right-2 top-2'
+      />
+    </View>
+  ) : (
+    card
   );
 }

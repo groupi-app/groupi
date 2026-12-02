@@ -1,443 +1,305 @@
-import { GroupNewContentButton } from '../content/new-content-button';
-import {
-  GroupDiscordSettings,
-  GroupDiscordRetiredStatus,
-} from './group-discord-settings';
-import { GroupDiscordConnect } from './group-discord-connect';
-import { GroupOwnershipTransfer } from './group-ownership-transfer';
-import { useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
+  Alert,
   ScrollView,
   Share,
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useCSSVariable } from 'uniwind';
 import type { Id } from 'convex/_generated/dataModel';
-import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
-import { BackButton } from '@/components/ui/back-button';
+import { DetailScreenTemplate } from '@/components/templates/detail-screen-template';
+import { Text } from '@/components/ui/text';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
-import { showConfirmDialog } from '@/components/ui/confirm-dialog';
+import { SectionHeader } from '@/components/ui/section-header';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import {
-  useGroup,
-  useGroupLanding,
-  useUpdateGroup,
-  useDeleteGroup,
-} from '@/hooks/use-groups';
+  useActionMenu,
+  type ActionMenuOption,
+} from '@/components/ui/action-menu';
+import { useGroup, useGroupLanding } from '@/hooks/use-groups';
+import {
+  useGroupApplicationForm,
+  useGroupApplications,
+  useMyGroupApplications,
+} from '@/hooks/use-group-applications';
+import {
+  useGroupMembers,
+  useMyGroupInviteForGroup,
+} from '@/hooks/use-group-invitations';
+import { useJoiningQuestionnaireAccess } from '@/hooks/use-group-questionnaire';
 import { useGlobalUser } from '@/context/global-user-context';
 import { getPublicGroupUrl } from '@/lib/public-urls';
-import { GroupLandingInvitation } from './group-invitation-panels';
-import { GroupLeaveControl } from './group-leave-control';
-import { GroupJoiningQuestionnairePrompt } from './group-questionnaire';
-import { GroupApplicationSettings } from './group-application-settings';
-import { GroupEventSharingPolicy } from './group-event-sharing-policy';
-import { GroupForm } from './group-form';
+import { GroupDiscordRetiredStatus } from './group-discord-settings';
+import { GroupContentFeed } from './group-content-feed';
+import { GroupSharedEvents } from './group-shared-events-screen';
+import { GroupInvitationCard } from './group-invitation-card';
+import { GroupApplicationBoundary } from './group-application-screen';
+
+type Group = NonNullable<ReturnType<typeof useGroup>>;
 
 export function GroupDetailScreen() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
   const id = groupId as Id<'groups'>;
   const group = useGroup(id);
-  const updateGroup = useUpdateGroup();
-  const deleteGroup = useDeleteGroup();
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState('');
 
-  async function remove() {
-    setDeleting(true);
-    setError('');
-    try {
-      await deleteGroup({ groupId: id, acknowledgeDiscordHandback: true });
-      router.replace(`/g/${id}`);
-    } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : 'Could not delete Group. Try again.'
-      );
-    } finally {
-      setDeleting(false);
+  if (!group)
+    return (
+      <DetailScreenTemplate>
+        <View className='gap-3 pt-6'>
+          {group === undefined ? (
+            <ActivityIndicator accessibilityLabel='Loading Group' />
+          ) : (
+            <>
+              <GroupUnavailable />
+              <GroupDiscordRetiredStatus groupId={id} />
+            </>
+          )}
+        </View>
+      </DetailScreenTemplate>
+    );
+
+  return <GroupHome group={group} />;
+}
+
+function GroupHome({ group }: { group: Group }) {
+  const { showActionMenu } = useActionMenu();
+  const iconColor = String(useCSSVariable('--color-foreground') ?? '');
+  const id = group._id;
+  const basePath = `/groups/${id}` as const;
+  const canAccessContent =
+    group.joiningQuestionnaire?.canAccessMemberContent !== false;
+
+  function showOptions() {
+    const options: ActionMenuOption[] = [
+      {
+        label: 'Your membership',
+        icon: 'person-outline',
+        showChevron: true,
+        onPress: () => router.push(`${basePath}/settings/membership`),
+      },
+      {
+        label: 'Share Group link',
+        icon: 'share-outline',
+        onPress: async () => {
+          try {
+            await Share.share({ message: getPublicGroupUrl(id) });
+          } catch {
+            Alert.alert('Could not share Group link', 'Try again.');
+          }
+        },
+      },
+    ];
+    if (
+      group.canManageIdentity ||
+      group.canManageMembers ||
+      group.canManageInvitations
+    ) {
+      options.unshift({
+        label: 'Group settings',
+        icon: 'settings-outline',
+        showChevron: true,
+        onPress: () => router.push(`${basePath}/settings`),
+      });
     }
+    showActionMenu({ title: group.name, options });
   }
 
-  return (
-    <SafeAreaView className='flex-1 bg-background'>
-      <View className='border-b border-border px-4 py-3'>
-        <BackButton />
-      </View>
-      <ScrollView
-        keyboardShouldPersistTaps='handled'
-        contentContainerClassName='gap-4 p-4'
-      >
-        {group === undefined ? (
-          <ActivityIndicator accessibilityLabel='Loading Group' />
-        ) : !group ? (
-          <>
-            <Text className='text-foreground'>
-              Group unavailable. It may have been deleted or you may not have
-              access.
-            </Text>
-            <GroupDiscordRetiredStatus groupId={id} />
-          </>
-        ) : (
-          <>
-            <GroupJoiningQuestionnairePrompt groupId={id} />
-            <Text
-              accessibilityRole='header'
-              className='text-2xl font-bold text-foreground'
-            >
-              {group.name}
-            </Text>
-            {group.image ? (
-              <Image
-                source={{ uri: group.image }}
-                accessibilityLabel={`${group.name} image`}
-                className='h-48 w-full rounded-card'
-              />
-            ) : null}
-            {group.description ? (
-              <Text className='text-foreground'>{group.description}</Text>
-            ) : null}
-            <View className='flex-row flex-wrap gap-2'>
-              <Text className='rounded-badge bg-primary/10 px-3 py-1 text-sm font-semibold text-primary'>
-                {group.viewerRole === 'OWNER'
-                  ? 'Group owner'
-                  : group.viewerRole === 'MODERATOR'
-                    ? 'Group moderator'
-                    : 'Group member'}
-              </Text>
-              <Text className='rounded-badge bg-muted px-3 py-1 text-sm text-muted-foreground'>
-                {group.memberCount}{' '}
-                {group.memberCount === 1 ? 'member' : 'members'}
-              </Text>
-            </View>
-            <Text
-              accessibilityRole='header'
-              className='text-lg font-semibold text-foreground'
-            >
-              Events
-            </Text>
-            {group.canShareEvents ? (
-              <Button onPress={() => router.push(`/groups/${id}/create-event`)}>
-                Create event
-              </Button>
-            ) : null}
-            <Button
-              accessibilityLabel='View events'
-              variant='outline'
-              disabled={
-                group.joiningQuestionnaire?.canAccessMemberContent === false
-              }
-              onPress={() => router.push(`/groups/${id}/events`)}
-            >
-              View events
-            </Button>
-            <Text
-              accessibilityRole='header'
-              className='text-lg font-semibold text-foreground'
-            >
-              People and invitations
-            </Text>
-            <Button
-              variant='outline'
-              onPress={async () => {
-                try {
-                  await Share.share({ message: getPublicGroupUrl(id) });
-                } catch {
-                  setError('Could not share Group link. Try again.');
-                }
-              }}
-            >
-              Share Group link
-            </Button>
-            <Button
-              variant='outline'
-              className='h-auto min-h-[44px] py-3'
-              accessibilityLabel={
-                group.joiningQuestionnaire?.canAccessMemberContent === false &&
-                !group.canManageMembers
-                  ? 'Complete required Group onboarding'
-                  : 'View Group members'
-              }
-              onPress={() =>
-                router.push(
-                  group.joiningQuestionnaire?.canAccessMemberContent ===
-                    false && !group.canManageMembers
-                    ? `/groups/${id}/questionnaire`
-                    : `/groups/${id}/members`
-                )
-              }
-            >
-              {group.joiningQuestionnaire?.canAccessMemberContent === false &&
-              !group.canManageMembers
-                ? 'Complete required onboarding'
-                : 'View members'}
-            </Button>
-
-            <Text
-              accessibilityRole='header'
-              className='text-lg font-semibold text-foreground'
-            >
-              Group tools
-            </Text>
-            <GroupNewContentButton groupId={id} />
-            <Button
-              accessibilityLabel='Group posts'
-              variant='outline'
-              onPress={() => router.push(`/groups/${id}/posts`)}
-            >
-              Posts
-            </Button>
-            <Button
-              accessibilityLabel='Group polls'
-              variant='outline'
-              onPress={() => router.push(`/groups/${id}/polls`)}
-            >
-              Polls and poll settings
-            </Button>
-            <Button
-              accessibilityLabel='Group forms'
-              variant='outline'
-              onPress={() => router.push(`/groups/${id}/forms`)}
-            >
-              Forms
-            </Button>
-            <Button
-              accessibilityLabel='Group lists'
-              variant='outline'
-              onPress={() => router.push(`/groups/${id}/lists`)}
-            >
-              Lists
-            </Button>
-            <Text
-              accessibilityRole='header'
-              className='text-lg font-semibold text-foreground'
-            >
-              Your participation
-            </Text>
-            <Button
-              variant='outline'
-              accessibilityLabel='My Group questionnaire'
-              onPress={() => router.push(`/groups/${id}/questionnaire`)}
-            >
-              My Group questionnaire
-            </Button>
-            <Button
-              accessibilityLabel='My Group application history'
-              variant='outline'
-              onPress={() => router.push(`/groups/${id}/apply`)}
-            >
-              My application history
-            </Button>
-            {group.canManageRoles ||
-            group.canManageIdentity ||
-            group.viewerRole !== 'MEMBER' ? (
-              <Text
-                accessibilityRole='header'
-                className='text-lg font-semibold text-foreground'
-              >
-                Group management
-              </Text>
-            ) : null}
-            {group.canManageInvitations ? (
-              <Button
-                variant='outline'
-                accessibilityLabel='Manage Group invitations'
-                onPress={() => router.push(`/groups/${id}/invitations`)}
-              >
-                Manage invitations
-              </Button>
-            ) : null}
-            {group.canManageMembers ? (
-              <Button
-                variant='outline'
-                accessibilityLabel='Manage Group bans'
-                onPress={() => router.push(`/groups/${id}/bans`)}
-              >
-                Manage bans
-              </Button>
-            ) : null}
-            {group.viewerRole === 'OWNER' ? (
-              <Button
-                accessibilityLabel='Group list policy'
-                variant='outline'
-                onPress={() => router.push(`/groups/${id}/lists/policy`)}
-              >
-                Lists policy
-              </Button>
-            ) : null}
-            {group.viewerRole === 'OWNER' ? (
-              <Button
-                accessibilityLabel='Group form policy'
-                variant='outline'
-                onPress={() => router.push(`/groups/${id}/forms/policy`)}
-              >
-                Forms policy
-              </Button>
-            ) : null}
-            {group.canManageMembers ? (
-              <Button
-                accessibilityLabel='Review Group applications'
-                variant='outline'
-                onPress={() => router.push(`/groups/${id}/applications`)}
-              >
-                Review applications
-              </Button>
-            ) : null}
-            <GroupOwnershipTransfer groupId={id} />
-            <GroupDiscordConnect groupId={id} />
-            {group.canManageMembers ? (
-              <GroupDiscordSettings groupId={id} />
-            ) : null}
-            {group.canManageRoles ? (
-              <GroupApplicationSettings
-                groupId={id}
-                applicationsEnabled={group.applicationsEnabled}
-                questions={group.applicationQuestions}
-              />
-            ) : null}
-            {group.canManageRoles ? (
-              <GroupEventSharingPolicy
-                groupId={id}
-                policy={group.eventSharingPolicy}
-              />
-            ) : null}
-            <GroupLeaveControl groupId={id} canLeave={group.canLeave} />
-            {group.canManageIdentity ? (
-              editing ? (
-                <GroupForm
-                  initial={group}
-                  onCancel={() => setEditing(false)}
-                  onSave={async identity => {
-                    await updateGroup({
-                      groupId: id,
-                      name: identity.name,
-                      description: identity.description || null,
-                      image: identity.image || null,
-                    });
-                    setEditing(false);
-                  }}
-                />
-              ) : (
-                <>
-                  <Button onPress={() => setEditing(true)} disabled={deleting}>
-                    Edit Group
-                  </Button>
-                  <Button
-                    variant='destructive'
-                    disabled={deleting}
-                    isLoading={deleting}
-                    onPress={() =>
-                      showConfirmDialog({
-                        title: 'Delete Group',
-                        message: `Permanently retire ${group.name} and remove its Group data and audience grants? Independent Events, invitations, memberships and RSVP remain unchanged. Discord retained roles and server membership pass to Discord staff; pending removals still run. No Discord server or bot is deleted. After deletion, this Group’s existing link shows Discord cleanup status to authorized managers. This cannot be undone.`,
-                        confirmLabel: 'Delete Group',
-                        destructive: true,
-                        onConfirm: remove,
-                      })
-                    }
-                  >
-                    Delete Group
-                  </Button>
-                </>
-              )
-            ) : null}
-          </>
-        )}
-        {error ? (
-          <Text accessibilityRole='alert' className='text-destructive'>
-            {error}
+  const identity = (
+    <View className='gap-4 px-4 pt-4'>
+      <GroupIdentity group={group} role={group.viewerRole} />
+      {!canAccessContent ? (
+        <View className='items-start gap-2'>
+          <Text className='text-muted-foreground'>
+            Complete required onboarding to access this Group’s content.
           </Text>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+          <Button
+            accessibilityLabel='Finish onboarding'
+            onPress={() => router.push(`${basePath}/questionnaire`)}
+          >
+            Finish onboarding
+          </Button>
+        </View>
+      ) : null}
+      {group.canManageMembers ? <ReviewApplications groupId={id} /> : null}
+    </View>
   );
+
+  return (
+    <DetailScreenTemplate
+      scrollable={!canAccessContent}
+      headerRight={
+        <Button
+          size='icon'
+          variant='ghost'
+          accessibilityLabel='Group options'
+          onPress={showOptions}
+        >
+          <Ionicons name='ellipsis-horizontal' size={22} color={iconColor} />
+        </Button>
+      }
+    >
+      {canAccessContent ? (
+        <GroupContentFeed
+          groupId={id}
+          header={
+            <View className='gap-4'>
+              {identity}
+              <GroupMembersPreview
+                groupId={id}
+                memberCount={group.memberCount}
+              />
+              <View className='px-4 pb-4'>
+                <GroupSharedEvents
+                  groupId={id}
+                  groupName={group.name}
+                  canCreate={group.canShareEvents}
+                />
+              </View>
+            </View>
+          }
+        />
+      ) : (
+        identity
+      )}
+    </DetailScreenTemplate>
+  );
+}
+
+function GroupIdentity({
+  group,
+  role,
+}: {
+  group: { name: string; image?: string | null; description?: string | null };
+  role?: Group['viewerRole'];
+}) {
+  return (
+    <View className='gap-3'>
+      <View className='flex-row items-center gap-3'>
+        <UserAvatar
+          src={group.image ?? undefined}
+          name={group.name}
+          size='lg'
+        />
+        <View className='min-w-0 flex-1 gap-1'>
+          <Text accessibilityRole='header' variant='h2'>
+            {group.name}
+          </Text>
+          {role === 'OWNER' || role === 'MODERATOR' ? (
+            <Text className='self-start rounded-badge bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground'>
+              {role === 'OWNER' ? 'Owner' : 'Moderator'}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {group.description ? <Text>{group.description}</Text> : null}
+    </View>
+  );
+}
+
+function GroupUnavailable() {
+  return (
+    <View className='items-start gap-3'>
+      <Text accessibilityRole='alert'>Group unavailable.</Text>
+      <Button variant='outline' onPress={() => router.push('/groups')}>
+        Your groups
+      </Button>
+    </View>
+  );
+}
+
+function GroupMembersPreview({
+  groupId,
+  memberCount,
+}: {
+  groupId: Id<'groups'>;
+  memberCount: number;
+}) {
+  const members = useGroupMembers(groupId, { numItems: 10, cursor: null });
+  return (
+    <View>
+      <SectionHeader
+        title='Members'
+        count={memberCount}
+        actionLabel='View all members'
+        onAction={() => router.push(`/groups/${groupId}/members`)}
+      />
+      {members === undefined ? (
+        <ActivityIndicator accessibilityLabel='Loading members' />
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className='px-4'
+          contentContainerClassName='items-center gap-3 py-2'
+        >
+          {members.page.map(member => (
+            <UserAvatar
+              key={member.personId}
+              name={member.name ?? member.username ?? 'Group member'}
+              src={member.image ?? undefined}
+              size='lg'
+            />
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+function ReviewApplications({ groupId }: { groupId: Id<'groups'> }) {
+  const pending = useGroupApplications({
+    groupId,
+    paginationOpts: { cursor: null, numItems: 1 },
+    status: 'PENDING',
+  });
+  return pending?.page.length ? (
+    <Button
+      variant='outline'
+      className='self-start'
+      accessibilityLabel='Review applications'
+      onPress={() => router.push(`/groups/${groupId}/settings/admissions`)}
+    >
+      Review applications
+    </Button>
+  ) : null;
 }
 
 export function GroupLandingScreen() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
-  const group = useGroupLanding(groupId as Id<'groups'>);
-  const { isAuthenticated } = useGlobalUser();
+  const id = groupId as Id<'groups'>;
+  const group = useGroupLanding(id);
+  const { isAuthenticated, isLoading } = useGlobalUser();
 
   return (
     <SafeAreaView className='flex-1 bg-background'>
       <ScrollView contentContainerClassName='gap-4 p-6'>
-        <Text className='text-sm text-muted-foreground'>Group</Text>
         {group === undefined ? (
           <ActivityIndicator accessibilityLabel='Loading Group' />
         ) : !group ? (
           <>
-            <Text className='text-foreground'>
-              Group unavailable. This link may no longer be valid.
-            </Text>
-            <GroupDiscordRetiredStatus groupId={groupId as Id<'groups'>} />
+            <GroupUnavailable />
+            <GroupDiscordRetiredStatus groupId={id} />
           </>
         ) : (
           <>
-            <Text
-              accessibilityRole='header'
-              className='text-2xl font-bold text-foreground'
-            >
-              {group.name}
-            </Text>
-            {group.image ? (
-              <Image
-                source={{ uri: group.image }}
-                accessibilityLabel={`${group.name} image`}
-                className='h-48 w-full rounded-card'
-              />
-            ) : null}
-            {group.description ? (
-              <Text className='text-foreground'>{group.description}</Text>
-            ) : null}
-            <Button
-              accessibilityLabel='Apply to Group or view private status'
-              className='h-auto min-h-[44px] py-3'
-              onPress={() =>
-                isAuthenticated
-                  ? router.push(`/groups/${groupId}/apply`)
-                  : router.push({
-                      pathname: '/(auth)/sign-in',
-                      params: { returnTo: `/groups/${groupId}/apply` },
-                    })
-              }
-            >
-              Apply or view my application
-            </Button>
-            {isAuthenticated ? (
-              <>
-                <GroupLandingInvitation groupId={groupId as Id<'groups'>} />
-                <Text className='text-sm text-muted-foreground'>
-                  Previously submitted questionnaire records remain available
-                  here.
-                </Text>
-                <Button
-                  variant='outline'
-                  accessibilityLabel='My retained questionnaire records'
-                  className='h-auto min-h-[44px] py-3'
-                  onPress={() =>
-                    router.push(`/groups/${groupId}/questionnaire`)
-                  }
-                >
-                  My questionnaire records
-                </Button>
-              </>
-            ) : null}
-            {isAuthenticated ? (
-              <Button
-                variant='outline'
-                onPress={() => router.push(`/groups/${groupId}`)}
-              >
-                View Group
-              </Button>
+            <GroupIdentity group={group} />
+            {isLoading ? (
+              <ActivityIndicator accessibilityLabel='Checking Group access' />
+            ) : isAuthenticated ? (
+              <GroupApplicationBoundary key={id} inline>
+                <GroupAdmission groupId={id} />
+              </GroupApplicationBoundary>
             ) : (
               <Button
+                className='self-start'
+                accessibilityLabel='Sign in or sign up'
                 onPress={() =>
                   router.push({
                     pathname: '/(auth)/sign-in',
-                    params: { returnTo: `/g/${groupId}` },
+                    params: { returnTo: `/g/${id}` },
                   })
                 }
               >
@@ -448,5 +310,89 @@ export function GroupLandingScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function GroupAdmission({ groupId }: { groupId: Id<'groups'> }) {
+  const group = useGroup(groupId);
+  const invitation = useMyGroupInviteForGroup(groupId);
+  const form = useGroupApplicationForm({ groupId });
+  const applicationHistory = useMyGroupApplications({
+    groupId,
+    paginationOpts: { cursor: null, numItems: 1 },
+  });
+  const questionnaire = useJoiningQuestionnaireAccess({ groupId });
+  const basePath = `/groups/${groupId}` as const;
+
+  if (group === undefined || invitation === undefined || form === undefined)
+    return <ActivityIndicator accessibilityLabel='Checking Group access' />;
+
+  const actionable = invitation?.status === 'PENDING' && invitation.available;
+  const finishOnboarding = group?.joiningQuestionnaire?.requiresCompletion;
+
+  function openApplication() {
+    router.push(`${basePath}/apply`);
+  }
+
+  return (
+    <View className='items-start gap-3'>
+      {group ? (
+        <Button
+          onPress={() =>
+            router.push(
+              finishOnboarding ? `${basePath}/questionnaire` : basePath
+            )
+          }
+        >
+          {finishOnboarding ? 'Finish onboarding' : 'Open Group'}
+        </Button>
+      ) : actionable ? (
+        <View className='w-full'>
+          <GroupInvitationCard invite={invitation} />
+        </View>
+      ) : form.pending ? null : form.canApply ? (
+        <Button accessibilityLabel='Apply to join' onPress={openApplication}>
+          Apply to join
+        </Button>
+      ) : invitation ? null : (
+        <Text className='text-muted-foreground'>
+          {form.applicationsEnabled
+            ? 'Applications are unavailable for your account right now.'
+            : 'Membership is by invitation.'}
+        </Text>
+      )}
+      {!group && invitation && !actionable ? (
+        <View className='w-full'>
+          <GroupInvitationCard invite={invitation} />
+        </View>
+      ) : null}
+      {form.pending ? (
+        <>
+          <Text accessibilityLiveRegion='polite'>
+            Application pending review
+          </Text>
+          <Button
+            variant='outline'
+            accessibilityLabel='Manage application'
+            onPress={openApplication}
+          >
+            Manage application
+          </Button>
+        </>
+      ) : applicationHistory?.page.length ? (
+        <Button variant='link' onPress={openApplication}>
+          Your application history
+        </Button>
+      ) : null}
+      {!group && questionnaire?.canRead ? (
+        <Button
+          variant='link'
+          accessibilityLabel='My retained questionnaire records'
+          onPress={() => router.push(`${basePath}/questionnaire`)}
+        >
+          Your saved questionnaire records
+        </Button>
+      ) : null}
+    </View>
   );
 }

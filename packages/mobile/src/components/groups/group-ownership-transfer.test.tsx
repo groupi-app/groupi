@@ -54,7 +54,10 @@ vi.mock('../../lib/auth-client', () => ({
 import { Alert } from 'react-native';
 import { ConvexClientProvider } from '../../providers/convex-provider';
 import { GroupOwnershipTransfer } from './group-ownership-transfer';
-import { GroupDetailScreen } from './group-screen';
+import GroupOwnershipRoute from '../../../app/groups/[groupId]/settings/ownership';
+import GroupMembershipRoute from '../../../app/groups/[groupId]/settings/membership';
+
+vi.mock('./group-discord-connect', () => ({ GroupDiscordConnect: () => null }));
 const navigation = vi.hoisted(() => ({
   replace: vi.fn(),
   push: vi.fn(),
@@ -66,12 +69,14 @@ vi.mock('expo-router', () => ({
 }));
 const groupId = 'group' as Id<'groups'>;
 let result: Record<string, unknown>,
-  reject = false;
+  reject = false,
+  viewerRole: 'OWNER' | 'MODERATOR' = 'OWNER';
 const observers = new Set<() => void>();
 beforeEach(() => {
   vi.clearAllMocks();
   observers.clear();
   reject = false;
+  viewerRole = 'OWNER';
   result = {
     groupId,
     ownerId: 'owner',
@@ -94,10 +99,11 @@ beforeEach(() => {
           _id: groupId,
           name: 'Readers',
           ownerId: 'owner',
-          viewerRole: 'OWNER',
+          viewerRole,
           memberCount: 2,
-          canManageIdentity: true,
-          canLeave: false,
+          canManageIdentity: viewerRole === 'OWNER',
+          canManageMembers: true,
+          canLeave: viewerRole !== 'OWNER',
         };
       if (name === 'groups/queries:listGroupMembers')
         return {
@@ -146,16 +152,22 @@ beforeEach(() => {
     return result;
   });
 });
-async function mount(detail = false) {
+async function mount(
+  route: 'transfer' | 'ownership' | 'membership' = 'transfer'
+) {
+  const Component =
+    route === 'membership'
+      ? GroupMembershipRoute
+      : route === 'ownership'
+        ? GroupOwnershipRoute
+        : GroupOwnershipTransfer;
   let mounted: Mounted | undefined;
   await act(async () => {
     mounted = renderer.create(
       createElement(
         ConvexClientProvider,
         null,
-        createElement(detail ? GroupDetailScreen : GroupOwnershipTransfer, {
-          groupId,
-        })
+        createElement(Component, { groupId })
       )
     );
   });
@@ -250,13 +262,13 @@ it('accepted responsibility updates the accessible status and explicit retiremen
   });
   expect(announcement(mounted)).toContain('accepted');
   await act(async () => mounted.unmount());
-  mounted = await mount(true);
+  mounted = await mount('ownership');
   await act(async () => {
     (button(mounted, 'Delete Group').props.onPress as () => void)();
   });
   expect(Alert.alert).toHaveBeenCalledWith(
-    'Delete Group',
-    expect.stringContaining('Independent Events'),
+    'Delete Group?',
+    expect.stringContaining('Independent events'),
     expect.any(Array)
   );
   const controls = vi.mocked(Alert.alert).mock.calls[0][2];
@@ -282,4 +294,40 @@ it('requires the actual SDK provider', async () => {
   }
   expect(failure).toBeInstanceOf(Error);
   expect((failure as Error).message).toContain('Could not find Convex client');
+});
+
+it('places Leave Group in membership settings and waits for confirmation', async () => {
+  const owner = await mount('membership');
+  expect(
+    owner.root
+      .findAllByType('Pressable')
+      .some(host => text(host) === 'Leave Group')
+  ).toBe(false);
+  await act(async () => owner.unmount());
+
+  viewerRole = 'MODERATOR';
+  const member = await mount('membership');
+  await act(async () =>
+    (button(member, 'Leave Group').props.onPress as () => void)()
+  );
+  expect(Alert.alert).toHaveBeenCalledWith(
+    'Leave Group',
+    expect.stringContaining('RSVP'),
+    expect.any(Array)
+  );
+  expect(boundary.mutation).not.toHaveBeenCalled();
+  expect(navigation.replace).not.toHaveBeenCalled();
+
+  const confirmation = vi.mocked(Alert.alert).mock.calls[0][2];
+  await act(async () => {
+    await confirmation
+      ?.find(control => control.text === 'Leave Group')
+      ?.onPress?.();
+  });
+  expect(getFunctionName(boundary.mutation.mock.calls[0][0])).toBe(
+    'groupModeration/mutations:leaveGroup'
+  );
+  expect(boundary.mutation.mock.calls[0][1]).toEqual({ groupId });
+  expect(navigation.replace).toHaveBeenCalledWith('/groups');
+  await act(async () => member.unmount());
 });

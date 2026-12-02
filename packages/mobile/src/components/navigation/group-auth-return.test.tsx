@@ -30,7 +30,7 @@ const external = vi.hoisted(() => ({
     params: {
       cookie: 'better-auth.session_token=test-token; Path=/; HttpOnly',
       returnTo: '/g/group-123',
-    },
+    } as { cookie?: string; returnTo?: string; tab?: string },
   },
   session: {
     isAuthenticated: false,
@@ -402,4 +402,38 @@ describe('production private questionnaire auth return', () => {
     );
     await act(async () => mounted!.unmount());
   });
+});
+
+it('returns to the Invited directory tab after signing in from a direct link', async () => {
+  external.route.pathname = '/groups';
+  external.route.segments = ['groups'];
+  external.route.params = { tab: 'invited' };
+  external.session = {
+    isAuthenticated: false,
+    isLoading: false,
+    needsOnboarding: null,
+    user: null,
+  };
+  let mounted!: Mounted;
+  await act(async () => {
+    mounted = renderer.create(screen(RootNavigator));
+  });
+  try {
+    const signIn = mounted.root.findByType('Redirect').props.href;
+    expect(signIn).toEqual({
+      pathname: '/(auth)/sign-in',
+      params: { returnTo: '/groups?tab=invited' },
+    });
+    follow(signIn as Parameters<typeof follow>[0]);
+    external.session.isAuthenticated = true;
+    external.session.needsOnboarding = false;
+    await act(async () => {
+      mounted.update(screen(RootNavigator));
+    });
+    expect(mounted.root.findByType('Redirect').props.href).toBe(
+      '/groups?tab=invited'
+    );
+  } finally {
+    await act(async () => mounted.unmount());
+  }
 });

@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { clearPinsForDisabledKind } from '../contentFeed/toolPins';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { requireOwner, requirePerson } from '../groups/model';
@@ -60,6 +61,7 @@ export async function setPolicy(
     .unique();
   if (row) await ctx.db.patch(row._id, { ...input });
   else await ctx.db.insert('groupToolPolicies', { ...input, kind });
+  if (!input.enabled) await clearPinsForDisabledKind(ctx, input.groupId, kind);
   return null;
 }
 /** Shared creation seam for separately implemented persistent tool interactions. */

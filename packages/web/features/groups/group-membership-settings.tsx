@@ -25,6 +25,15 @@ export function GroupMembershipSettings({
         <GroupOwnershipTransfer groupId={groupId} />
       )}
       <GroupDiscordConnect groupId={groupId} />
+      {(group.joiningQuestionnaire?.enabled ||
+        group.joiningQuestionnaire?.completed) && (
+        <Link
+          className='text-sm text-primary underline'
+          href={`/groups/${groupId}/questionnaire`}
+        >
+          Your joining questionnaire
+        </Link>
+      )}
       {group.canLeave && (
         <GroupConfirmedAction
           label='Leave Group'

@@ -90,9 +90,10 @@ const formSchema = z.object({
 
 interface NewEventInfoProps {
   onNext: () => void;
+  groupName?: string;
 }
 
-export default function NewEventInfo({ onNext }: NewEventInfoProps) {
+export default function NewEventInfo({ onNext, groupName }: NewEventInfoProps) {
   const { formState, setFormState } = useFormContext();
   const [imageFile, setImageFile] = useState<File | null>(
     formState.imageFile ?? null
@@ -222,40 +223,48 @@ export default function NewEventInfo({ onNext }: NewEventInfoProps) {
               </FormItem>
             )}
           />
-          <FormField
-            control={form.control}
-            name='visibility'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Event Visibility</FormLabel>
-                <Select
-                  onValueChange={field.onChange}
-                  defaultValue={field.value || 'PRIVATE'}
-                >
-                  <FormControl>
-                    <SelectTrigger data-test='new-event-visibility'>
-                      <SelectValue placeholder='Select who can discover this event' />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {VISIBILITY_OPTIONS.map(option => (
-                      <SelectItem
-                        key={option.value}
-                        value={option.value}
-                        disabled={option.disabled}
-                      >
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormDescription>
-                  Control who can discover and join this event.
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {groupName === undefined ? (
+            <FormField
+              control={form.control}
+              name='visibility'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Event Visibility</FormLabel>
+                  <Select
+                    onValueChange={field.onChange}
+                    defaultValue={field.value || 'PRIVATE'}
+                  >
+                    <FormControl>
+                      <SelectTrigger data-test='new-event-visibility'>
+                        <SelectValue placeholder='Select who can discover this event' />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {VISIBILITY_OPTIONS.map(option => (
+                        <SelectItem
+                          key={option.value}
+                          value={option.value}
+                          disabled={option.disabled}
+                        >
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    Control who can discover and join this event.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          ) : (
+            <p className='break-words text-sm text-muted-foreground'>
+              Shared with{' '}
+              <strong className='text-foreground'>{groupName}</strong>. You can
+              send invitations after creating the event.
+            </p>
+          )}
           <div className='flex justify-end'>
             <Button
               data-test='new-event-next-button'

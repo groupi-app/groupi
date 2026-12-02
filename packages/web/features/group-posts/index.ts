@@ -1,1 +1,5 @@
-export { GroupPosts, GroupPostDetail, GroupPostEditor } from './group-posts';
+export {
+  GroupContentFeed,
+  GroupPostDetail,
+  GroupPostEditor,
+} from './group-posts';

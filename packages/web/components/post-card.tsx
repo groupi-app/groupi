@@ -29,6 +29,7 @@ import { useActionMenu } from '@/hooks/use-action-menu';
 import { ActionMenu } from '@/components/ui/action-menu';
 import { ActionMenuButton } from '@/components/ui/action-menu-button';
 import { useState, useCallback } from 'react';
+import type { ComponentProps } from 'react';
 import {
   useIsPostMutedFromContext,
   useTogglePostMute,
@@ -36,21 +37,16 @@ import {
 
 // Post data with related information
 type PostData = Doc<'posts'> & {
-  author: Doc<'persons'> & {
+  author: {
     kind?: 'user' | 'integration';
-    user: User;
+    user: Pick<User, 'name' | 'email'>;
   };
-  event: Doc<'events'> & {
-    memberships: Array<
-      Doc<'memberships'> & {
-        person: Doc<'persons'> & {
-          user: User;
-        };
-      }
-    >;
+  event: Pick<Doc<'events'>, '_id'> & {
+    memberships: ComponentProps<typeof MemberIcon>['member'][];
   };
-  replies: Array<Doc<'replies'>>;
+  replies: ComponentProps<typeof RepliesIcons>['replies'];
   replyCount?: number;
+  replyCountIsLowerBound?: boolean;
   authorId: string;
   canSetRepliesDisabled?: boolean;
   canPin?: boolean;
@@ -86,9 +82,11 @@ export function PostCard({
     editedAt,
     replies,
     replyCount,
+    replyCountIsLowerBound,
     authorId,
     event,
   } = postData;
+  const count = replyCount ?? replies.length;
 
   const canDelete = author
     ? canDeletePost({
@@ -410,8 +408,9 @@ export function PostCard({
                 <div className='text-muted-foreground flex items-center gap-1'>
                   <RepliesIcons replies={replies} />
                   <span className='text-sm'>
-                    {replyCount ?? replies.length}{' '}
-                    {(replyCount ?? replies.length) === 1 ? 'reply' : 'replies'}
+                    {count}
+                    {replyCountIsLowerBound ? '+' : ''}{' '}
+                    {count === 1 ? 'reply' : 'replies'}
                   </span>
                 </div>
               </div>

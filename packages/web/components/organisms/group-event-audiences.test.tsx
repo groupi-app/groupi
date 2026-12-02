@@ -186,17 +186,30 @@ it('offers a logistics preview and only permitted Group withdrawal with no Event
       <GroupSharedEvents groupId={groupId} />
     </ConvexProvider>
   );
-  expect(
-    screen.getByRole('link', { name: 'View Garden picnic logistics' })
-  ).toHaveAttribute('href', '/event/event-one/preview');
+  expect(screen.getByRole('link', { name: /Garden picnic/ })).toHaveAttribute(
+    'href',
+    '/event/event-one/preview'
+  );
   expect(
     screen.queryByRole('button', { name: /Join|Apply|Edit Event|Delete Event/ })
   ).not.toBeInTheDocument();
-  await userEvent
-    .setup()
-    .click(
-      screen.getByRole('button', { name: 'Withdraw Garden picnic from Group' })
-    );
+  const user = userEvent.setup();
+  const actions = screen.getByRole('button', {
+    name: 'Actions for Garden picnic',
+  });
+  await user.click(actions);
+  await user.click(screen.getByRole('menuitem', { name: 'Stop sharing' }));
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleName(
+    'Stop sharing this event?'
+  );
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Existing RSVPs');
+  expect(mutation).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(actions).toHaveFocus());
+  expect(mutation).not.toHaveBeenCalled();
+  await user.click(actions);
+  await user.click(screen.getByRole('menuitem', { name: 'Stop sharing' }));
+  await user.click(screen.getByRole('button', { name: 'Stop sharing' }));
   await waitFor(() => expect(mutation).toHaveBeenCalled());
   expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
     'groupEventAudiences/mutations:withdrawGroupEventAudience'
@@ -231,7 +244,7 @@ it('withholds withdrawal when current Group access does not permit it', async ()
     </ConvexProvider>
   );
   expect(
-    screen.queryByRole('button', { name: /Withdraw/ })
+    screen.queryByRole('button', { name: /Actions for/ })
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Shared with' })
@@ -277,13 +290,13 @@ it('pages shared logistics without participant queries or unsupported admission 
     </ConvexProvider>
   );
   expect(
-    screen.getByText('No upcoming or undated events to show.')
+    screen.getByText('No upcoming events have been shared with this group.')
   ).toBeInTheDocument();
   await userEvent
     .setup()
-    .click(screen.getByRole('button', { name: 'Next shared Events' }));
+    .click(screen.getByRole('button', { name: 'Next shared events' }));
   expect(
-    await screen.findByRole('link', { name: 'View Undated meetup logistics' })
+    await screen.findByRole('link', { name: /Undated meetup/ })
   ).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /Withdraw|Join|Apply/ })
@@ -347,7 +360,9 @@ it('recovers a revoked query through the accessible retry action', async () => {
     .setup()
     .click(screen.getByRole('button', { name: 'Retry Event sharing' }));
   expect(
-    await screen.findByText('No upcoming or undated events to show.')
+    await screen.findByText(
+      'No upcoming events have been shared with this group.'
+    )
   ).toBeInTheDocument();
   mounted.unmount();
   await client.close();
@@ -416,7 +431,7 @@ it('opens the safe viewer route from Group logistics without mounting participat
   );
   await userEvent
     .setup()
-    .click(screen.getByRole('link', { name: 'View Garden picnic logistics' }));
+    .click(screen.getByRole('link', { name: /Garden picnic/ }));
   expect(
     await screen.findByRole('heading', { name: 'Garden picnic', level: 1 })
   ).toBeInTheDocument();
@@ -450,11 +465,12 @@ it('shows loading without implying a missing Event list', async () => {
       <GroupSharedEvents groupId={groupId} />
     </ConvexProvider>
   );
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Loading Group-shared Events'
+  expect(screen.getByText('Loading shared events…')).toHaveAttribute(
+    'role',
+    'status'
   );
   expect(
-    screen.queryByText('No upcoming or undated events to show.')
+    screen.queryByText('No upcoming events have been shared with this group.')
   ).not.toBeInTheDocument();
   mounted.unmount();
   await client.close();

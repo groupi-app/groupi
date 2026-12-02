@@ -8,19 +8,25 @@ import {
 } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import { useGlobalUser } from '@/context/global-user-context';
-import { getAuthRouteDecision } from '@/lib/auth-route-policy';
+import {
+  getAuthRouteDecision,
+  groupsDirectoryPath,
+} from '@/lib/auth-route-policy';
 
 export function RootNavigator() {
   const { isAuthenticated, isLoading, needsOnboarding } = useGlobalUser();
   const segments = useSegments();
   const pathname = usePathname();
-  const { returnTo } = useGlobalSearchParams<{ returnTo?: string }>();
+  const { returnTo, tab } = useGlobalSearchParams<{
+    returnTo?: string;
+    tab?: string;
+  }>();
   const decision = getAuthRouteDecision({
     isLoading,
     isAuthenticated,
     needsOnboarding,
     rootSegment: segments[0],
-    pathname,
+    pathname: pathname === '/groups' ? groupsDirectoryPath(tab) : pathname,
     returnTo,
   });
 

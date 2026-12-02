@@ -1,8 +1,14 @@
-vi.mock('../content/new-content-button', () => ({
-  GroupNewContentButton: 'GroupNewContentButton',
+vi.mock('./group-content-feed', () => ({
+  GroupContentFeed: ({ header }: { header: ReactNode }) => header,
 }));
-vi.mock('./group-announcement-composer', () => ({
-  GroupAnnouncementComposer: () => null,
+vi.mock('../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: network.menu }),
+}));
+vi.mock('@rn-primitives/avatar', () => ({
+  Root: 'View',
+  Image: 'Image',
+  Fallback: 'View',
 }));
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
@@ -32,6 +38,8 @@ const network = vi.hoisted(() => ({
   authenticated: true,
   member: true,
   questionnairePrompt: false,
+  canApply: false,
+  pendingReview: false,
   requiredOnboarding: false,
   manager: true,
   moderator: false,
@@ -41,10 +49,14 @@ const network = vi.hoisted(() => ({
   available: true,
   status: 'PENDING',
   ownInvite: true,
+  directoryTab: undefined as string | undefined,
+  directoryGroups: 'populated',
   mutation: vi.fn(),
   watches: vi.fn(),
+  menu: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
+  setParams: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
 vi.unmock('react');
@@ -62,10 +74,16 @@ vi.mock('expo-router', () => ({
   router: {
     push: network.push,
     replace: network.replace,
+    setParams: network.setParams,
     back: vi.fn(),
     canGoBack: () => true,
   },
-  useLocalSearchParams: () => ({ groupId: 'group-123' }),
+  useLocalSearchParams: () => ({
+    groupId: 'group-123',
+    tab: network.directoryTab,
+  }),
+  Redirect: ({ href }: { href: unknown }) =>
+    createElement('Redirect', { href }),
 }));
 const session = { user: { id: 'user-123' }, session: { id: 'session-123' } };
 const profile = { user: session.user, person: { _id: 'person-123' } };
@@ -152,6 +170,21 @@ function result(name: string, args: Record<string, unknown>) {
       canReview: false,
     };
   if (name === 'groups/queries:getGroupLanding') return groupIdentity;
+  if (name === 'groups/queries:listGroups') {
+    if (network.directoryGroups === 'loading') return undefined;
+    if (network.directoryGroups === 'empty')
+      return { page: [], isDone: true, continueCursor: '' };
+    const { cursor } = args.paginationOpts as { cursor: string | null };
+    return {
+      page: [
+        cursor
+          ? { _id: 'group-chess', name: 'Chess club' }
+          : { _id: 'group-football', name: 'Football club' },
+      ],
+      isDone: cursor !== null,
+      continueCursor: 'next-groups',
+    };
+  }
   if (name === 'groups/queries:getGroup')
     return network.member
       ? {
@@ -181,8 +214,40 @@ function result(name: string, args: Record<string, unknown>) {
           },
         }
       : null;
+  if (name === 'groupApplications/queries:getGroupApplicationForm')
+    return {
+      applicationsEnabled: network.canApply,
+      questions: [],
+      pending: null,
+      canApply: network.canApply,
+      canReview: network.manager,
+    };
+  if (name === 'groupApplications/queries:listMyGroupApplications')
+    return { page: [], isDone: true, continueCursor: '' };
+  if (name === 'groupApplications/queries:listGroupApplications')
+    return {
+      page: network.pendingReview ? [{}] : [],
+      isDone: true,
+      continueCursor: '',
+    };
+  if (name === 'groupQuestionnaires/queries:getJoiningQuestionnaireAccess')
+    return { canRead: false, hasRecord: false, isMember: network.member };
+  if (name === 'groupEventAudiences/queries:listGroupSharedEvents')
+    return { page: [], isDone: true, continueCursor: '' };
   if (name === 'groupInvites/queries:getMyGroupInviteForGroup')
     return network.ownInvite ? invite() : null;
+  if (
+    name === 'groupInvites/queries:listMyGroupInvites' &&
+    args.status === 'PENDING'
+  )
+    return {
+      page: [
+        invite(),
+        { ...invite(), inviteId: 'unavailable-invite', available: false },
+      ],
+      isDone: true,
+      continueCursor: '',
+    };
   if (
     name === 'groupInvites/queries:listMyGroupInvites' ||
     name === 'groupInvites/queries:listGroupInvites'
@@ -259,12 +324,17 @@ vi.mock(
   '../templates',
   async () => await import('../templates/settings-screen-template')
 );
-vi.mock('../molecules', () => ({ LoadingState: 'LoadingState' }));
+vi.mock('../molecules', async () => ({
+  LoadingState: 'LoadingState',
+  ...(await import('../molecules/tab-bar-filter')),
+}));
 import PrivacySettingsScreen from '../../../app/settings/privacy';
+import FriendsScreen from '../../../app/friends';
+import GroupInviteInboxScreen from '../../../app/friends/group-invites';
+import GroupsDirectoryScreen from '../../../app/groups';
 import GroupInvitationsScreen from '../../../app/groups/[groupId]/invitations';
 import GroupBansScreen from '../../../app/groups/[groupId]/bans';
 import GroupMembersScreen from '../../../app/groups/[groupId]/members';
-import { GroupsPanel } from './groups-panel';
 import { GroupDetailScreen, GroupLandingScreen } from './group-screen';
 import { GroupInviteInbox } from './group-invitation-panels';
 function screen(component: () => ReactNode) {
@@ -296,11 +366,16 @@ describe('native Group invitations with production providers', () => {
     network.member = true;
     network.manager = true;
     network.moderator = false;
+    network.canApply = false;
+    network.pendingReview = false;
+    network.requiredOnboarding = false;
     network.targetRole = 'MEMBER';
     network.enabled = true;
     network.available = true;
     network.status = 'PENDING';
     network.ownInvite = true;
+    network.directoryTab = undefined;
+    network.directoryGroups = 'populated';
     network.mutation.mockResolvedValue({
       groupId: 'group-123',
       status: 'ACCEPTED',
@@ -367,14 +442,18 @@ describe('native Group invitations with production providers', () => {
     async authenticated => {
       network.authenticated = authenticated;
       network.member = false;
+      network.canApply = true;
+      network.ownInvite = false;
       let mounted: Mounted;
       await act(async () => {
         mounted = renderer.create(screen(GroupLandingScreen));
       });
       await act(async () => {
         (
-          control(mounted!, 'Apply to Group or view private status').props
-            .onPress as () => void
+          control(
+            mounted!,
+            authenticated ? 'Apply to join' : 'Sign in or sign up'
+          ).props.onPress as () => void
         )();
       });
       expect(network.push).toHaveBeenCalledWith(
@@ -382,7 +461,7 @@ describe('native Group invitations with production providers', () => {
           ? '/groups/group-123/apply'
           : {
               pathname: '/(auth)/sign-in',
-              params: { returnTo: '/groups/group-123/apply' },
+              params: { returnTo: '/g/group-123' },
             }
       );
       expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
@@ -393,47 +472,41 @@ describe('native Group invitations with production providers', () => {
     }
   );
   it.each([false, true])(
-    'keeps owner configuration distinct from moderator=%s review navigation',
+    'gives owners and moderators the same pending application route (moderator=%s)',
     async moderator => {
       network.moderator = moderator;
+      network.pendingReview = true;
       let mounted: Mounted;
       await act(async () => {
         mounted = renderer.create(screen(GroupDetailScreen));
       });
-      expect(
-        Boolean(control(mounted!, 'Save Group application settings'))
-      ).toBe(!moderator);
+      expect(network.watches).toHaveBeenCalledWith(
+        'groupApplications/queries:listGroupApplications',
+        {
+          groupId: 'group-123',
+          status: 'PENDING',
+          paginationOpts: { cursor: null, numItems: 1 },
+        }
+      );
       await act(async () => {
         (
-          control(mounted!, 'Review Group applications').props
-            .onPress as () => void
+          control(mounted!, 'Review applications').props.onPress as () => void
         )();
       });
       expect(network.push).toHaveBeenCalledWith(
-        '/groups/group-123/applications'
+        '/groups/group-123/settings/admissions'
       );
       await act(async () => mounted!.unmount());
     }
   );
-  it.each([false, true])(
-    'shows owner sharing policy only while moderator=%s keeps Event authority separate',
-    async moderator => {
-      network.moderator = moderator;
-      let mounted: Mounted;
-      await act(async () => {
-        mounted = renderer.create(screen(GroupDetailScreen));
-      });
-      expect(
-        Boolean(control(mounted!, 'Eligible Group members share Events'))
-      ).toBe(!moderator);
-      expect(control(mounted!, 'View events')).toBeDefined();
-      await act(async () => {
-        (control(mounted!, 'View events').props.onPress as () => void)();
-      });
-      expect(network.push).toHaveBeenCalledWith('/groups/group-123/events');
-      await act(async () => mounted!.unmount());
-    }
-  );
+  it('keeps review off a Group home when the queue is empty', async () => {
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(GroupDetailScreen));
+    });
+    expect(control(mounted!, 'Review applications')).toBeUndefined();
+    await act(async () => mounted!.unmount());
+  });
   it.each([false, true])(
     'does not bypass required Group onboarding for manager=%s shared Event navigation',
     async manager => {
@@ -443,7 +516,7 @@ describe('native Group invitations with production providers', () => {
       await act(async () => {
         mounted = renderer.create(screen(GroupDetailScreen));
       });
-      expect(control(mounted!, 'View events').props.disabled).toBe(true);
+      expect(control(mounted!, 'Finish onboarding')).toBeDefined();
       expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
         'groupEventAudiences/queries:listGroupSharedEvents'
       );
@@ -606,15 +679,20 @@ describe('native Group invitations with production providers', () => {
     );
     await act(async () => mounted!.unmount());
   });
-  it('keeps unavailable recipient invitations unacceptible and keeps all manager controls private', async () => {
+  it('keeps unavailable recipient invitations unavailable for acceptance and keeps all manager controls private', async () => {
     network.available = false;
     let mounted: Mounted;
     await act(async () => {
       mounted = renderer.create(screen(GroupInviteInbox));
     });
+    expect(control(mounted!, 'Accept invitation to Book club')).toBeUndefined();
     expect(
-      control(mounted!, 'Accept invitation to Book club').props.disabled
-    ).toBe(true);
+      mounted!.root.findAll(
+        node =>
+          node.type === 'Text' &&
+          node.props.children === 'This invitation is currently unavailable.'
+      )
+    ).not.toHaveLength(0);
     network.manager = false;
     await act(async () => {
       mounted!.update(screen(GroupInvitationsScreen));
@@ -709,30 +787,151 @@ describe('native Group invitations with production providers', () => {
       await act(async () => mounted!.unmount());
     }
   );
-  it('connects Friends & Groups to the inbox and member detail to invitation management', async () => {
+  it('opens Your groups by default and shows the actionable count before entering Invited', async () => {
     let mounted: Mounted;
     await act(async () => {
-      mounted = renderer.create(screen(GroupsPanel));
+      mounted = renderer.create(screen(GroupsDirectoryScreen));
     });
+    expect(
+      control(mounted!, 'Your groups').props.accessibilityState
+    ).toMatchObject({ selected: true });
+    expect(control(mounted!, 'Accept invitation to Book club')).toBeUndefined();
+    expect(
+      mounted!.root.findAll(
+        node => node.type === 'Text' && node.props.children === 'Create group'
+      )
+    ).toHaveLength(1);
+    await act(async () => {
+      (control(mounted!, 'Invited (1)').props.onPress as () => void)();
+    });
+    expect(network.setParams).toHaveBeenCalledWith({ tab: 'invited' });
+    network.directoryTab = 'invited';
+    await act(async () => mounted!.update(screen(GroupsDirectoryScreen)));
+    expect(
+      control(mounted!, 'Invited (1)').props.accessibilityState
+    ).toMatchObject({ selected: true });
+    expect(control(mounted!, 'Accept invitation to Book club')).toBeDefined();
+    expect(
+      mounted!.root.findAll(
+        node => node.type === 'Text' && node.props.children === 'Create group'
+      )
+    ).toHaveLength(0);
+    network.available = false;
+    await act(async () => notify());
+    expect(control(mounted!, 'Invited (1)')).toBeUndefined();
+    expect(control(mounted!, 'Invited').props.accessibilityState).toMatchObject(
+      {
+        selected: true,
+      }
+    );
+    expect(control(mounted!, 'Accept invitation to Book club')).toBeUndefined();
+    await act(async () => mounted!.unmount());
+  });
+
+  it('keeps Friends and the legacy invitation inbox connected to the Groups directory', async () => {
+    let mounted!: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(FriendsScreen));
+    });
+    await act(async () => {
+      (control(mounted, 'Groups').props.onPress as () => void)();
+    });
+    expect(network.push).toHaveBeenCalledWith('/groups');
+
+    await act(async () => mounted.update(screen(GroupInviteInboxScreen)));
+    expect(
+      mounted.root.findAll(node => node.type === 'Redirect')[0].props.href
+    ).toEqual({
+      pathname: '/groups',
+      params: { tab: 'invited' },
+    });
+    await act(async () => mounted.unmount());
+  });
+
+  it('can browse older membership pages and open a group from its card', async () => {
+    let mounted!: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(GroupsDirectoryScreen));
+    });
+    expect(control(mounted, 'Football club')).toBeDefined();
+    await act(async () => {
+      (control(mounted, 'Next groups').props.onPress as () => void)();
+    });
+    expect(control(mounted, 'Football club')).toBeUndefined();
+    expect(control(mounted, 'First page of groups')).toBeDefined();
+    await act(async () => {
+      (control(mounted, 'Chess club').props.onPress as () => void)();
+    });
+    expect(network.push).toHaveBeenCalledWith('/groups/group-chess');
+    await act(async () => mounted.unmount());
+  });
+
+  it('keeps group creation available before memberships load and when the directory is empty', async () => {
+    network.directoryGroups = 'loading';
+    let mounted!: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(GroupsDirectoryScreen));
+    });
+    expect(
+      control(mounted, 'Loading Groups', 'ActivityIndicator')
+    ).toBeDefined();
+    expect(
+      mounted.root.findAll(
+        node => node.type === 'Text' && node.props.children === 'No groups yet'
+      )
+    ).toHaveLength(0);
+
+    network.directoryGroups = 'empty';
+    await act(async () => notify());
+    expect(
+      control(mounted, 'Loading Groups', 'ActivityIndicator')
+    ).toBeUndefined();
+    expect(
+      mounted.root.findAll(
+        node => node.type === 'Text' && node.props.children === 'No groups yet'
+      )
+    ).toHaveLength(1);
+    await act(async () => {
+      (control(mounted, 'Create group').props.onPress as () => void)();
+    });
+    network.mutation.mockResolvedValueOnce('new-group');
     await act(async () => {
       (
-        control(mounted!, 'View your Group invitations').props
-          .onPress as () => void
+        control(mounted, 'Group name', 'TextInput').props.onChangeText as (
+          text: string
+        ) => void
+      )('Book club');
+    });
+    await act(async () => {
+      await (
+        control(mounted, 'Create Group').props.onPress as () => Promise<void>
       )();
     });
-    expect(network.push).toHaveBeenCalledWith('/friends/group-invites');
+    expect(network.mutation).toHaveBeenCalledExactlyOnceWith(
+      'groups/mutations:createGroup',
+      expect.objectContaining({ name: 'Book club' })
+    );
+    expect(network.push).toHaveBeenCalledWith('/groups/new-group');
+    await act(async () => mounted.unmount());
+  });
+
+  it('connects member detail to invitation management and the member list', async () => {
+    let mounted: Mounted;
     await act(async () => {
-      mounted!.update(screen(GroupDetailScreen));
+      mounted = renderer.create(screen(GroupDetailScreen));
     });
     await act(async () => {
-      (
-        control(mounted!, 'Manage Group invitations').props
-          .onPress as () => void
-      )();
+      (control(mounted!, 'Group options').props.onPress as () => void)();
     });
-    expect(network.push).toHaveBeenCalledWith('/groups/group-123/invitations');
+    const settings = network.menu.mock.calls
+      .at(-1)?.[0]
+      .options.find(
+        (option: { label: string }) => option.label === 'Group settings'
+      );
+    settings?.onPress();
+    expect(network.push).toHaveBeenCalledWith('/groups/group-123/settings');
     await act(async () => {
-      (control(mounted!, 'View Group members').props.onPress as () => void)();
+      (control(mounted!, 'View all members').props.onPress as () => void)();
     });
     expect(network.push).toHaveBeenCalledWith('/groups/group-123/members');
     expect(network.mutation).not.toHaveBeenCalled();
@@ -747,6 +946,7 @@ describe('native moderation with production SDK and providers', () => {
     network.member = true;
     network.manager = true;
     network.moderator = false;
+    network.requiredOnboarding = false;
     network.targetRole = 'MEMBER';
     network.mutation.mockResolvedValue({ left: true });
   });
@@ -813,25 +1013,6 @@ describe('native moderation with production SDK and providers', () => {
     expect(control(mounted, 'Remove Alex')).toBeUndefined();
     expect(control(mounted, 'Ban Alex')).toBeUndefined();
     expect(network.mutation).not.toHaveBeenCalled();
-    await act(async () => mounted.unmount());
-  });
-  it('owner cannot leave, while moderator can confirm voluntary leave', async () => {
-    let mounted = await mount(GroupDetailScreen);
-    expect(control(mounted, 'Leave Group')).toBeUndefined();
-    await act(async () => mounted.unmount());
-    network.moderator = true;
-    mounted = await mount(GroupDetailScreen);
-    await press(mounted, 'Leave Group');
-    expect(vi.mocked(Alert.alert).mock.calls.at(-1)![1]).toContain(
-      'independent Event memberships and RSVP responses remain unchanged'
-    );
-    expect(network.mutation).not.toHaveBeenCalled();
-    await confirm();
-    expect(network.mutation).toHaveBeenCalledExactlyOnceWith(
-      'groupModeration/mutations:leaveGroup',
-      { groupId: 'group-123' }
-    );
-    expect(network.replace).toHaveBeenCalledWith('/friends');
     await act(async () => mounted.unmount());
   });
   it('member cannot query private bans; manager lifts one without restoring membership', async () => {
@@ -981,7 +1162,7 @@ it('shows truthful loading and empty private ban pages', async () => {
   network.banState = 'populated';
 });
 
-it('accepted membership opens an optional questionnaire prompt without second admission', async () => {
+it('accepted membership with optional onboarding opens Group home without second admission', async () => {
   vi.clearAllMocks();
   network.authenticated = true;
   network.member = true;
@@ -1012,13 +1193,11 @@ it('accepted membership opens an optional questionnaire prompt without second ad
     'groupInvites/mutations:acceptGroupInvite',
     { inviteId: 'invite-123' }
   );
-  expect(network.replace).toHaveBeenCalledWith(
-    '/groups/group-123/questionnaire'
-  );
+  expect(network.replace).toHaveBeenCalledWith('/groups/group-123');
   await act(async () => mounted!.unmount());
 });
 
-it('application admission makes Group detail and the optional prompt available without another mutation', async () => {
+it('application admission opens Group content and keeps optional onboarding in membership', async () => {
   vi.clearAllMocks();
   network.authenticated = true;
   network.member = false;
@@ -1038,14 +1217,20 @@ it('application admission makes Group detail and the optional prompt available w
   });
   expect(
     control(mounted, 'Answer optional joining questionnaire')
-  ).toBeDefined();
+  ).toBeUndefined();
+  expect(control(mounted, 'View all members')).toBeDefined();
   await act(async () => {
-    (
-      control(mounted, 'Answer optional joining questionnaire').props
-        .onPress as () => void
-    )();
+    (control(mounted, 'Group options').props.onPress as () => void)();
   });
-  expect(network.push).toHaveBeenCalledWith('/groups/group-123/questionnaire');
+  const membership = network.menu.mock.calls
+    .at(-1)?.[0]
+    .options.find(
+      (option: { label: string }) => option.label === 'Your membership'
+    );
+  membership?.onPress();
+  expect(network.push).toHaveBeenCalledWith(
+    '/groups/group-123/settings/membership'
+  );
   expect(network.mutation).not.toHaveBeenCalled();
   await act(async () => mounted.unmount());
   network.questionnairePrompt = false;

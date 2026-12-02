@@ -98,10 +98,10 @@ async function createContent(
   ).toBeVisible();
 
   await openChoice(page, base, 'Form', narrow);
-  await page
-    .getByRole('button', { name: 'Use feedback template', exact: true })
-    .click();
   await page.getByLabel('Form title', { exact: true }).fill(title('Form'));
+  await page.getByRole('button', { name: 'Add question', exact: true }).click();
+  const question = 'What would you like us to know?';
+  await page.getByLabel('Question text', { exact: true }).fill(question);
   await page.getByRole('button', { name: 'Create form', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/forms/(?!new$)[^/]+$`));
   routes.push(new URL(page.url()).pathname);
@@ -113,7 +113,7 @@ async function createContent(
     .getByLabel('What would you like us to know?', { exact: true })
     .fill(`Feedback ${suffix}`);
   await page
-    .getByRole('button', { name: 'Save response', exact: true })
+    .getByRole('button', { name: 'Submit response', exact: true })
     .click();
   await expect(
     page.getByText('Response saved.', { exact: true })
@@ -132,16 +132,20 @@ async function createContent(
     .getByLabel('New entry', { exact: true })
     .fill(`Saved entry ${suffix}`);
   await page.getByRole('button', { name: 'Add entry', exact: true }).click();
-  await expect(page.getByLabel('Entry text', { exact: true })).toHaveValue(
-    `Saved entry ${suffix}`
-  );
+  await expect(
+    page
+      .getByRole('region', { name: 'List entries' })
+      .getByText(`Saved entry ${suffix}`, { exact: true })
+  ).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole('heading', { name: title('List'), exact: true })
   ).toBeVisible();
-  await expect(page.getByLabel('Entry text', { exact: true })).toHaveValue(
-    `Saved entry ${suffix}`
-  );
+  await expect(
+    page
+      .getByRole('region', { name: 'List entries' })
+      .getByText(`Saved entry ${suffix}`, { exact: true })
+  ).toBeVisible();
 
   await openChoice(page, base, 'Poll', narrow);
   await page.getByLabel('Poll title', { exact: true }).fill(title('Poll'));
@@ -149,7 +153,6 @@ async function createContent(
   await expect(page).toHaveURL(new RegExp(`${base}/polls/(?!new$)[^/]+$`));
   routes.push(new URL(page.url()).pathname);
   await page.getByRole('radio', { name: 'Yes', exact: true }).check();
-  await page.getByRole('button', { name: 'Save vote', exact: true }).click();
   await expect(page.getByText('Vote saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(
@@ -159,10 +162,20 @@ async function createContent(
     page.getByRole('radio', { name: 'Yes', exact: true })
   ).toBeChecked();
 
-  // Saved content remains discoverable through each parent collection.
+  // Saved items are discoverable on the parent feed as well as through existing links.
+  await page.goto(base);
+  const feed = page.getByRole('region', { name: 'Feed', exact: true });
+  for (const kind of ['Form', 'List', 'Poll']) {
+    await expect(
+      feed.getByRole('heading', { name: title(kind), exact: true })
+    ).toBeVisible();
+  }
+
   for (const kind of ['Form', 'List', 'Poll']) {
     await page.goto(`${base}/${kind.toLowerCase()}s`);
-    await page.getByRole('link', { name: title(kind), exact: true }).click();
+    if (kind !== 'Poll') {
+      await page.getByRole('link', { name: title(kind), exact: true }).click();
+    }
     await expect(
       page.getByRole('heading', { name: title(kind), exact: true })
     ).toBeVisible();
@@ -216,6 +229,10 @@ for (const narrow of [false, true]) {
     let eventId: Id<'events'> | undefined;
     let groupId: Id<'groups'> | undefined;
     const errors = manifest.diagnostics.pageErrors;
+    // Exclude Vercel's injected preview toolbar from the application journey.
+    await page.route('https://vercel.live/_next-live/feedback/**', route =>
+      route.abort('blockedbyclient')
+    );
     page.on('pageerror', error => {
       errors.push(
         redact(
@@ -410,7 +427,6 @@ for (const narrow of [false, true]) {
       await page.screenshot({ path: eventScreenshot, fullPage: true });
       manifest.screenshots.push(eventScreenshot);
       await page.goto(`/groups/${groupId}`);
-      await page.getByRole('link', { name: 'Posts', exact: true }).click();
       await expect(
         page.getByRole('link', {
           name: `Acceptance group Post ${suffix}`,
@@ -463,6 +479,7 @@ for (const narrow of [false, true]) {
       // Retire only IDs created by this invocation using normal canonical APIs.
       // If retirement fails, preserve accounts and the exact manifest for root
       // recovery rather than hiding orphaned feature data behind legacy cleanup.
+      await page.goto('/events').catch(() => undefined);
       let retirementFailed = Object.values(manifest.retirement).includes(
         'creating'
       );

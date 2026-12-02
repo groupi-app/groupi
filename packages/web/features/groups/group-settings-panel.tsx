@@ -1,5 +1,8 @@
 'use client';
+
 import type { ReactNode } from 'react';
+import { SettingsPageTemplate } from '@/components/templates/settings-page-template';
+
 export function GroupSettingsPanel({
   title,
   children,
@@ -8,9 +11,13 @@ export function GroupSettingsPanel({
   children: ReactNode;
 }) {
   return (
-    <section className='space-y-6'>
-      <h2 className='font-heading text-2xl font-semibold'>{title}</h2>
-      {children}
-    </section>
+    <SettingsPageTemplate
+      title={title}
+      maxWidth='md'
+      showMobileBack={false}
+      className='pt-3 md:pt-8'
+    >
+      <div className='flex flex-col gap-6'>{children}</div>
+    </SettingsPageTemplate>
   );
 }

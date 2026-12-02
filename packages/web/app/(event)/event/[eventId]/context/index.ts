@@ -4,7 +4,6 @@ export {
   useEventHeaderFromContext,
   useEventMembersFromContext,
   useEventAvailabilityFromContext,
-  useEventPostFeedFromContext,
   useCurrentUserFromContext,
   usePostDetailFromContext,
   useRepliesFromContext,

@@ -9,6 +9,12 @@ vi.unmock('react');
 vi.unmock('convex/react');
 vi.unmock('convex/_generated/api');
 vi.unmock('@groupi/shared/hooks');
+vi.mock('../../lib/auth-client', () => ({
+  authClient: { linkSocial: vi.fn() },
+}));
+vi.mock('../../lib/native-auth', () => ({
+  getNativeAuthCallbackPath: vi.fn(),
+}));
 vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
@@ -33,16 +39,42 @@ const renderer = require(
     ],
   })
 ) as { create: (element: ReactNode) => Mounted };
-it('lets managers explicitly adopt a role and set a landing channel', async () => {
+it('selects a Discord server, named role, and named channel before saving', async () => {
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
   });
-  vi.spyOn(client, 'watchQuery').mockImplementation(() => ({
+  vi.spyOn(client, 'watchQuery').mockImplementation((...[query]) => ({
     onUpdate: () => () => {},
     journal: () => undefined,
-    localQueryResult: () => null,
+    localQueryResult: () =>
+      getFunctionName(query) === 'accounts/queries:hasLinkedProvider'
+        ? { discord: true }
+        : null,
   }));
-  const action = vi.spyOn(client, 'action').mockResolvedValue({});
+  let rejectOptions!: (error: Error) => void;
+  const firstOptions = new Promise<never>((_, reject) => {
+    rejectOptions = reject;
+  });
+  let attempts = 0;
+  const action = vi
+    .spyOn(client, 'action')
+    .mockImplementation(async (...[ref]) => {
+      switch (getFunctionName(ref)) {
+        case 'discord/actions:getAvailableGuilds':
+          return {
+            available: [{ id: '123', name: 'Community', icon: null }],
+            invitable: [],
+          };
+        case 'groupDiscord/actions:listSetupOptions':
+          if (++attempts === 1) return firstOptions;
+          return {
+            channels: [{ id: '789', name: 'welcome' }],
+            roles: [{ id: '456', name: 'Readers' }],
+          };
+        default:
+          return {};
+      }
+    });
   let mounted!: Mounted;
   await act(async () => {
     mounted = renderer.create(
@@ -55,38 +87,33 @@ it('lets managers explicitly adopt a role and set a landing channel', async () =
       )
     );
   });
-  function input(label: string) {
-    return mounted.root.findAll(
-      n => n.type === 'TextInput' && n.props.accessibilityLabel === label
-    )[0];
-  }
-  await act(async () => {
-    (input('Discord server ID').props.onChangeText as (value: string) => void)(
-      '123'
-    );
-    (
-      input('Existing role ID (optional)').props.onChangeText as (
-        value: string
-      ) => void
-    )('456');
-    (
-      input('Landing channel ID (optional)').props.onChangeText as (
-        value: string
-      ) => void
-    )('789');
-  });
-  await act(async () => {
-    const save = mounted.root.findAll(
+  const button = (label: string) =>
+    mounted.root.findAll(
       n =>
         n.type === 'Pressable' &&
-        n.props.accessibilityLabel === 'Save Discord connection'
+        (n.props.accessibilityLabel === label || n.props.children === label)
     )[0];
-    (save.props.onPress as () => void)();
-  });
-  expect(getFunctionName(action.mock.calls[0][0])).toBe(
-    'groupDiscord/actions:configure'
+  const press = async (label: string) => {
+    await act(async () => (button(label).props.onPress as () => void)());
+  };
+
+  expect(button('Landing channel (optional)')).toBeUndefined();
+  await press('Choose Community');
+  expect(button('Save Discord connection')).toBeUndefined();
+  await act(async () => rejectOptions(new Error('Provider unavailable')));
+  expect(button('Save Discord connection')).toBeUndefined();
+  await press('Retry loading channels and roles');
+  await press('Landing channel (optional)');
+  await press('#welcome');
+  await press('Group role option');
+  await press('Readers');
+  await press('Save Discord connection');
+
+  expect(mounted.root.findAll(n => n.type === 'TextInput')).toHaveLength(0);
+  const configure = action.mock.calls.find(
+    ([ref]) => getFunctionName(ref) === 'groupDiscord/actions:configure'
   );
-  expect(action.mock.calls[0][1]).toEqual({
+  expect(configure?.[1]).toEqual({
     groupId: 'group-one',
     guildId: '123',
     mode: 'role',

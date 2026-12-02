@@ -9,7 +9,7 @@ import {
 } from 'react';
 import type { FocalPoint } from '@/lib/image-focal-point';
 
-export type DateType = 'single' | 'multi';
+export type DateType = 'single' | 'multi' | 'undecided';
 export type EventVisibility = 'PRIVATE' | 'FRIENDS' | 'PUBLIC';
 export type PermissionLevel = 'EVERYONE' | 'MODERATOR' | 'ORGANIZER';
 

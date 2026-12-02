@@ -1,183 +1,277 @@
-vi.mock('../content/new-content-button', () => ({
-  GroupNewContentButton: 'GroupNewContentButton',
-}));
-vi.mock('./group-discord-connect', () => ({
-  GroupDiscordConnect: 'GroupDiscordConnect',
-}));
-vi.mock('./group-discord-settings', () => ({
-  GroupDiscordRetiredStatus: () => null,
-  GroupDiscordSettings: 'GroupDiscordSettings',
-}));
-vi.mock('./group-event-sharing-policy', () => ({
-  GroupEventSharingPolicy: 'GroupEventSharingPolicy',
-}));
-vi.mock('./group-ownership-transfer', () => ({
-  GroupOwnershipTransfer: () => null,
-}));
-vi.mock('./group-questionnaire', () => ({
-  GroupJoiningQuestionnairePrompt: () => null,
-}));
-vi.mock('./group-application-settings', () => ({
-  GroupApplicationSettings: 'GroupApplicationSettings',
-}));
-vi.mock('./group-announcement-composer', () => ({
-  GroupAnnouncementComposer: 'GroupAnnouncementComposer',
-}));
-vi.mock('./group-leave-control', () => ({ GroupLeaveControl: () => null }));
-import {
-  Children,
-  isValidElement,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({
+
+const require = createRequire(import.meta.url);
+interface NativeNode {
+  type: unknown;
+  props: Record<string, unknown>;
+  children: (NativeNode | string)[];
+}
+interface Mounted {
+  root: { findAll: (test: (node: NativeNode) => boolean) => NativeNode[] };
+  unmount: () => void;
+}
+const renderer = require(
+  require.resolve('react-test-renderer', {
+    paths: [
+      dirname(require.resolve('@testing-library/react-native/package.json')),
+    ],
+  })
+) as { create: (element: ReactNode) => Mounted };
+
+const state = vi.hoisted(() => ({
   authenticated: false,
-  group: {
-    _id: 'group-123',
-    name: 'Book club',
-    ownerId: 'person-123',
-    viewerRole: 'MEMBER',
-    canManageIdentity: false,
-    canManageMembers: false,
-    canManageRoles: false,
-    canShareEvents: false,
-    memberCount: 1,
-  },
+  member: true,
+  manager: false,
+  pendingReview: false,
+  requiresCompletion: false,
+  canShareEvents: false,
+  canApply: false,
+  hasPendingApplication: false,
+  hasInvitation: false,
+  invitationStatus: 'PENDING',
   push: vi.fn(),
-  replace: vi.fn(),
-  deleteGroup: vi.fn(),
-  confirm: vi.fn(),
+  menu: vi.fn(),
+  readRoster: vi.fn(),
+  readAdmission: vi.fn(),
 }));
-vi.mock('react', async original => ({
-  ...(await original<typeof import('react')>()),
-  useState: <T,>(initial: T) => [initial, vi.fn()],
-}));
+vi.unmock('react');
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ groupId: 'group-123' }),
-  router: { push: mocks.push, replace: mocks.replace },
+  router: { push: state.push, back: vi.fn() },
+}));
+vi.mock('uniwind', () => ({
+  withUniwind: (component: unknown) => component,
+  useCSSVariable: () => 'transparent',
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: state.menu }),
+}));
+vi.mock('../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
+vi.mock('./group-discord-settings', () => ({
+  GroupDiscordRetiredStatus: () => null,
+}));
+vi.mock('./group-content-feed', () => ({
+  GroupContentFeed: ({ header }: { header: ReactNode }) => (
+    <>
+      {header}
+      <FeedTestMarker />
+    </>
+  ),
+}));
+vi.mock('./group-shared-events-screen', () => ({
+  GroupSharedEvents: () => <EventsTestMarker />,
+}));
+vi.mock('./group-invitation-card', () => ({
+  GroupInvitationCard: () => <InviteTestMarker />,
 }));
 vi.mock('../../hooks/use-groups', () => ({
-  useGroup: () => mocks.group,
+  useGroup: () =>
+    state.member
+      ? {
+          _id: 'group-123',
+          name: 'Book club',
+          memberCount: 1,
+          canManageMembers: state.manager,
+          canShareEvents: state.canShareEvents,
+          joiningQuestionnaire: {
+            requiresCompletion: state.requiresCompletion,
+            canAccessMemberContent: !state.requiresCompletion,
+          },
+        }
+      : null,
   useGroupLanding: () => ({
     groupId: 'group-123',
     name: 'Book club',
     description: 'Read together',
-    image: null,
   }),
-  useUpdateGroup: () => vi.fn(),
-  useDeleteGroup: () => mocks.deleteGroup,
+}));
+vi.mock('../../hooks/use-group-invitations', () => ({
+  useMyGroupInviteForGroup: () =>
+    state.hasInvitation
+      ? { status: state.invitationStatus, available: true }
+      : null,
+  useGroupMembers: () => {
+    state.readRoster();
+    return { page: [{ personId: 'person-123', name: 'Robin' }] };
+  },
+}));
+vi.mock('../../hooks/use-group-applications', () => ({
+  useGroupApplicationForm: () => {
+    state.readAdmission();
+    return {
+      applicationsEnabled: true,
+      canApply: state.canApply,
+      pending: state.hasPendingApplication ? { _id: 'application-123' } : null,
+    };
+  },
+  useMyGroupApplications: () => ({ page: [] }),
+  useGroupApplications: () => ({ page: state.pendingReview ? [{}] : [] }),
+}));
+vi.mock('../../hooks/use-group-questionnaire', () => ({
+  useJoiningQuestionnaireAccess: () => ({ canRead: false }),
 }));
 vi.mock('../../context/global-user-context', () => ({
-  useGlobalUser: () => ({ isAuthenticated: mocks.authenticated }),
+  useGlobalUser: () => ({
+    isAuthenticated: state.authenticated,
+    isLoading: false,
+  }),
 }));
-vi.mock('../ui/text', () => ({ Text: 'Text' }));
-vi.mock('../ui/button', () => ({ Button: 'Button' }));
-vi.mock('../ui/back-button', () => ({ BackButton: 'BackButton' }));
-vi.mock('../ui/safe-area-view', () => ({ SafeAreaView: 'SafeAreaView' }));
-vi.mock('../ui/confirm-dialog', () => ({ showConfirmDialog: mocks.confirm }));
-vi.mock('./group-invitation-panels', () => ({
-  GroupLandingInvitation: 'GroupLandingInvitation',
-}));
-vi.mock('./group-form', () => ({ GroupForm: 'GroupForm' }));
 import { GroupDetailScreen, GroupLandingScreen } from './group-screen';
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-  if (!isValidElement<Record<string, unknown>>(node)) return [];
-  return [
-    node,
-    ...Children.toArray(node.props.children as ReactNode).flatMap(elements),
-  ];
-}
-function button(tree: ReturnType<typeof elements>, label: string) {
-  return tree.find(
-    element => element.type === 'Button' && element.props.children === label
-  );
-}
-describe('Native Group screens', () => {
-  it('prioritizes member content and labels sections without exposing profile IDs', () => {
-    const tree = elements(GroupDetailScreen());
-    const texts = tree.map(element => element.props.children);
-    expect(texts).toContain('Group tools');
-    expect(texts).toContain('Your participation');
-    expect(texts).toContain('Group member');
-    expect(JSON.stringify(texts)).not.toContain('Owner ID:');
-    expect(JSON.stringify(texts)).not.toContain('person-123');
-    const events = tree.findIndex(
-      element => element.props.accessibilityLabel === 'View events'
-    );
-    const tools = texts.indexOf('Group tools');
-    expect(events).toBeGreaterThan(-1);
-    expect(events).toBeLessThan(tools);
-  });
+import { Text } from '../ui/text';
 
+function FeedTestMarker() {
+  return <Text>Feed</Text>;
+}
+function EventsTestMarker() {
+  return <Text>Upcoming events</Text>;
+}
+function InviteTestMarker() {
+  return <Text>Group invitation</Text>;
+}
+function children(mount: Mounted) {
+  return mount.root
+    .findAll(node => node.type === 'Text')
+    .map(node => node.props.children);
+}
+function visibleText(node: NativeNode): string {
+  return node.children
+    .map(child => (typeof child === 'string' ? child : visibleText(child)))
+    .join('');
+}
+function press(mount: Mounted, label: string) {
+  const control = mount.root.findAll(
+    node =>
+      node.type === 'Pressable' &&
+      (node.props.accessibilityLabel === label || visibleText(node) === label)
+  )[0];
+  expect(control).toBeDefined();
+  (control.props.onPress as () => void)();
+}
+async function mount(screen: () => ReactNode) {
+  let mounted: Mounted | undefined;
+  await act(async () => {
+    mounted = renderer.create(createElement(screen));
+  });
+  if (!mounted) throw new Error('Screen did not mount');
+  return mounted;
+}
+
+describe('Native Group home and admission', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.authenticated = false;
-    mocks.group.canManageIdentity = false;
-    mocks.group.canShareEvents = false;
-  });
-  it('opens the group-specific create screen only when event sharing is allowed', () => {
-    expect(
-      button(elements(GroupDetailScreen()), 'Create event')
-    ).toBeUndefined();
-    mocks.group.canShareEvents = true;
-    const create = button(elements(GroupDetailScreen()), 'Create event');
-    expect(create).toBeDefined();
-    (create?.props.onPress as () => void)();
-    expect(mocks.push).toHaveBeenCalledWith('/groups/group-123/create-event');
+    Object.assign(state, {
+      authenticated: false,
+      member: true,
+      manager: false,
+      pendingReview: false,
+      requiresCompletion: false,
+      canShareEvents: false,
+      canApply: false,
+      hasPendingApplication: false,
+      hasInvitation: false,
+      invitationStatus: 'PENDING',
+    });
   });
 
-  it('shows only landing identity and carries the stable link into sign-in', () => {
-    const tree = elements(GroupLandingScreen());
-    expect(tree.some(element => element.props.children === 'Book club')).toBe(
-      true
+  it('puts the compact roster before the upcoming events and mixed feed', async () => {
+    const mounted = await mount(GroupDetailScreen);
+    const headings = children(mounted);
+    expect(headings.indexOf('Members')).toBeGreaterThan(
+      headings.indexOf('Book club')
     );
+    expect(headings.indexOf('Upcoming events')).toBeGreaterThan(
+      headings.indexOf('Members')
+    );
+    expect(headings.indexOf('Feed')).toBeGreaterThan(
+      headings.indexOf('Upcoming events')
+    );
+    expect(headings).not.toContain('Group tools');
+    press(mounted, 'View all members');
+    expect(state.push).toHaveBeenCalledWith('/groups/group-123/members');
+    await act(async () => mounted.unmount());
+  });
+
+  it('puts required onboarding ahead of Group events and members', async () => {
+    state.requiresCompletion = true;
+    const mounted = await mount(GroupDetailScreen);
+    expect(children(mounted)).toContain('Finish onboarding');
+    expect(children(mounted)).not.toContain('Feed');
+    expect(state.readRoster).not.toHaveBeenCalled();
+    press(mounted, 'Finish onboarding');
+    expect(state.push).toHaveBeenCalledWith('/groups/group-123/questionnaire');
+    await act(async () => mounted.unmount());
+  });
+
+  it('collects Group management in settings and surfaces pending review', async () => {
+    state.manager = true;
+    state.pendingReview = true;
+    const mounted = await mount(GroupDetailScreen);
+    press(mounted, 'Group options');
     expect(
-      tree.some(element => element.props.children === 'Read together')
-    ).toBe(true);
-    expect(button(tree, 'Delete Group')).toBeUndefined();
-    (button(tree, 'Sign in or sign up')?.props.onPress as () => void)();
-    expect(mocks.push).toHaveBeenCalledWith({
+      state.menu.mock.calls[0][0].options.map(
+        ({ label }: { label: string }) => label
+      )
+    ).toEqual(['Group settings', 'Your membership', 'Share Group link']);
+    press(mounted, 'Review applications');
+    expect(state.push).toHaveBeenCalledWith(
+      '/groups/group-123/settings/admissions'
+    );
+    await act(async () => mounted.unmount());
+  });
+
+  it('shows only landing identity and carries the stable link into sign-in', async () => {
+    const mounted = await mount(GroupLandingScreen);
+    expect(children(mounted)).toContain('Book club');
+    expect(children(mounted)).toContain('Read together');
+    expect(state.readAdmission).not.toHaveBeenCalled();
+    press(mounted, 'Sign in or sign up');
+    expect(state.push).toHaveBeenCalledWith({
       pathname: '/(auth)/sign-in',
       params: { returnTo: '/g/group-123' },
     });
+    await act(async () => mounted.unmount());
   });
-  it('keeps owner identity actions unavailable to members', () => {
-    const tree = elements(GroupDetailScreen());
-    expect(button(tree, 'Edit Group')).toBeUndefined();
-    expect(button(tree, 'Delete Group')).toBeUndefined();
-    expect(button(tree, 'Share Group link')).toBeDefined();
-  });
-  it('requires explicit confirmation before an owner deletes the Group', async () => {
-    mocks.group.canManageIdentity = true;
-    const tree = elements(GroupDetailScreen());
-    expect(button(tree, 'Edit Group')).toBeDefined();
-    (button(tree, 'Delete Group')?.props.onPress as () => void)();
-    expect(mocks.deleteGroup).not.toHaveBeenCalled();
-    await mocks.confirm.mock.calls[0][0].onConfirm();
-    expect(mocks.deleteGroup).toHaveBeenCalledWith({
-      groupId: 'group-123',
-      acknowledgeDiscordHandback: true,
+
+  it('puts an invitation first while preserving a pending application', async () => {
+    Object.assign(state, {
+      authenticated: true,
+      member: false,
+      canApply: true,
+      hasPendingApplication: true,
+      hasInvitation: true,
     });
-    expect(mocks.replace).toHaveBeenCalledWith('/g/group-123');
+    const mounted = await mount(GroupLandingScreen);
+    const copy = children(mounted);
+    expect(copy.indexOf('Group invitation')).toBeGreaterThan(-1);
+    expect(copy.indexOf('Application pending review')).toBeGreaterThan(
+      copy.indexOf('Group invitation')
+    );
+    expect(copy).not.toContain('Apply to join');
+    press(mounted, 'Manage application');
+    expect(state.push).toHaveBeenCalledWith('/groups/group-123/apply');
+    await act(async () => mounted.unmount());
   });
-});
-
-it('shows native Discord settings to moderators without owner role controls', () => {
-  mocks.group.viewerRole = 'MODERATOR';
-  mocks.group.canManageMembers = true;
-  mocks.group.canManageRoles = false;
-  const tree = elements(GroupDetailScreen());
-  expect(tree.some(element => element.type === 'GroupDiscordSettings')).toBe(
-    true
+  it.each([false, true])(
+    'keeps a past invitation visible beside application actions (pending: %s)',
+    async pending => {
+      Object.assign(state, {
+        authenticated: true,
+        member: false,
+        canApply: true,
+        hasPendingApplication: pending,
+        hasInvitation: true,
+        invitationStatus: 'DECLINED',
+      });
+      const mounted = await mount(GroupLandingScreen);
+      expect(children(mounted)).toContain('Group invitation');
+      const action = pending ? 'Manage application' : 'Apply to join';
+      press(mounted, action);
+      expect(state.push).toHaveBeenCalledWith('/groups/group-123/apply');
+      await act(async () => mounted.unmount());
+    }
   );
-});
-
-it('does not mount the retired announcement sender for Group managers', () => {
-  mocks.group.viewerRole = 'OWNER';
-  mocks.group.canManageRoles = true;
-  const tree = elements(GroupDetailScreen());
-  expect(
-    tree.some(element => element.type === 'GroupAnnouncementComposer')
-  ).toBe(false);
 });

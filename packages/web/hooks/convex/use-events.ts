@@ -167,6 +167,7 @@ export function useCreateEvent() {
   return useCallback(
     async (data: {
       title: string;
+      groupId?: Id<'groups'>;
       description?: string;
       location?: string;
       imageStorageId?: string; // Optional cover image storage ID
@@ -187,6 +188,7 @@ export function useCreateEvent() {
     }) => {
       return await createEvent({
         title: data.title,
+        ...(data.groupId ? { groupId: data.groupId } : {}),
         timezone:
           data.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         description: data.description,
