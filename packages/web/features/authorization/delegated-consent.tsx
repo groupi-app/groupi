@@ -1,6 +1,6 @@
 'use client';
 import { HostedBrand } from './hosted-brand';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
@@ -68,6 +68,11 @@ function ConsentFlow({ interactionId }: { interactionId: string }) {
   const [pending, setPending] = useState(false);
   const [resumeUrl, setResumeUrl] = useState<string | null>(null);
   const active = useRef(true);
+  const onRedirect = useCallback((destination: string) => {
+    if (!active.current) return;
+    setResumeUrl(destination);
+    window.location.assign(destination);
+  }, []);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -107,17 +112,114 @@ function ConsentFlow({ interactionId }: { interactionId: string }) {
     request.events.map(event => event._id).sort(),
   ]);
   return (
-    <ConsentChoices
+    <ConsentContinuation
       key={requestKey}
       interactionId={interactionId}
       request={request}
       onPending={setPending}
-      onRedirect={destination => {
-        if (!active.current) return;
-        setResumeUrl(destination);
-        window.location.assign(destination);
-      }}
+      onRedirect={onRedirect}
     />
+  );
+}
+function ConsentContinuation(
+  props: React.ComponentProps<typeof ConsentChoices>
+) {
+  const { request, interactionId, onRedirect } = props;
+  const resume = useMutation(api.delegatedApps.mutations.resumeConsent);
+  const [review, setReview] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pendingResume = useRef<ReturnType<typeof resume> | null>(null);
+  useEffect(() => {
+    if (!request.canResume || request.forceLogin) return;
+    pendingResume.current ??= resume({ interactionId });
+    let active = true;
+    void pendingResume.current
+      .then(result => {
+        if (!active) return;
+        if (!result) {
+          setReview(true);
+          return;
+        }
+        const destination = new URL(result.resumeUrl);
+        if (destination.origin !== new URL(request.instance).origin)
+          throw new Error(
+            'The sign-in continuation does not match this instance.'
+          );
+        onRedirect(destination.href);
+      })
+      .catch(cause => {
+        if (active)
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not restore your connection.'
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    request.canResume,
+    request.forceLogin,
+    request.instance,
+    interactionId,
+    resume,
+    onRedirect,
+  ]);
+  if (request.forceLogin) return <AccountChoice {...props} />;
+  if (request.canResume && !review)
+    return (
+      <div className='space-y-3'>
+        <p role={error ? 'alert' : 'status'}>
+          {error ?? 'Returning to the app with your saved access…'}
+        </p>
+        {error ? (
+          <Button onClick={() => setReview(true)}>Review access</Button>
+        ) : null}
+      </div>
+    );
+  return <ConsentChoices {...props} />;
+}
+
+function AccountChoice(props: React.ComponentProps<typeof ConsentChoices>) {
+  const key = `groupi:account-choice:${props.interactionId}`;
+  const [chosen, setChosen] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) === 'started';
+    } catch {
+      return false;
+    }
+  });
+  if (chosen) return <ConsentChoices {...props} />;
+  return (
+    <Card>
+      <CardHeader>
+        <HostedBrand interactionId={props.interactionId} />
+        <CardTitle>Choose your Groupi account</CardTitle>
+        <CardDescription>
+          You are currently signed in as {props.request.account.displayName}.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className='flex flex-wrap gap-2'>
+        <Button asChild>
+          <Link
+            href={`/sign-in?mode=add-account&redirect=${encodeURIComponent(`/oauth/consent?interactionId=${encodeURIComponent(props.interactionId)}`)}`}
+            onClick={() => {
+              try {
+                sessionStorage.setItem(key, 'started');
+              } catch {
+                /* Account selection still works without storage. */
+              }
+            }}
+          >
+            Choose another account
+          </Link>
+        </Button>
+        <Button variant='outline' onClick={() => setChosen(true)}>
+          Continue with this account
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 function ConsentChoices({

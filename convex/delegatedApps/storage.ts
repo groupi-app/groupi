@@ -13,6 +13,7 @@ import {
   type MutationCtx,
 } from '../_generated/server';
 import { liveGrant, assertBounds, secretHash } from '../authorization/model';
+import { rememberedConsent } from './rememberedConsent';
 
 async function binding(
   ctx: QueryCtx | MutationCtx,
@@ -305,6 +306,8 @@ export const client = internalQuery({
 });
 export const prepareConsent = internalMutation({
   args: {
+    forceConsent: v.optional(v.boolean()),
+    forceLogin: v.optional(v.boolean()),
     selectedGroupId: v.optional(v.id('groups')),
     interactionId: v.string(),
     appId: v.id('delegatedApps'),
@@ -505,6 +508,16 @@ export const finalizeConsent = internalMutation({
       await ctx.db.patch(request._id, {
         decision: 'denied',
         personId: ticket.personId,
+      });
+    } else if (ticket.reusedGrantId) {
+      const existing = await rememberedConsent(ctx, request, ticket.personId);
+      if (!existing || existing.grant._id !== ticket.reusedGrantId)
+        throw new ConvexError('Saved connection is no longer available');
+      await ctx.db.patch(request._id, {
+        decision: 'approved',
+        personId: ticket.personId,
+        grantId: existing.grant._id,
+        grantKey: existing.binding.grantKey,
       });
     } else {
       const connections = await ctx.db

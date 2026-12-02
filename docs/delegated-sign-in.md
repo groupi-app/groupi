@@ -57,6 +57,24 @@ profile/email fallback is performed. The persisted subject is specific to the ap
 instance and person. Two apps sharing a callback host get different subjects;
 disconnecting and reconnecting the same app does not change its subject.
 
+Returning visitors with a current Groupi browser session automatically continue
+when their active App connection already covers the same app, instance, selected
+Group and requested actions. Identity-only connections can also resume; flows
+that require choosing Events still show consent. Saved access never adds actions,
+background access or another Group, and reuse keeps the original grant and expiry.
+Expired, revoked or unavailable connections require explicit approval again.
+The authenticated hosted continuation issues a fresh browser-bound approval
+ticket and finalization rechecks the saved grant before returning to the app.
+
+Clients should omit `prompt` for normal sign-in. Explicit `prompt=consent`
+requests review, while `prompt=login consent` presents account choice before
+manual approval. Choosing another account uses the existing hosted add-account
+journey; a per-interaction browser marker prevents repeating account choice after
+that journey returns. This marker contains no identity or credentials and does
+not grant authority. Every new selected-Group request passes the hosted grant
+check even with an existing issuer session, because OIDC scope matching alone
+does not bind the `group_id` parameter.
+
 API actions are explicitly named: `events.read`, `events.update`, `members.read`,
 `discussion.read`, `discussion.create`, `discussion.update`, `discussion.delete`,
 `files.read`, `files.upload` and `profiles.read`. Identity permission is delivered
