@@ -106,15 +106,17 @@ This is the Groups structural follow-through from #420. The Group-specific creat
 
 The tasks below form one integration graph. The Group and Event UI use the shared feed contract. Responsive settings and Discord selection can progress independently. Native contracts use the same server authorization and feed API. Validation follows each slice and is repeated at integration.
 
-| Workstream                                                         | Depends on                                                | Integration state                                             |
-| ------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------- |
-| Groups directory, admission, membership and Group home on web      | Existing Group and Event routes                           | Integrated and covered by consuming-route tests               |
-| Standard Group Event creation on web and mobile                    | Existing Event wizards and atomic Group sharing           | Integrated and covered by both route suites                   |
-| Shared feed and cross-type pinning                                 | Existing post and tool contracts                          | Integrated and passed Convex tests                            |
-| Group and Event feed integration on both platforms                 | Shared feed                                               | Integrated, including browser fixture coverage for web        |
-| Group settings and staged Discord setup on both platforms          | Existing settings and Discord provider                    | Integrated and passed consuming UI and provider-fixture tests |
-| Native Group directory, home and admission                         | Shared feed and native routes                             | Integrated and covered by native consuming tests              |
-| Authenticated browser, native device and live Discord smoke checks | A runnable preview of this branch and a linked test guild | Open                                                          |
+| Workstream                                                    | Depends on                                      | Integration state                                             |
+| ------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| Groups directory, admission, membership and Group home on web | Existing Group and Event routes                 | Integrated and covered by consuming-route tests               |
+| Standard Group Event creation on web and mobile               | Existing Event wizards and atomic Group sharing | Integrated and covered by both route suites                   |
+| Shared feed and cross-type pinning                            | Existing post and tool contracts                | Integrated and passed Convex tests                            |
+| Group and Event feed integration on both platforms            | Shared feed                                     | Integrated, including browser fixture coverage for web        |
+| Group settings and staged Discord setup on both platforms     | Existing settings and Discord provider          | Integrated and passed consuming UI and provider-fixture tests |
+| Native Group directory, home and admission                    | Shared feed and native routes                   | Integrated and covered by native consuming tests              |
+| Authenticated desktop and narrow browser checks               | Branch preview and isolated Convex fixtures     | Desktop and narrow feed journeys passed                       |
+| Native iOS and Android device journeys                        | A working simulator or Expo Maestro runner      | Open, Expo rejected Maestro jobs on the current plan          |
+| Live Discord smoke check                                      | Preview OAuth setup and a dedicated test guild  | Open, the branch preview lacks Discord configuration          |
 
 ### Validation record
 
@@ -130,8 +132,17 @@ The tasks below form one integration graph. The Group and Event UI use the share
   feed/card components, responsive actions, pin ordering, and focus with
   synthetic access and mutations. It does not validate an authenticated
   deployed journey.
-- Standard Convex codegen could not run without a configured deployment.
-  The installed SDK generator produced the new module registrations offline.
-  The existing component-aware declarations were retained.
-- A deployed build and live Discord link/server/channel discovery remain to
-  be checked. A simulator could not be confirmed for this checkout.
+- Standard Convex codegen passed in dry-run mode against the isolated branch
+  preview. The release changeset records minor bumps for Convex, web, and mobile.
+- The authenticated Chromium journeys passed at desktop and narrow widths against
+  the deployed preview.
+  It covers creation, feed discovery, and persistence of posts, polls, forms,
+  and lists in an Event and a Group, plus preservation of the separate Event
+  bring-list add-on. The fixture retired its records and accounts after each run.
+- The native suites cover the consuming routes. The contracted iOS and Android
+  device journeys still need a working simulator or an Expo account that can
+  run the Maestro workflow. The temporary Expo and Convex preview settings
+  were removed and cleanup was verified.
+- Discord component and provider-fixture tests passed. The live account-link,
+  server, and channel check needs Discord OAuth configuration for this preview
+  and a dedicated test guild.
