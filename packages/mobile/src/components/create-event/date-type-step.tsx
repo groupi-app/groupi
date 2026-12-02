@@ -10,12 +10,14 @@ interface DateTypeStepProps {
   onSelectSingle: () => void;
   onSelectMulti: () => void;
   onBack: () => void;
+  onDecideLater?: () => void;
 }
 
 export function DateTypeStep({
   onSelectSingle,
   onSelectMulti,
   onBack,
+  onDecideLater,
 }: DateTypeStepProps) {
   const primaryColor = String(useCSSVariable('--color-primary') ?? '');
   const mutedColor = String(useCSSVariable('--color-muted-foreground') ?? '');
@@ -31,6 +33,7 @@ export function DateTypeStep({
           {/* Choose a date */}
           <Pressable
             onPress={onSelectSingle}
+            accessibilityRole='button'
             className='items-center gap-3 rounded-card border-2 border-border bg-card px-6 py-10 active:border-primary active:bg-primary/5'
           >
             <OrganizerIcon size={64} color={primaryColor} />
@@ -42,6 +45,7 @@ export function DateTypeStep({
           {/* Poll attendees */}
           <Pressable
             onPress={onSelectMulti}
+            accessibilityRole='button'
             className='items-center gap-3 rounded-card border-2 border-border bg-card px-6 py-10 active:border-primary active:bg-primary/5'
           >
             <GroupIcon
@@ -55,6 +59,11 @@ export function DateTypeStep({
           </Pressable>
         </View>
 
+        {onDecideLater && (
+          <Button variant='ghost' onPress={onDecideLater}>
+            Decide later
+          </Button>
+        )}
         <Button variant='outline' onPress={onBack}>
           Back
         </Button>
