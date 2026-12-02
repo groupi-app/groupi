@@ -1,5 +1,10 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAction } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
+import { api } from '@/convex/_generated/api';
+import { DiscordServerPicker } from '@/features/discord';
+import { authClient } from '@/lib/auth-client';
 import { ContextHelp } from '@/components/molecules/context-help';
 import { UserInfoCard } from '@/components/molecules/user-info-card';
 import { useHasLinkedProviders } from '@/hooks/convex/use-accounts';
@@ -10,7 +15,15 @@ import {
 } from '@/hooks/convex/use-group-discord';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   AlertDialog,
   AlertDialogTrigger,
@@ -195,13 +208,82 @@ export function GroupDiscordSettings({ groupId }: { groupId: Id<'groups'> }) {
         {!confirmOpen && feedback}
       </section>
     );
+  if (!providers) return <p role='status'>Checking your Discord account…</p>;
+  if (!providers.discord) return <GroupDiscordAccountLink groupId={groupId} />;
+
+  return (
+    <GroupDiscordSetup groupId={groupId} form={form} installUrl={installUrl}>
+      {feedback}
+    </GroupDiscordSetup>
+  );
+}
+
+function GroupDiscordAccountLink({ groupId }: { groupId: Id<'groups'> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function link() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await authClient.linkSocial({
+        provider: 'discord',
+        scopes: ['identify', 'guilds'],
+        callbackURL: `/groups/${encodeURIComponent(groupId)}/settings/addons#group-discord-heading`,
+      });
+      if (result.error)
+        throw new Error(result.error.message || 'Discord was not linked.');
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not link Discord.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className='flex flex-col items-start gap-3'>
+      <p className='text-sm text-muted-foreground'>
+        Link your Discord account to choose a server you manage.
+      </p>
+      <Button type='button' disabled={busy} onClick={() => void link()}>
+        {busy ? 'Opening Discord…' : 'Link Discord'}
+      </Button>
+      {error && (
+        <p role='alert' className='text-sm text-error'>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GroupDiscordSetup({
+  groupId,
+  form,
+  installUrl,
+  children,
+}: {
+  groupId: Id<'groups'>;
+  form: ReturnType<typeof useGroupDiscordSettings>;
+  installUrl: (guildId?: string) => string | null;
+  children: React.ReactNode;
+}) {
+  const [selectedGuildId, setSelectedGuildId] = useState<string | null>(null);
+  const connection = form.connection;
+  const updatePermissions =
+    form.mode === 'membership' && selectedGuildId
+      ? installUrl(selectedGuildId)
+      : null;
+
   return (
     <form
-      className='min-w-0 space-y-4'
+      className='flex min-w-0 flex-col gap-4'
       aria-label='Group Discord connection'
       onSubmit={event => {
         event.preventDefault();
-        void form.save();
+        if (selectedGuildId) void form.save();
       }}
     >
       <div className='flex items-center gap-2'>
@@ -213,131 +295,75 @@ export function GroupDiscordSettings({ groupId }: { groupId: Id<'groups'> }) {
           Discord roles do not grant Group membership or management permissions.
         </ContextHelp>
       </div>
-      {recovery}
-      {providers?.discord !== false && (
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          disabled={form.busy || form.loadingGuilds}
-          onClick={() => void form.loadGuilds()}
-        >
-          {form.loadingGuilds ? 'Loading servers…' : 'Load my Discord servers'}
-        </Button>
+      <DiscordServerPicker
+        linked
+        selectedGuildId={selectedGuildId}
+        invitePermissions={form.mode === 'role' ? '268435585' : '135'}
+        disabled={form.busy}
+        onSelect={guild => {
+          if (guild.id !== form.guildId) {
+            form.setGuildId(guild.id);
+            form.setLandingChannelId('');
+            form.setRoleId('');
+          }
+          setSelectedGuildId(guild.id);
+        }}
+      />
+      {selectedGuildId && (
+        <>
+          <fieldset disabled={form.busy} className='flex flex-col gap-2'>
+            <legend className='mb-2 text-sm font-medium'>
+              Connection mode
+            </legend>
+            <label className='flex gap-2 text-sm'>
+              <input
+                type='radio'
+                name={`discord-mode-${groupId}`}
+                checked={form.mode === 'role'}
+                onChange={() => form.setMode('role')}
+              />
+              Group role
+            </label>
+            <label className='flex gap-2 text-sm'>
+              <input
+                type='radio'
+                name={`discord-mode-${groupId}`}
+                checked={form.mode === 'membership'}
+                onChange={() => form.setMode('membership')}
+              />
+              Server membership only
+            </label>
+          </fieldset>
+          <p className='text-sm text-muted-foreground'>
+            {form.mode === 'role'
+              ? 'When access ends, only the Group role is removed. Server membership remains.'
+              : 'When access ends, Groupi may remove or ban enrolled server members. This requires an exclusive server binding, Kick Members and Ban Members permissions. Discord staff must manage accounts at or above the bot’s role.'}
+          </p>
+          {updatePermissions && (
+            <Button
+              asChild
+              type='button'
+              variant='outline'
+              size='sm'
+              className='w-fit'
+            >
+              <a
+                href={updatePermissions}
+                target='_blank'
+                rel='noopener noreferrer'
+              >
+                Update bot permissions
+              </a>
+            </Button>
+          )}
+          <GroupDiscordSetupOptions
+            key={selectedGuildId}
+            groupId={groupId}
+            guildId={selectedGuildId}
+            form={form}
+          />
+        </>
       )}
-      <div className='space-y-2'>
-        {form.guilds?.available.map(guild => (
-          <button
-            key={guild.id}
-            type='button'
-            disabled={form.busy}
-            aria-label={guild.name}
-            aria-pressed={form.guildId === guild.id}
-            onClick={() => form.setGuildId(guild.id)}
-            className='flex w-full min-w-0 items-center gap-3 rounded-input border border-border p-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/10'
-          >
-            <UserInfoCard
-              className='min-w-0 w-full [&_span]:whitespace-normal [&_span]:break-words'
-              avatar={{
-                src: guild.icon
-                  ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=64`
-                  : undefined,
-                fallback: guild.name.slice(0, 2),
-              }}
-              name={guild.name}
-            />
-          </button>
-        ))}
-      </div>
-      {form.guilds && form.guilds.available.length === 0 && (
-        <p className='text-sm text-muted-foreground'>
-          No available servers. Install the bot in a server you manage, then
-          load servers again.
-        </p>
-      )}
-      {form.guilds?.invitable.map(guild => {
-        const url = installUrl(guild.id);
-        return (
-          <div
-            key={guild.id}
-            className='flex min-w-0 flex-wrap items-center gap-2'
-          >
-            <span className='min-w-0 flex-1 break-words text-sm'>
-              {guild.name}
-            </span>
-            {url && (
-              <Button type='button' size='sm' variant='outline' asChild>
-                <a
-                  aria-label={`Install Bot in ${guild.name}`}
-                  href={url}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                >
-                  Install Bot
-                </a>
-              </Button>
-            )}
-          </div>
-        );
-      })}
-      <fieldset disabled={form.busy} className='space-y-2'>
-        <legend className='mb-2 text-sm font-medium'>Connection mode</legend>
-        <label className='flex gap-2 text-sm'>
-          <input
-            type='radio'
-            name={`discord-mode-${groupId}`}
-            checked={form.mode === 'role'}
-            onChange={() => form.setMode('role')}
-          />
-          Group role
-        </label>
-        <label className='flex gap-2 text-sm'>
-          <input
-            type='radio'
-            name={`discord-mode-${groupId}`}
-            checked={form.mode === 'membership'}
-            onChange={() => form.setMode('membership')}
-          />
-          Server membership only
-        </label>
-      </fieldset>
-      <p className='text-sm text-muted-foreground'>
-        {form.mode === 'role'
-          ? 'When access ends, only the Group role is removed. Server membership remains.'
-          : 'When access ends, Groupi may remove or ban enrolled server members. This requires an exclusive server binding, Kick Members and Ban Members permissions. Discord staff must manage accounts at or above the bot’s role.'}
-      </p>
-      <label className='block space-y-2 text-sm font-medium'>
-        Landing channel ID (optional)
-        <Input
-          value={form.landingChannelId}
-          disabled={form.busy}
-          onChange={event => form.setLandingChannelId(event.target.value)}
-        />
-      </label>
-      <details className='space-y-3 text-sm'>
-        <summary className='cursor-pointer font-medium'>Advanced setup</summary>
-        <label className='block space-y-2'>
-          Discord server ID
-          <Input
-            value={form.guildId}
-            disabled={form.busy}
-            onChange={event => form.setGuildId(event.target.value)}
-          />
-        </label>
-        {form.mode === 'role' && (
-          <label className='block space-y-2'>
-            Existing role ID (optional)
-            <Input
-              value={form.roleId}
-              disabled={form.busy}
-              onChange={event => form.setRoleId(event.target.value)}
-            />
-            <span className='block text-xs text-muted-foreground'>
-              Leave blank to create a Group role. An ID adopts an existing role.
-            </span>
-          </label>
-        )}
-      </details>
       {connection?.handedBackRoleIds?.length ? (
         <p className='text-sm text-muted-foreground'>
           Retired setup roles are managed by Discord staff.
@@ -348,11 +374,138 @@ export function GroupDiscordSettings({ groupId }: { groupId: Id<'groups'> }) {
           {connection.synchronizationError}
         </p>
       )}
-      <Button disabled={form.busy || !form.guildId.trim()}>
+      {children}
+    </form>
+  );
+}
+
+type SetupOptions = FunctionReturnType<
+  typeof api.groupDiscord.actions.listSetupOptions
+>;
+
+function GroupDiscordSetupOptions({
+  groupId,
+  guildId,
+  form,
+}: {
+  groupId: Id<'groups'>;
+  guildId: string;
+  form: ReturnType<typeof useGroupDiscordSettings>;
+}) {
+  const listOptions = useAction(api.groupDiscord.actions.listSetupOptions);
+  const [options, setOptions] = useState<SetupOptions>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    listOptions({ groupId, guildId }).then(
+      response => {
+        if (current) setOptions(response);
+      },
+      () => {
+        if (current) setError('Could not load channels and roles. Try again.');
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [attempt, groupId, guildId, listOptions]);
+
+  if (error)
+    return (
+      <div className='flex flex-col items-start gap-2'>
+        <p role='alert' className='text-sm text-error'>
+          {error}
+        </p>
+        <Button
+          type='button'
+          size='sm'
+          variant='outline'
+          disabled={form.busy}
+          onClick={() => {
+            setError('');
+            setAttempt(value => value + 1);
+          }}
+        >
+          Retry loading channels and roles
+        </Button>
+      </div>
+    );
+
+  if (!options) return <p role='status'>Loading channels and roles…</p>;
+
+  return (
+    <div className='flex flex-col gap-4'>
+      <div className='flex flex-col gap-2'>
+        <Label htmlFor='group-discord-landing-channel'>
+          Landing channel (optional)
+        </Label>
+        <Select
+          value={form.landingChannelId || 'default'}
+          onValueChange={id =>
+            form.setLandingChannelId(id === 'default' ? '' : id)
+          }
+          disabled={form.busy}
+        >
+          <SelectTrigger id='group-discord-landing-channel'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value='default'>
+                Let Discord pick the channel
+              </SelectItem>
+              {form.landingChannelId &&
+                !options.channels.some(
+                  option => option.id === form.landingChannelId
+                ) && (
+                  <SelectItem value={form.landingChannelId}>
+                    Previously selected channel
+                  </SelectItem>
+                )}
+              {options.channels.map(channel => (
+                <SelectItem key={channel.id} value={channel.id}>
+                  #{channel.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+      {form.mode === 'role' && (options.roles.length > 0 || form.roleId) && (
+        <div className='flex flex-col gap-2'>
+          <Label htmlFor='group-discord-role'>Group role</Label>
+          <Select
+            value={form.roleId || 'new'}
+            onValueChange={id => form.setRoleId(id === 'new' ? '' : id)}
+            disabled={form.busy}
+          >
+            <SelectTrigger id='group-discord-role'>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value='new'>Create a Group role</SelectItem>
+                {form.roleId &&
+                  !options.roles.some(role => role.id === form.roleId) && (
+                    <SelectItem value={form.roleId}>
+                      Previously selected role
+                    </SelectItem>
+                  )}
+                {options.roles.map(role => (
+                  <SelectItem key={role.id} value={role.id}>
+                    {role.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      <Button type='submit' disabled={form.busy} className='w-fit'>
         {form.busy ? 'Saving…' : 'Save Discord connection'}
       </Button>
-      {feedback}
-    </form>
+    </div>
   );
 }
 

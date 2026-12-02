@@ -10,7 +10,22 @@ import {
 } from './group-discord-settings';
 const accountState = vi.hoisted(() => ({
   linked: undefined as boolean | undefined,
+  linkSocial: vi.fn(),
 }));
+vi.mock('@/lib/auth-client', () => ({
+  authClient: { linkSocial: accountState.linkSocial },
+}));
+Object.defineProperties(Element.prototype, {
+  scrollIntoView: { configurable: true, value: () => {} },
+  hasPointerCapture: { configurable: true, value: () => false },
+  setPointerCapture: { configurable: true, value: () => {} },
+  releasePointerCapture: { configurable: true, value: () => {} },
+});
+
+const discoveredServers = {
+  available: [{ id: '123', name: 'Community', icon: null }],
+  invitable: [],
+};
 vi.mock('@/hooks/convex/use-accounts', () => ({
   useHasLinkedProviders: () =>
     accountState.linked === undefined
@@ -19,10 +34,12 @@ vi.mock('@/hooks/convex/use-accounts', () => ({
 }));
 beforeEach(() => {
   accountState.linked = undefined;
+  accountState.linkSocial.mockReset().mockResolvedValue({});
 });
 vi.unmock('convex/react');
 vi.unmock('@/convex/_generated/api');
-it('configures a Group server with a newly created role by default', async () => {
+it('selects a named channel after selecting a server and creates a Group role by default', async () => {
+  accountState.linked = true;
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
   });
@@ -31,13 +48,21 @@ it('configures a Group server with a newly created role by default', async () =>
     journal: () => undefined,
     localQueryResult: () => null,
   }));
-  const action = vi.spyOn(client, 'action').mockResolvedValue({
-    guildId: '123',
-    guildName: 'Community',
-    mode: 'role',
-    generation: 1,
-    status: 'active',
-  });
+  const action = vi
+    .spyOn(client, 'action')
+    .mockImplementation(async functionRef => {
+      switch (getFunctionName(functionRef)) {
+        case 'discord/actions:getAvailableGuilds':
+          return discoveredServers;
+        case 'groupDiscord/actions:listSetupOptions':
+          return {
+            channels: [{ id: '456', name: 'welcome' }],
+            roles: [{ id: '789', name: 'Community members' }],
+          };
+        default:
+          return {};
+      }
+    });
   const mounted = render(
     <ConvexProvider client={client}>
       <GroupDiscordSettings groupId={'group-one' as Id<'groups'>} />
@@ -57,22 +82,34 @@ it('configures a Group server with a newly created role by default', async () =>
   ).toBeVisible();
   await user.keyboard('{Escape}');
   expect(help).toHaveFocus();
-  await user.click(screen.getByText('Advanced setup'));
-  await user.type(
-    screen.getByRole('textbox', { name: 'Discord server ID' }),
-    '123'
-  );
+  expect(
+    screen.queryByRole('combobox', { name: 'Landing channel (optional)' })
+  ).not.toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'Community' }));
+  expect(action).toHaveBeenCalledWith(expect.anything(), {
+    groupId: 'group-one',
+    guildId: '123',
+  });
   await user.click(
-    screen.getByRole('button', { name: 'Save Discord connection' })
+    await screen.findByRole('combobox', { name: 'Landing channel (optional)' })
   );
-  await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
-  expect(getFunctionName(action.mock.calls[0][0])).toBe(
-    'groupDiscord/actions:configure'
+  await user.click(await screen.findByRole('option', { name: '#welcome' }));
+  expect(
+    screen.queryByRole('textbox', { name: /ID/i })
+  ).not.toBeInTheDocument();
+  await user.click(
+    await screen.findByRole('button', { name: 'Save Discord connection' })
   );
-  expect(action.mock.calls[0][1]).toEqual({
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+  const configure = action.mock.calls.find(
+    ([reference]) =>
+      getFunctionName(reference) === 'groupDiscord/actions:configure'
+  );
+  expect(configure?.[1]).toEqual({
     groupId: 'group-one',
     guildId: '123',
     mode: 'role',
+    landingChannelId: '456',
   });
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Discord connection saved'
@@ -140,6 +177,7 @@ it('announces pending setup accessibly while further configuration is unavailabl
   await client.close();
 });
 it('explains membership consequences before explicitly saving a discovered server', async () => {
+  accountState.linked = true;
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
   });
@@ -152,11 +190,8 @@ it('explains membership consequences before explicitly saving a discovered serve
     .spyOn(client, 'action')
     .mockImplementation(async (...args) =>
       getFunctionName(args[0]) === 'discord/actions:getAvailableGuilds'
-        ? {
-            available: [{ id: '123', name: 'Community', icon: null }],
-            invitable: [],
-          }
-        : {}
+        ? discoveredServers
+        : { channels: [], roles: [] }
     );
   const mounted = render(
     <ConvexProvider client={client}>
@@ -164,6 +199,11 @@ it('explains membership consequences before explicitly saving a discovered serve
     </ConvexProvider>
   );
   const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Community' }));
+  expect(screen.getByRole('button', { name: 'Community' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   await user.click(
     screen.getByRole('radio', { name: 'Server membership only' })
   );
@@ -171,18 +211,14 @@ it('explains membership consequences before explicitly saving a discovered serve
     screen.getByText(/may remove or ban enrolled server members/)
   ).toHaveTextContent('exclusive');
   await user.click(
-    screen.getByRole('button', { name: 'Load my Discord servers' })
-  );
-  await user.click(await screen.findByRole('button', { name: 'Community' }));
-  expect(screen.getByRole('button', { name: 'Community' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  );
-  await user.click(
     screen.getByRole('button', { name: 'Save Discord connection' })
   );
-  await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
-  expect(action.mock.calls[1][1]).toEqual({
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+  const configure = action.mock.calls.find(
+    ([reference]) =>
+      getFunctionName(reference) === 'groupDiscord/actions:configure'
+  );
+  expect(configure?.[1]).toEqual({
     groupId: 'group-one',
     guildId: '123',
     mode: 'membership',
@@ -358,7 +394,7 @@ it.each([false, true])(
     await client.close();
   }
 );
-it('keeps linking in Account settings and does not auto-write when unlinked', async () => {
+it('starts account linking directly and keeps server and channel controls hidden when unlinked', async () => {
   accountState.linked = false;
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
@@ -374,16 +410,18 @@ it('keeps linking in Account settings and does not auto-write when unlinked', as
       <GroupDiscordSettings groupId={'group-one' as Id<'groups'>} />
     </ConvexProvider>
   );
-  expect(screen.getByRole('link', { name: 'Link Discord' })).toHaveAttribute(
-    'href',
-    '/settings/account'
-  );
+  expect(screen.queryByText('Select a Discord server')).not.toBeInTheDocument();
   expect(
-    screen.getByRole('textbox', { name: 'Landing channel ID (optional)' })
-  ).toBeVisible();
-  expect(
-    screen.queryByRole('button', { name: 'Load my Discord servers' })
+    screen.queryByRole('combobox', { name: 'Landing channel (optional)' })
   ).not.toBeInTheDocument();
+  await userEvent
+    .setup()
+    .click(screen.getByRole('button', { name: 'Link Discord' }));
+  expect(accountState.linkSocial).toHaveBeenCalledWith({
+    provider: 'discord',
+    scopes: ['identify', 'guilds'],
+    callbackURL: '/groups/group-one/settings/addons#group-discord-heading',
+  });
   expect(action).not.toHaveBeenCalled();
   mounted.unmount();
   await client.close();
@@ -425,6 +463,7 @@ it('cancels handback using the keyboard and restores focus without a mutation', 
 });
 
 it('requests only the selected Group mode capabilities through the existing bot install flow', async () => {
+  accountState.linked = true;
   vi.stubEnv('NEXT_PUBLIC_DISCORD_CLIENT_ID', 'fixture-client');
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
@@ -434,26 +473,41 @@ it('requests only the selected Group mode capabilities through the existing bot 
     journal: () => undefined,
     localQueryResult: () => null,
   }));
-  const action = vi.spyOn(client, 'action');
+  const action = vi
+    .spyOn(client, 'action')
+    .mockImplementation(async functionRef =>
+      getFunctionName(functionRef) === 'discord/actions:getAvailableGuilds'
+        ? {
+            ...discoveredServers,
+            invitable: [{ id: '321', name: 'Another server', icon: null }],
+          }
+        : { channels: [], roles: [] }
+    );
   const mounted = render(
     <ConvexProvider client={client}>
       <GroupDiscordSettings groupId={'group-one' as Id<'groups'>} />
     </ConvexProvider>
   );
+  const invite = await screen.findByRole('link', {
+    name: 'Add bot to Another server',
+  });
   expect(
-    new URL(
-      screen.getByRole('link', { name: 'Install Bot' }).getAttribute('href')!
-    ).searchParams.get('permissions')
+    new URL(invite.getAttribute('href')!).searchParams.get('permissions')
   ).toBe('268435585');
-  await userEvent
-    .setup()
-    .click(screen.getByRole('radio', { name: 'Server membership only' }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Community' }));
+  await user.click(
+    screen.getByRole('radio', { name: 'Server membership only' })
+  );
+  const update = screen.getByRole('link', { name: 'Update bot permissions' });
   expect(
-    new URL(
-      screen.getByRole('link', { name: 'Install Bot' }).getAttribute('href')!
-    ).searchParams.get('permissions')
+    new URL(update.getAttribute('href')!).searchParams.get('permissions')
   ).toBe('135');
-  expect(action).not.toHaveBeenCalled();
+  expect(
+    action.mock.calls.some(
+      ([ref]) => getFunctionName(ref) === 'groupDiscord/actions:configure'
+    )
+  ).toBe(false);
   mounted.unmount();
   await client.close();
   vi.unstubAllEnvs();

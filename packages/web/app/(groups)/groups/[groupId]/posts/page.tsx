@@ -1,8 +1,13 @@
 'use client';
-import { useParams } from 'next/navigation';
-import type { Id } from '@/convex/_generated/dataModel';
-import { GroupPosts } from '@/features/group-posts';
-export default function Page() {
-  const { groupId } = useParams<{ groupId: string; postId: string }>();
-  return <GroupPosts groupId={groupId as Id<'groups'>} />;
+
+import { useEffect } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+
+export default function GroupPostsPage() {
+  const { groupId } = useParams<{ groupId: string }>();
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(`/groups/${groupId}#posts`);
+  }, [groupId, router]);
+  return <p role='status'>Opening the Group feed…</p>;
 }

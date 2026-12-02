@@ -1,5 +1,5 @@
 import { postControls, controlFields, pinnedPosts } from './controls';
-import { eventFeedPost, presentEventFeedPost } from './feedPresentation';
+import { eventFeedPost, presentLegacyEventFeedPosts } from './feedPresentation';
 import { requireDiscussionRole } from '../lib/discussionAccess';
 import { requireEventPost } from '../lib/discussionAccess';
 import { requireNoEventExclusion } from '../groups/exclusions';
@@ -583,15 +583,11 @@ export const getPinnedEventPosts = query({
       person._id,
       'ATTENDEE'
     );
-    return Promise.all(
-      (await pinnedPosts(ctx, { eventId })).map(post =>
-        presentEventFeedPost(
-          ctx,
-          person._id,
-          membership.role !== 'ATTENDEE',
-          post
-        )
-      )
+    return presentLegacyEventFeedPosts(
+      ctx,
+      person._id,
+      membership.role !== 'ATTENDEE',
+      await pinnedPosts(ctx, { eventId })
     );
   },
 });

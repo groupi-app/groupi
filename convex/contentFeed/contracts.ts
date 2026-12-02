@@ -18,12 +18,19 @@ export const feedItem = v.union(
   v.object({
     ...postFields,
     scope: v.literal('GROUP'),
-    post: groupPost,
+    post: v.object({
+      ...groupPost.fields,
+      replyCountIsLowerBound: v.boolean(),
+      unreadCountIsLowerBound: v.boolean(),
+    }),
   }),
   v.object({
     ...postFields,
     scope: v.literal('EVENT'),
-    post: eventFeedPost,
+    post: v.object({
+      ...eventFeedPost.fields,
+      replyCountIsLowerBound: v.boolean(),
+    }),
   }),
   v.object({
     kind,

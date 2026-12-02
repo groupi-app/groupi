@@ -380,3 +380,160 @@ it('hides disabled Group cards and gates incomplete onboarding without removing 
     })
   ).toMatchObject({ page: [], isDone: true });
 });
+
+it('bounds Event feed reply counts and keeps exact counts in the legacy pinned query', async () => {
+  const f = await fixture('event');
+  const longPostId = await f.createPost('Long Event thread');
+  const shortPostId = await f.createPost('Short Event thread');
+  await f.t.run(async ctx => {
+    for (let i = 0; i < 22; i++) {
+      await ctx.db.insert('replies', {
+        postId: longPostId,
+        authorId: i % 2 ? f.owner.personId : f.member.personId,
+        text: `Reply ${i}`,
+      });
+    }
+    await ctx.db.insert('replies', {
+      postId: shortPostId,
+      authorId: f.owner.personId,
+      text: 'One reply',
+    });
+  });
+
+  const feed = await f.member.auth.query(api.contentFeed.queries.list, {
+    ...f.parent,
+    paginationOpts: page,
+  });
+  expect(feed.page).toMatchObject([
+    {
+      id: shortPostId,
+      post: {
+        replyCount: 1,
+        replyCountIsLowerBound: false,
+        recentReplyAuthors: [{ id: f.owner.personId }],
+      },
+    },
+    {
+      id: longPostId,
+      post: {
+        replyCount: 20,
+        replyCountIsLowerBound: true,
+        recentReplyAuthors: [
+          { id: f.owner.personId },
+          { id: f.member.personId },
+        ],
+      },
+    },
+  ]);
+
+  await f.owner.auth.mutation(api.posts.mutations.setPinned, {
+    postId: longPostId,
+    pinned: true,
+    expectedRevision: 0,
+  });
+  expect(
+    await f.member.auth.query(api.contentFeed.queries.listPinned, f.parent)
+  ).toMatchObject([
+    { id: longPostId, post: { replyCount: 20, replyCountIsLowerBound: true } },
+  ]);
+  await f.owner.auth.mutation(api.posts.mutations.setPinned, {
+    postId: shortPostId,
+    pinned: true,
+    expectedRevision: 0,
+  });
+  expect(
+    await f.member.auth.query(api.posts.queries.getPinnedEventPosts, {
+      eventId: f.eventId,
+    })
+  ).toMatchObject([
+    { _id: shortPostId, replyCount: 1 },
+    { _id: longPostId, replyCount: 22 },
+  ]);
+});
+
+it('keeps an Event post with a former author at its position in the feed', async () => {
+  const f = await fixture('event');
+  const existingPost = await f.createPost('Ordinary update');
+  nextCreationTime();
+  const formerPost = await f.createPost('Update from a former member');
+  await f.t.run(async ctx => {
+    await ctx.db.patch(formerPost, { authorId: f.outsider.personId });
+    await ctx.db.delete(f.outsider.personId);
+  });
+
+  const first = await f.member.auth.query(api.contentFeed.queries.list, {
+    ...f.parent,
+    paginationOpts: { numItems: 1, cursor: null },
+  });
+  expect(first.page).toMatchObject([
+    { id: formerPost, kind: 'POST', post: { author: null } },
+  ]);
+  const second = await f.member.auth.query(api.contentFeed.queries.list, {
+    ...f.parent,
+    paginationOpts: { numItems: 1, cursor: first.continueCursor },
+  });
+  expect(second.page.map(item => item.id)).toEqual([existingPost]);
+});
+
+it('bounds Group feed replies and counts only the viewer’s unread notifications for that post', async () => {
+  const f = await fixture('group');
+  const longPost = await f.createPost('Group discussion');
+  const shortPost = await f.createPost('Another topic');
+  await f.t.run(async ctx => {
+    for (let i = 0; i < 22; i++) {
+      await ctx.db.insert('replies', {
+        postId: longPost,
+        authorId: f.owner.personId,
+        text: `Group reply ${i}`,
+      });
+      await ctx.db.insert('notifications', {
+        personId: f.member.personId,
+        type: 'NEW_REPLY',
+        postId: longPost,
+        read: false,
+      });
+    }
+    await ctx.db.insert('notifications', {
+      personId: f.member.personId,
+      type: 'NEW_REPLY',
+      postId: shortPost,
+      read: true,
+    });
+    await ctx.db.insert('notifications', {
+      personId: f.owner.personId,
+      type: 'NEW_REPLY',
+      postId: shortPost,
+      read: false,
+    });
+  });
+
+  const feed = await f.member.auth.query(api.contentFeed.queries.list, {
+    ...f.parent,
+    paginationOpts: page,
+  });
+  expect(feed.page).toMatchObject([
+    {
+      id: shortPost,
+      post: {
+        replyCount: 0,
+        replyCountIsLowerBound: false,
+        unreadCount: 1,
+        unreadCountIsLowerBound: false,
+      },
+    },
+    {
+      id: longPost,
+      post: {
+        replyCount: 20,
+        replyCountIsLowerBound: true,
+        unreadCount: 20,
+        unreadCountIsLowerBound: true,
+      },
+    },
+  ]);
+  expect(
+    await f.member.auth.query(api.groupPosts.queries.getPost, {
+      postId: longPost,
+    })
+  ).toMatchObject({ replyCount: 22, unreadCount: 23 });
+});

@@ -1,77 +1,86 @@
 'use client';
-import { GroupNewContent, ContentNavigation } from '@/features/content';
-import { GroupSharedEvents } from './group-shared-events';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
-  ClipboardList,
   Copy,
-  MoreHorizontal,
   ExternalLink,
-  ListChecks,
-  Vote,
+  MoreHorizontal,
   Settings,
+  UserRound,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import Link from 'next/link';
-import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/molecules/empty-state';
-import { useRouter } from 'next/navigation';
-import { Id } from '@/convex/_generated/dataModel';
-import { Button } from '@/components/ui/button';
+import type { Id } from '@/convex/_generated/dataModel';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { useGroup } from '@/hooks/convex/use-groups';
-import { GroupJoiningQuestionnaire } from './group-joining-questionnaire';
-import { GroupDiscordRetiredStatus } from './group-discord-settings';
-import { useLeaveGroup } from '@/hooks/convex/use-group-moderation';
-import { GroupConfirmedAction } from './group-confirmed-action';
-import { GroupMemberRoster } from './group-member-roster';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/molecules/empty-state';
+import { useGroupApplications } from '@/hooks/convex/use-group-applications';
+import { useGroup } from '@/hooks/convex/use-groups';
+import { GroupContentFeed } from '@/features/group-posts';
+import { GroupDiscordRetiredStatus } from './group-discord-settings';
+import { GroupMembersPreview } from './group-members-preview';
+import { GroupSharedEvents } from './group-shared-events';
 
 export function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
   const group = useGroup(groupId);
-  const leave = useLeaveGroup();
   const router = useRouter();
   const [shareMessage, setShareMessage] = useState('');
+  const base = `/groups/${groupId}`;
+  const canManage =
+    group?.canManageMembers ||
+    group?.canManageIdentity ||
+    group?.canManageInvitations;
+  const canReview = group?.canManageMembers || group?.canManageRoles;
+  const pending = useGroupApplications(
+    canReview
+      ? {
+          groupId,
+          status: 'PENDING',
+          paginationOpts: { cursor: null, numItems: 1 },
+        }
+      : 'skip'
+  );
 
   useEffect(() => {
     const destinations: Record<string, string> = {
       '#delete-group': 'ownership',
       '#group-applications': 'admissions',
-      '#group-discord-heading': 'discord',
+      '#group-discord-heading': 'addons',
     };
     const redirect = () => {
-      const destination = destinations[window.location.hash];
+      const hash = window.location.hash;
+      const destination = destinations[hash];
       const allowed =
         destination === 'ownership'
           ? group?.canManageIdentity
           : group?.canManageMembers;
       if (destination && allowed)
-        router.replace(
-          `/groups/${groupId}/settings/${destination}${window.location.hash}`
-        );
+        router.replace(`${base}/settings/${destination}${hash}`);
     };
     redirect();
     window.addEventListener('hashchange', redirect);
     return () => window.removeEventListener('hashchange', redirect);
-  }, [group, groupId, router]);
+  }, [base, group, router]);
 
   if (group === undefined)
     return (
       <div
         role='status'
-        className='mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-8 sm:px-6'
+        className='mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6'
       >
         <span className='sr-only'>Loading Group…</span>
-        <Skeleton className='h-28 w-full rounded-card' />
+        <Skeleton className='h-24 w-full rounded-card' />
+        <Skeleton className='h-10 w-48 rounded-card' />
         <Skeleton className='h-48 w-full rounded-card' />
       </div>
     );
@@ -91,170 +100,134 @@ export function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
       </div>
     );
 
+  const requiresOnboarding =
+    group.joiningQuestionnaire?.canAccessMemberContent === false;
+  const landingHref = `/g/${groupId}`;
+
+  async function copyGroupLink() {
+    const url = new URL(landingHref, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareMessage('Group link copied');
+    } catch {
+      setShareMessage(`Copy this link to share the group: ${url}`);
+    }
+  }
+
   return (
-    <main className='mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-6 sm:px-6 sm:py-8'>
-      <Button className='self-start' variant='ghost' asChild>
-        <Link href='/groups'>
-          <ArrowLeft data-icon='inline-start' />
-          Your Groups
-        </Link>
-      </Button>
-      <header className='flex flex-col gap-5 border-b border-border pb-8'>
-        <div className='flex items-start gap-4 sm:gap-6'>
-          <Avatar className='size-16 shrink-0 sm:size-20'>
+    <main className='mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8'>
+      <Link
+        className='flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground'
+        href='/groups'
+      >
+        <ArrowLeft className='size-4' aria-hidden />
+        Your Groups
+      </Link>
+      <header className='space-y-3'>
+        <div className='flex min-w-0 items-start gap-3 sm:gap-4'>
+          <Avatar className='size-14 shrink-0 sm:size-16'>
             <AvatarImage src={group.image} alt='' />
             <AvatarFallback>{group.name.slice(0, 1)}</AvatarFallback>
           </Avatar>
-          <div className='flex min-w-0 flex-1 flex-col gap-2'>
-            <h1 className='break-words font-heading text-3xl font-bold tracking-tight sm:text-4xl'>
+          <div className='min-w-0 flex-1 space-y-2'>
+            <h1 className='break-words font-heading text-3xl font-semibold sm:text-4xl'>
               {group.name}
             </h1>
-            <Badge variant='secondary' className='self-start'>
-              {group.viewerRole === 'OWNER'
-                ? 'Owner'
-                : group.viewerRole === 'MODERATOR'
-                  ? 'Moderator'
-                  : 'Group member'}
-            </Badge>
+            {group.viewerRole !== 'MEMBER' && (
+              <Badge variant='secondary'>
+                {group.viewerRole === 'OWNER' ? 'Owner' : 'Moderator'}
+              </Badge>
+            )}
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant='ghost' size='icon' aria-label='Group actions'>
+                <MoreHorizontal aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end'>
+              {canManage && (
+                <DropdownMenuItem asChild>
+                  <Link href={`${base}/settings`}>
+                    <Settings aria-hidden />
+                    Group settings
+                  </Link>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem asChild>
+                <Link href={`${base}/settings/membership`}>
+                  <UserRound aria-hidden />
+                  Your membership
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void copyGroupLink()}>
+                <Copy aria-hidden />
+                Copy group link
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={landingHref}>
+                  <ExternalLink aria-hidden />
+                  Open group link
+                </Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         {group.description && (
-          <p className='max-w-2xl whitespace-pre-wrap break-words leading-relaxed text-muted-foreground'>
+          <p className='max-w-2xl whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground'>
             {group.description}
           </p>
         )}
-        <div className='flex flex-wrap gap-2'>
-          <GroupNewContent
-            groupId={groupId}
-            manager={
-              group.viewerRole === 'OWNER' || group.viewerRole === 'MODERATOR'
-            }
-            eligible={
-              group.joiningQuestionnaire?.canAccessMemberContent !== false
-            }
-          />
-          {(group.canManageMembers ||
-            group.canManageIdentity ||
-            group.canManageInvitations) && (
-            <Button variant='outline' asChild>
-              <Link href={`/groups/${groupId}/settings`}>
-                <Settings data-icon='inline-start' />
-                Group settings
-              </Link>
-            </Button>
-          )}
-        </div>
-      </header>
-      <div className='flex flex-wrap items-center gap-2'>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant='outline'>
-              <ClipboardList data-icon='inline-start' />
-              Group tools
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align='start'>
-            <DropdownMenuGroup>
-              {[
-                {
-                  path: 'forms',
-                  title: 'Forms and form settings',
-                  icon: ClipboardList,
-                },
-                { path: 'polls', title: 'Polls and poll settings', icon: Vote },
-                {
-                  path: 'lists',
-                  title: 'Community lists and settings',
-                  icon: ListChecks,
-                },
-              ].map(tool => (
-                <DropdownMenuItem key={tool.path} asChild>
-                  <Link href={`/groups/${groupId}/${tool.path}`}>
-                    <tool.icon aria-hidden='true' />
-                    {tool.title}
-                  </Link>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant='outline'>
-              <MoreHorizontal data-icon='inline-start' />
-              Group actions
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align='start'>
-            <DropdownMenuGroup>
-              <DropdownMenuItem asChild>
-                <Link href={`/g/${group._id}`}>
-                  <ExternalLink aria-hidden='true' />
-                  Open unlisted Group page
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={async () => {
-                  try {
-                    await navigator.clipboard.writeText(
-                      `${window.location.origin}/g/${group._id}`
-                    );
-                    setShareMessage('Group link copied');
-                  } catch {
-                    setShareMessage(
-                      `Copy the Group link to share this Group: ${window.location.origin}/g/${group._id}`
-                    );
-                  }
-                }}
-              >
-                <Copy aria-hidden='true' />
-                Copy Group link
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem asChild>
-                <Link href={`/groups/${groupId}/settings/membership`}>
-                  <Settings aria-hidden='true' />
-                  Your membership settings
-                </Link>
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <p role='status' className='text-sm'>
+        <p
+          role='status'
+          className={
+            shareMessage
+              ? 'break-words text-sm text-muted-foreground'
+              : 'sr-only'
+          }
+        >
           {shareMessage}
         </p>
-      </div>
-      <GroupJoiningQuestionnaire groupId={groupId} />
-      {group.joiningQuestionnaire?.canAccessMemberContent !== false ? (
-        <GroupSharedEvents groupId={groupId} canCreate={group.canShareEvents} />
+      </header>
+      {requiresOnboarding ? (
+        <section className='space-y-2 rounded-card border border-border bg-card p-4'>
+          <h2 className='font-heading text-xl font-semibold'>
+            Finish onboarding
+          </h2>
+          <p className='text-sm text-muted-foreground'>
+            Complete the joining questionnaire to see shared events and group
+            activity.
+          </p>
+          <Button asChild>
+            <Link href={`${base}/questionnaire`}>Finish onboarding</Link>
+          </Button>
+        </section>
       ) : (
-        <p>
-          Complete required Group onboarding to view shared Event logistics.
-        </p>
-      )}
-      {group.joiningQuestionnaire?.canAccessMemberContent !== false && (
-        <ContentNavigation context='group' basePath={`/groups/${groupId}`} />
-      )}
-      {group.joiningQuestionnaire?.canAccessMemberContent !== false ||
-      group.canManageMembers ? (
-        <GroupMemberRoster groupId={groupId} readOnly />
-      ) : (
-        <p>
-          Complete required onboarding before accessing Group member content.
-        </p>
-      )}
-      {group.canLeave && (
-        <GroupConfirmedAction
-          label='Leave Group'
-          confirmation={`Confirm leaving ${group.name}`}
-          explanation='Leaving ends your Group membership. A later invitation is allowed under the current policy. Independent Event membership and RSVP remain unchanged.'
-          onConfirm={async () => {
-            await leave({ groupId });
-            router.push(`/g/${groupId}`);
-          }}
+        <GroupMembersPreview
+          groupId={groupId}
+          memberCount={group.memberCount}
         />
+      )}
+      {!!pending?.page.length && (
+        <Button variant='outline' className='self-start' asChild>
+          <Link href={`${base}/settings/admissions#group-applications`}>
+            Review applications
+          </Link>
+        </Button>
+      )}
+      {!requiresOnboarding && (
+        <>
+          <GroupSharedEvents
+            groupId={groupId}
+            groupName={group.name}
+            canCreate={group.canShareEvents}
+          />
+          <GroupContentFeed
+            groupId={groupId}
+            manager={!!group.canManageMembers}
+          />
+        </>
       )}
     </main>
   );

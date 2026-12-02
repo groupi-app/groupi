@@ -1,4 +1,6 @@
 export { GroupManagementLayout } from './group-management-layout';
+export { GroupSettingsHome } from './group-settings-navigation';
+export { GroupAddonsSettings } from './group-addons-settings';
 export { GroupEdit } from './group-edit';
 export { GroupAdmissionsSettings } from './group-admissions-settings';
 export { GroupInvitationsSettings } from './group-invitations-settings';

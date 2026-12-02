@@ -11,7 +11,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import type { Id } from '@/convex/_generated/dataModel';
-import { GroupPostDetail, GroupPostEditor, GroupPosts } from './group-posts';
+import GroupPostsPage from '@/app/(groups)/groups/[groupId]/posts/page';
+import {
+  GroupContentFeed,
+  GroupPostDetail,
+  GroupPostEditor,
+} from './group-posts';
 const state = vi.hoisted(() => ({
   mobile: false,
   group: { joiningQuestionnaire: { canAccessMemberContent: true } } as unknown,
@@ -30,11 +35,11 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   mutation: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
   back: vi.fn(),
   guard: vi.fn(),
 }));
 vi.mock('@/hooks/convex/use-post-controls', () => ({
-  usePinnedGroupPosts: () => state.pinned,
   useSetPostRepliesDisabled: () => state.replyControl,
   useSetPostPinned: () => state.pin,
 }));
@@ -42,8 +47,15 @@ vi.mock('@/hooks/use-mobile', () => ({ useMobile: () => state.mobile }));
 vi.unmock('@/convex/_generated/api');
 vi.mock('convex/react', () => ({
   useMutation: () => state.mutation,
+  usePaginatedQuery: () => ({
+    results: state.posts.page.map(feedPost),
+    status: state.posts.isDone ? 'Exhausted' : 'CanLoadMore',
+    loadMore: vi.fn(),
+  }),
   useQuery: (reference: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(reference);
+    if (name === 'contentFeed/queries:listPinned')
+      return state.pinned.map(feedPost);
     if (name === 'groupPosts/queries:mentionMembers')
       return [
         {
@@ -77,7 +89,12 @@ vi.mock('next/dynamic', () => ({
     },
 }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: state.push, back: state.back }),
+  useRouter: () => ({
+    push: state.push,
+    back: state.back,
+    replace: state.replace,
+  }),
+  useParams: () => ({ groupId: 'group' }),
 }));
 vi.mock('@/hooks/use-invite-list-navigation-guard', () => ({
   useInviteListNavigationGuard: (dirty: boolean) => {
@@ -130,12 +147,22 @@ vi.mock('@/hooks/convex/use-group-posts', () => ({
   useCreateGroupPostReply: () => state.replyCreate,
   useUpdateGroupPostReply: () => state.replyUpdate,
   useDeleteGroupPostReply: () => vi.fn(),
-  useGroupPosts: () => state.posts,
   useGroupPost: () => state.post,
   useCreateGroupPost: () => state.create,
   useUpdateGroupPost: () => state.update,
   useDeleteGroupPost: () => state.remove,
 }));
+function feedPost(value: unknown) {
+  const post = value as { _id: string; createdAt: number; pinnedAt?: number };
+  return {
+    id: post._id,
+    createdAt: post.createdAt,
+    pinnedAt: post.pinnedAt,
+    kind: 'POST',
+    scope: 'GROUP',
+    post,
+  };
+}
 const groupId = 'group' as Id<'groups'>;
 const postId = 'post' as Id<'posts'>;
 beforeEach(() => {
@@ -291,22 +318,22 @@ describe('canonical Group Posts', () => {
       '<p>My unsent reply</p>'
     );
   });
-  it('renders separately retrieved pins before polls without duplicating normal-page IDs', () => {
+  it('renders the feed pins first and deduplicates the same item across subscriptions', () => {
     const base = state.post as object;
     state.pinned = [
-      {
-        ...base,
-        _id: 'older',
-        title: 'Older pin',
-        pinnedAt: 10,
-        replyCount: 0,
-        unreadCount: 0,
-      },
       {
         ...base,
         _id: 'newer',
         title: 'Newest pin',
         pinnedAt: 20,
+        replyCount: 0,
+        unreadCount: 0,
+      },
+      {
+        ...base,
+        _id: 'older',
+        title: 'Older pin',
+        pinnedAt: 10,
         replyCount: 0,
         unreadCount: 0,
       },
@@ -332,7 +359,7 @@ describe('canonical Group Posts', () => {
       isDone: false,
       continueCursor: 'next',
     };
-    render(<GroupPosts groupId={groupId} />);
+    render(<GroupContentFeed groupId={groupId} manager={false} />);
     expect(screen.getAllByRole('link', { name: 'Newest pin' })).toHaveLength(1);
     const links = screen.getAllByRole('link');
     expect(links.map(link => link.textContent)).toEqual([
@@ -365,15 +392,11 @@ describe('canonical Group Posts', () => {
     expect(state.pin).not.toHaveBeenCalled();
   });
 
-  it('gates member content behind current Group onboarding', () => {
-    state.group = { joiningQuestionnaire: { canAccessMemberContent: false } };
-    render(<GroupPosts groupId={groupId} />);
-    expect(
-      screen.getByText(/completed required onboarding/)
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { name: 'Posts' })
-    ).not.toBeInTheDocument();
+  it('takes the old posts index directly to the main feed', async () => {
+    render(<GroupPostsPage />);
+    await waitFor(() =>
+      expect(state.replace).toHaveBeenCalledWith('/groups/group#posts')
+    );
   });
   it('renders rich post content and attachment previews, marks read, and confirms deletion', async () => {
     render(<GroupPostDetail groupId={groupId} postId={postId} />);
@@ -463,7 +486,7 @@ it('shows canonical unread state in the Group feed', () => {
     isDone: true,
     continueCursor: '',
   };
-  render(<GroupPosts groupId={groupId} />);
+  render(<GroupContentFeed groupId={groupId} manager={false} />);
   expect(screen.getByLabelText('2 unread notifications')).toHaveTextContent(
     'Unread'
   );

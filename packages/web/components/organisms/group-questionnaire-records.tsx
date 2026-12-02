@@ -15,10 +15,15 @@ export function GroupQuestionnaireRecords({
   return (
     <main className='mx-auto max-w-2xl p-6 space-y-4'>
       <h1 className='font-heading text-2xl font-semibold'>
-        Your Group questionnaire records
+        {access.isMember
+          ? 'Your joining questionnaire'
+          : 'Your Group questionnaire records'}
       </h1>
-      <Link className='text-primary underline' href={`/g/${groupId}`}>
-        Group landing page
+      <Link
+        className='text-primary underline'
+        href={access.isMember ? `/groups/${groupId}` : `/g/${groupId}`}
+      >
+        {access.isMember ? 'Back to group' : 'Group landing page'}
       </Link>
       {access.canRead ? (
         <>

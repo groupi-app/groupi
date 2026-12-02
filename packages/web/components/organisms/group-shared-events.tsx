@@ -1,37 +1,83 @@
 'use client';
-import { useState } from 'react';
+
+import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
+import { CalendarDays, MapPin, MoreHorizontal, Plus } from 'lucide-react';
 import type { Id } from '@/convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardActions } from '@/components/ui/card';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   useGroupSharedEvents,
   useWithdrawGroupEventAudience,
 } from '@/hooks/convex/use-group-event-audiences';
 import { GroupPagination } from './group-pagination';
 import { AudienceBoundary } from './audience-boundary';
-type GroupSharedEventsProps = { groupId: Id<'groups'>; canCreate?: boolean };
 
-export function GroupSharedEvents({
-  groupId,
-  canCreate,
-}: GroupSharedEventsProps) {
+type GroupSharedEventsProps = {
+  groupId: Id<'groups'>;
+  groupName?: string;
+  canCreate?: boolean;
+};
+
+export function GroupSharedEvents(props: GroupSharedEventsProps) {
   return (
-    <AudienceBoundary key={groupId}>
-      <SharedEvents groupId={groupId} canCreate={canCreate} />
+    <AudienceBoundary key={props.groupId}>
+      <SharedEvents {...props} />
     </AudienceBoundary>
   );
 }
-function SharedEvents({ groupId, canCreate }: GroupSharedEventsProps) {
-  const [cursor, setCursor] = useState<string | null>(null),
-    [busy, setBusy] = useState<Id<'events'> | null>(null),
-    [message, setMessage] = useState(''),
-    [error, setError] = useState('');
+
+function SharedEvents({
+  groupId,
+  groupName = 'this group',
+  canCreate,
+}: GroupSharedEventsProps) {
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ id: Id<'events'>; title: string }>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const activeMenu = useRef<HTMLButtonElement | null>(null);
   const events = useGroupSharedEvents({
     groupId,
     paginationOpts: { cursor, numItems: 20 },
   });
   const withdraw = useWithdrawGroupEventAudience();
+
+  async function stopSharing() {
+    if (!target || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await withdraw({ eventId: target.id, groupId });
+      setMessage(`Stopped sharing ${target.title} with ${groupName}.`);
+      activeMenu.current = null;
+      setTarget(undefined);
+    } catch {
+      setError(
+        'Unable to stop sharing this event. Check your access and try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section
       className='space-y-4'
@@ -40,91 +86,110 @@ function SharedEvents({ groupId, canCreate }: GroupSharedEventsProps) {
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <h2
           id='group-shared-events-heading'
+          ref={heading}
+          tabIndex={-1}
           className='font-heading text-xl font-semibold'
         >
-          Events
+          Upcoming events
         </h2>
         {canCreate && (
           <Button asChild>
             <Link href={`/create/group/${groupId}`}>
-              <Plus aria-hidden='true' className='size-4' />
+              <Plus data-icon='inline-start' aria-hidden />
               Create event
             </Link>
           </Button>
         )}
       </div>
       {events === undefined ? (
-        <p role='status'>Loading Group-shared Events…</p>
+        <p role='status'>Loading shared events…</p>
       ) : (
         <>
           {events.page.length === 0 && (
-            <p>No upcoming or undated events to show.</p>
+            <p className='text-sm text-muted-foreground'>
+              No upcoming events have been shared with this group.
+            </p>
           )}
           <ul className='grid gap-4 sm:grid-cols-2'>
             {events.page.map(({ event, canWithdraw }) => (
-              <li
-                key={event._id}
-                className='flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-5'
-              >
-                <h3 className='font-heading break-words font-semibold'>
-                  {event.title}
-                </h3>
-                {event.description && (
-                  <p className='whitespace-pre-wrap break-words text-sm text-muted-foreground'>
-                    {event.description}
-                  </p>
-                )}
-                <p className='break-words text-sm'>
-                  {event.location || 'Location TBD'}
-                </p>
-                <p className='break-words text-sm text-muted-foreground'>
-                  {event.chosenDateTime === null
-                    ? 'Date not yet confirmed'
-                    : new Intl.DateTimeFormat(undefined, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                        timeZone: event.timezone,
-                      }).format(event.chosenDateTime)}{' '}
-                  · {event.timezone}
-                </p>
-                <Button asChild variant='outline' className='self-start'>
-                  <Link
-                    href={`/event/${event._id}/preview`}
-                    aria-label={`View ${event.title} logistics`}
-                  >
-                    View logistics
-                  </Link>
-                </Button>
-                {canWithdraw && (
-                  <Button
-                    variant='outline'
-                    className='h-auto min-h-10 max-w-full self-start whitespace-normal text-left'
-                    disabled={busy !== null}
-                    onClick={async () => {
-                      setBusy(event._id);
-                      setError('');
-                      setMessage('');
-                      try {
-                        await withdraw({ eventId: event._id, groupId });
-                        setMessage(
-                          'Group audience withdrawn. Independent Event access and participation remain unchanged.'
-                        );
-                      } catch (cause) {
-                        setError(
-                          cause instanceof Error
-                            ? cause.message
-                            : 'Unable to withdraw this audience. Current Group management or Event Organizer authority is required.'
-                        );
-                      } finally {
-                        setBusy(null);
-                      }
-                    }}
-                  >
-                    <span className='min-w-0 break-words'>
-                      Withdraw {event.title} from Group
-                    </span>
-                  </Button>
-                )}
+              <li key={event._id} className='min-w-0'>
+                <Card treatment='interactive' className='relative h-full'>
+                  <CardAction asChild>
+                    <Link
+                      href={`/event/${event._id}/preview`}
+                      className={`flex h-full flex-col gap-2 p-4 ${canWithdraw ? 'pe-14' : ''}`}
+                    >
+                      <h3 className='break-words font-heading font-semibold'>
+                        {event.title}
+                      </h3>
+                      <p className='flex items-start gap-2 text-sm text-muted-foreground'>
+                        <CalendarDays
+                          className='mt-0.5 size-4 shrink-0'
+                          aria-hidden
+                        />
+                        <span className='break-words'>
+                          {event.chosenDateTime === null
+                            ? 'Date not yet confirmed'
+                            : `${new Intl.DateTimeFormat(undefined, {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                                timeZone: event.timezone,
+                              }).format(
+                                event.chosenDateTime
+                              )} · ${event.timezone}`}
+                        </span>
+                      </p>
+                      {event.location && (
+                        <p className='flex items-start gap-2 text-sm text-muted-foreground'>
+                          <MapPin
+                            className='mt-0.5 size-4 shrink-0'
+                            aria-hidden
+                          />
+                          <span className='break-words'>{event.location}</span>
+                        </p>
+                      )}
+                    </Link>
+                  </CardAction>
+                  {canWithdraw && (
+                    <CardActions className='absolute end-2 top-2'>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant='ghost'
+                            size='icon'
+                            aria-label={`Actions for ${event.title}`}
+                            id={`shared-event-actions-${event._id}`}
+                          >
+                            <MoreHorizontal aria-hidden />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align='end'
+                          onCloseAutoFocus={event => {
+                            if (activeMenu.current) event.preventDefault();
+                          }}
+                        >
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              const trigger = document.getElementById(
+                                `shared-event-actions-${event._id}`
+                              );
+                              activeMenu.current =
+                                trigger instanceof HTMLButtonElement
+                                  ? trigger
+                                  : null;
+                              setError('');
+                              setMessage('');
+                              setTarget({ id: event._id, title: event.title });
+                            }}
+                          >
+                            Stop sharing
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </CardActions>
+                  )}
+                </Card>
               </li>
             ))}
           </ul>
@@ -132,16 +197,54 @@ function SharedEvents({ groupId, canCreate }: GroupSharedEventsProps) {
             cursor={cursor}
             onCursor={setCursor}
             page={events}
-            label='shared Events'
+            label='shared events'
           />
         </>
       )}
-      {message && <p role='status'>{message}</p>}
-      {error && (
-        <p role='alert' className='text-error'>
-          {error}
-        </p>
-      )}
+      <p role='status' className={message ? 'text-sm' : 'sr-only'}>
+        {message}
+      </p>
+      <AlertDialog
+        open={target !== undefined}
+        onOpenChange={open => {
+          if (!open && !busy) setTarget(undefined);
+        }}
+      >
+        <AlertDialogContent
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            (activeMenu.current?.isConnected
+              ? activeMenu.current
+              : heading.current
+            )?.focus();
+            activeMenu.current = null;
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>Stop sharing this event?</AlertDialogTitle>
+            <AlertDialogDescription className='break-words'>
+              People who can access {target?.title} only through {groupName}
+              will lose that access. Existing RSVPs and access people have
+              separately will stay in place.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {error && (
+            <p role='alert' className='text-sm text-error'>
+              {error}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <Button
+              variant='destructive'
+              disabled={busy}
+              onClick={() => void stopSharing()}
+            >
+              {busy ? 'Stopping sharing…' : 'Stop sharing'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

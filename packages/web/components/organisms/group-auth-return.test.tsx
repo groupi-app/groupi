@@ -262,6 +262,7 @@ describe('Group landing authentication return through production routes', () => 
       });
       expect(external.path).toBe(destination);
       if (!destination.endsWith('/questionnaire')) {
+        await user.click(screen.getByText('Apply to join', { exact: true }));
         await user.type(
           screen.getByRole('textbox', { name: 'Why join?' }),
           'Meet neighbors'

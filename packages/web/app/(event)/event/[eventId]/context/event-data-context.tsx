@@ -5,11 +5,7 @@ import { useParams } from 'next/navigation';
 import { Id } from '@/convex/_generated/dataModel';
 import { useEventHeaderData, useEventAttendeesData } from '@/hooks/convex';
 import { useEventAvailabilityDataWithSkip } from '@/hooks/convex/use-availability';
-import {
-  usePostDetail,
-  usePostDetailWithSkip,
-  useEventPostFeedWithSkip,
-} from '@/hooks/convex/use-posts';
+import { usePostDetail, usePostDetailWithSkip } from '@/hooks/convex/use-posts';
 import {
   useRepliesByPost,
   useRepliesByPostWithSkip,
@@ -24,7 +20,6 @@ type EventMembersData = ReturnType<typeof useEventAttendeesData>;
 type EventAvailabilityData = ReturnType<
   typeof useEventAvailabilityDataWithSkip
 >;
-type EventPostFeedData = ReturnType<typeof useEventPostFeedWithSkip>;
 // CurrentUserData is derived from GlobalUserContext to avoid duplicate query
 // Include 'id' aliases for backward compatibility with components that expect id instead of _id
 type CurrentUserData =
@@ -55,7 +50,6 @@ interface EventDataContextValue {
   headerData: EventHeaderData;
   membersData: EventMembersData;
   availabilityData: EventAvailabilityData;
-  postFeedData: EventPostFeedData;
   currentUser: CurrentUserData;
   // Post-specific data (only populated when on a post page)
   postId: string | null;
@@ -66,7 +60,6 @@ interface EventDataContextValue {
   isHeaderLoading: boolean;
   isMembersLoading: boolean;
   isAvailabilityLoading: boolean;
-  isPostFeedLoading: boolean;
   isCurrentUserLoading: boolean;
   isPostLoading: boolean;
   isRepliesLoading: boolean;
@@ -114,13 +107,6 @@ export function EventDataProvider({
   // the pathname check correctly, leaving the query permanently skipped.
   const availabilityData = useEventAvailabilityDataWithSkip(eventIdTyped);
 
-  // Skip post feed query when on a post detail page
-  // The post detail query already fetches the needed post data
-  const isPostDetailPage = !!postIdTyped;
-  const postFeedData = useEventPostFeedWithSkip(
-    isPostDetailPage ? null : eventIdTyped
-  );
-
   // Use GlobalUserContext instead of separate useCurrentUser query
   // This eliminates 1 duplicate query since GlobalUserProvider already fetches user data
   const {
@@ -147,72 +133,21 @@ export function EventDataProvider({
     };
   }, [globalUser, globalPerson]);
 
-  // Try to derive post detail data from the already-loaded feed (if available)
-  // Note: Since we skip post feed on post detail pages, this will usually return null
-  // unless feed data was previously cached from navigating through the event page
-  const postFromFeed = useMemo(() => {
-    if (!postIdTyped || !postFeedData?.event?.posts) return null;
-
-    const post = postFeedData.event.posts.find(
-      (p: { _id: Id<'posts'> }) => p._id === postIdTyped
-    );
-    if (!post) return null;
-
-    // Construct a postDetailData-compatible object from feed data
-    return {
-      post: {
-        ...post,
-        event: {
-          ...postFeedData.event,
-          memberships: postFeedData.event.memberships,
-        },
-        // These will be empty until loaded separately - attachments fetched via separate query
-        replies: [],
-        attachments: [],
-      },
-      userMembership: {
-        ...postFeedData.userMembership,
-        person: {
-          ...postFeedData.userMembership.person,
-          user: currentUser,
-        },
-      },
-    };
-  }, [postIdTyped, postFeedData, currentUser]);
-
   // Fetch replies separately when on a post page
   // Use skip-aware hook for conditional fetching
   const repliesData = useRepliesByPostWithSkip(postIdTyped);
 
   // Always fetch full post detail when on a post page (for attachments and complete data)
   // Use skip-aware hook for conditional fetching
-  const fullPostDetailData = usePostDetailWithSkip(postIdTyped);
-
-  // Use feed-derived data for instant rendering while full data loads
-  // Once full data is available, prefer it (has attachments)
-  const postDetailData = useMemo(() => {
-    if (!postId) return undefined;
-
-    // Prefer full data when available (has attachments)
-    if (fullPostDetailData) return fullPostDetailData;
-
-    // Use feed data for instant rendering while full data loads
-    if (postFromFeed) return postFromFeed;
-
-    return undefined; // Still loading
-  }, [postId, postFromFeed, fullPostDetailData]);
+  const postDetailData = usePostDetailWithSkip(postIdTyped);
 
   // Compute loading states
   const isHeaderLoading = headerData === undefined;
   const isMembersLoading = membersData === undefined;
   const isAvailabilityLoading = availabilityData === undefined;
-  const isPostFeedLoading = postFeedData === undefined;
   // Use GlobalUserContext loading state instead of checking currentUser === undefined
   const isCurrentUserLoading = isGlobalUserLoading;
-  // Post is loading only if we don't have feed data AND the full query is loading
-  const isPostLoading = postId
-    ? !postFromFeed && fullPostDetailData === undefined
-    : false;
+  const isPostLoading = Boolean(postId && postDetailData === undefined);
   const isRepliesLoading = postId ? repliesData === undefined : false;
   const isLoading = isHeaderLoading || isCurrentUserLoading;
 
@@ -222,7 +157,6 @@ export function EventDataProvider({
       headerData,
       membersData,
       availabilityData,
-      postFeedData,
       currentUser,
       postId,
       postDetailData: postId ? postDetailData : undefined,
@@ -231,7 +165,6 @@ export function EventDataProvider({
       isHeaderLoading,
       isMembersLoading,
       isAvailabilityLoading,
-      isPostFeedLoading,
       isCurrentUserLoading,
       isPostLoading,
       isRepliesLoading,
@@ -241,7 +174,6 @@ export function EventDataProvider({
       headerData,
       membersData,
       availabilityData,
-      postFeedData,
       currentUser,
       postId,
       postDetailData,
@@ -250,7 +182,6 @@ export function EventDataProvider({
       isHeaderLoading,
       isMembersLoading,
       isAvailabilityLoading,
-      isPostFeedLoading,
       isCurrentUserLoading,
       isPostLoading,
       isRepliesLoading,
@@ -303,15 +234,6 @@ export function useEventMembersFromContext() {
 export function useEventAvailabilityFromContext() {
   const { availabilityData, isAvailabilityLoading } = useEventData();
   return { data: availabilityData, isLoading: isAvailabilityLoading };
-}
-
-/**
- * Access event post feed data from context.
- * Drop-in replacement for useEventPostFeed.
- */
-export function useEventPostFeedFromContext() {
-  const { postFeedData, isPostFeedLoading } = useEventData();
-  return { data: postFeedData, isLoading: isPostFeedLoading };
 }
 
 /**

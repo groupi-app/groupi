@@ -1159,7 +1159,8 @@ export default defineSchema({
     .index('by_post', ['postId'])
     .index('by_person_and_type', ['personId', 'type'])
     .index('by_person_type_group', ['personId', 'type', 'groupId'])
-    .index('by_person_read', ['personId', 'read']),
+    .index('by_person_read', ['personId', 'read'])
+    .index('by_person_post_read', ['personId', 'postId', 'read']),
 
   notificationMethods: defineTable({
     settingsId: v.id('personSettings'),

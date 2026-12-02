@@ -1,6 +1,5 @@
 'use client';
 import { useState } from 'react';
-import Link from 'next/link';
 import type { Id } from '@/convex/_generated/dataModel';
 import { validateAnswers } from '@groupi/shared/utils';
 import type { ApplicationAnswers } from '@groupi/shared/hooks';
@@ -64,12 +63,6 @@ export function GroupJoiningQuestionnaire({
         form={form}
       />
       <GroupQuestionnaireHistory groupId={groupId} />
-      <Link
-        className='text-primary underline'
-        href={`/groups/${groupId}/questionnaire`}
-      >
-        Your questionnaire records and history
-      </Link>
     </section>
   );
 }

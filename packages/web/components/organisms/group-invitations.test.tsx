@@ -82,6 +82,7 @@ const groupId = 'group-one' as Id<'groups'>;
 const detail = {
   _id: groupId,
   name: 'Neighbors',
+  memberCount: 1,
   viewerRole: 'OWNER',
   canManageIdentity: true,
   canManageInvitations: true,
@@ -137,6 +138,8 @@ function fixtureClient(overrides: Record<string, unknown> = {}) {
     'groupDiscord/enrollment:getStatus': null,
     'groupDiscord/queries:getConnection': null,
     'groupEventAudiences/queries:listGroupSharedEvents': emptyPage,
+    'contentFeed/queries:list': emptyPage,
+    'contentFeed/queries:listPinned': [],
     'groupTransfers/queries:status': null,
     'groupInvites/queries:listMyGroupInvites': {
       page: [invite],
@@ -251,7 +254,7 @@ describe('Group invitations through production screens', () => {
       await screen.findByRole('heading', { name: 'Neighbors', level: 1 })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Group members' })
+      screen.getByRole('heading', { name: 'Members' })
     ).toBeInTheDocument();
     mounted.unmount();
     await client.close();
@@ -359,6 +362,15 @@ describe('Group invitations through production screens', () => {
         <GroupDetail groupId={groupId} />
       </AppProvider>
     );
+    expect(await screen.findByText('Alex')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'View all members' })
+    ).toHaveAttribute('href', '/groups/group-one/members');
+    mounted.rerender(
+      <AppProvider client={client}>
+        <GroupMemberRoster groupId={groupId} readOnly />
+      </AppProvider>
+    );
     expect(await screen.findByText('@alex')).toBeInTheDocument();
     expect(screen.getByText('Member', { exact: true })).toBeInTheDocument();
     expect(
@@ -414,7 +426,7 @@ describe('Group invitations through production screens', () => {
       </AppProvider>
     );
     expect(
-      await screen.findByText(/This page is not an invitation/)
+      await screen.findByText('Membership is by invitation.')
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Accept invitation/ })
@@ -506,6 +518,30 @@ describe('Private Group invitation states and pagination', () => {
       await client.close();
     }
   );
+  it('explains an unavailable invitation when its recipient reopens the Group link', async () => {
+    const { client } = fixtureClient({
+      'groups/queries:getGroup': null,
+      'groupInvites/queries:getMyGroupInviteForGroup': {
+        ...invite,
+        status: 'CANCELLED',
+        available: false,
+      },
+    });
+    const mounted = render(
+      <AppProvider client={client}>
+        <GroupLanding groupId={groupId} />
+      </AppProvider>
+    );
+    expect(await screen.findByText(/Cancelled/)).toHaveTextContent(
+      'invitation unavailable'
+    );
+    expect(
+      screen.queryByRole('button', { name: /Accept invitation/ })
+    ).not.toBeInTheDocument();
+    mounted.unmount();
+    await client.close();
+  });
+
   it('withholds actions when an invitation is unavailable', async () => {
     const { client } = fixtureClient({
       'groupInvites/queries:listMyGroupInvites': {

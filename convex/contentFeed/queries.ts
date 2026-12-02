@@ -8,20 +8,29 @@ import { query } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { requireAuth } from '../auth';
-import { present as presentGroupPost } from '../groupPosts/model';
+import {
+  presentMixedGroupFeedPost,
+  readMixedGroupPostDetails,
+} from '../groupPosts/model';
 import { contentContext, type ContentContext } from '../groupTools/context';
 import { getPolicy } from '../groupTools/policy';
 import { discussionPermissions } from '../lib/discussionAccess';
 import { pinnedPosts } from '../posts/controls';
-import { presentEventFeedPost } from '../posts/feedPresentation';
+import {
+  presentMixedEventFeedPost,
+  readFeedReplyPreview,
+} from '../posts/feedPresentation';
 import schema from '../schema';
 import { feedContext, feedItem } from './contracts';
 import { pinnedTools, toolPin } from './toolPins';
 
+// Leave headroom under Convex's read budget even when every card includes a
+// reply preview whose documents approach the discussion payload limit.
+const FEED_SOURCE_READ_LIMIT = 10;
 const toolKinds = ['FORM', 'POLL', 'LIST'] as const;
 type FeedSource =
   | { kind: 'POST'; doc: Doc<'posts'> }
-  | { kind: 'TOOL'; doc: Doc<'groupTools'> };
+  | { kind: 'TOOL'; doc: Doc<'groupTools'>; pin?: Doc<'contentFeedToolPins'> };
 
 async function getFeedAccess(ctx: QueryCtx, context: ContentContext) {
   const { person } = await requireAuth(ctx);
@@ -38,33 +47,25 @@ async function getFeedAccess(ctx: QueryCtx, context: ContentContext) {
   return { owner, personId: person._id, canManage, kinds };
 }
 
-async function toFeedPost(
+async function prepareFeedSource(
   ctx: QueryCtx,
   personId: Id<'persons'>,
-  canManage: boolean,
-  doc: Doc<'posts'>
+  row: FeedSource
 ) {
-  const fields = {
-    kind: 'POST' as const,
-    id: doc._id,
-    createdAt: doc._creationTime,
-    pinnedAt: doc.pinnedAt,
-    pinRevision: doc.pinRevision ?? 0,
-    canPin: canManage,
+  if (row.kind === 'TOOL')
+    return { ...row, pin: row.pin ?? (await toolPin(ctx, row.doc._id)) };
+  if (row.doc.groupId)
+    return {
+      ...row,
+      scope: 'GROUP' as const,
+      details: await readMixedGroupPostDetails(ctx, personId, row.doc._id),
+    };
+  return {
+    ...row,
+    scope: 'EVENT' as const,
+    preview: await readFeedReplyPreview(ctx, row.doc._id),
   };
-  return doc.groupId
-    ? {
-        ...fields,
-        scope: 'GROUP' as const,
-        post: await presentGroupPost(ctx, personId, doc),
-      }
-    : {
-        ...fields,
-        scope: 'EVENT' as const,
-        post: await presentEventFeedPost(ctx, personId, canManage, doc),
-      };
 }
-
 function toFeedTool(
   tool: Doc<'groupTools'>,
   canPin: boolean,
@@ -80,6 +81,54 @@ function toFeedTool(
     pinRevision: pin?.pinRevision ?? 0,
     canPin,
   };
+}
+
+async function presentFeedSources(
+  ctx: QueryCtx,
+  personId: Id<'persons'>,
+  canManage: boolean,
+  rows: FeedSource[]
+) {
+  // Finish indexed reads before doing Better Auth component lookups.
+  const prepared = await Promise.all(
+    rows.map(row => prepareFeedSource(ctx, personId, row))
+  );
+  return Promise.all(
+    prepared.map(async row => {
+      if (row.kind === 'TOOL') return toFeedTool(row.doc, canManage, row.pin);
+      const fields = {
+        kind: row.kind,
+        id: row.doc._id,
+        createdAt: row.doc._creationTime,
+        pinnedAt: row.doc.pinnedAt,
+        pinRevision: row.doc.pinRevision ?? 0,
+        canPin: canManage,
+      };
+      return row.scope === 'GROUP'
+        ? {
+            ...fields,
+            scope: row.scope,
+            post: await presentMixedGroupFeedPost(
+              ctx,
+              personId,
+              canManage,
+              row.doc,
+              row.details
+            ),
+          }
+        : {
+            ...fields,
+            scope: row.scope,
+            post: await presentMixedEventFeedPost(
+              ctx,
+              personId,
+              canManage,
+              row.doc,
+              row.preview
+            ),
+          };
+    })
+  );
 }
 
 function validCursor(ctx: QueryCtx, value: string | null | undefined) {
@@ -163,22 +212,14 @@ export const list = query({
         ...tools,
       ],
       ['_creationTime', '_id']
-    ).paginate({ ...paginationOpts, maximumRowsRead: 100 });
-    const items = await Promise.all(
-      result.page.map(async row =>
-        row.kind === 'POST'
-          ? toFeedPost(ctx, personId, canManage, row.doc)
-          : toFeedTool(row.doc, canManage, await toolPin(ctx, row.doc._id))
-      )
-    );
+    ).paginate({
+      ...paginationOpts,
+      numItems: Math.min(paginationOpts.numItems, FEED_SOURCE_READ_LIMIT - 1),
+      maximumRowsRead: FEED_SOURCE_READ_LIMIT,
+    });
     return {
       ...result,
-      page: items.filter(
-        item =>
-          item.kind !== 'POST' ||
-          item.scope === 'GROUP' ||
-          item.post.author !== null
-      ),
+      page: await presentFeedSources(ctx, personId, canManage, result.page),
     };
   },
 });
@@ -199,15 +240,14 @@ export const listPinned = query({
       pins.map(async pin => {
         const tool = await ctx.db.get(pin.toolId);
         return tool && kinds.includes(tool.kind)
-          ? toFeedTool(tool, canManage, pin)
+          ? { kind: 'TOOL' as const, doc: tool, pin }
           : null;
       })
     );
-    const postItems = await Promise.all(
-      posts.map(doc => toFeedPost(ctx, personId, canManage, doc))
-    );
-    return [...postItems, ...tools.filter(tool => tool !== null)].sort(
-      (a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)
-    );
+    const items = await presentFeedSources(ctx, personId, canManage, [
+      ...posts.map(doc => ({ kind: 'POST' as const, doc })),
+      ...tools.filter(tool => tool !== null),
+    ]);
+    return items.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
   },
 });

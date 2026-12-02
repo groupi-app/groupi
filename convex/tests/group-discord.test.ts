@@ -455,6 +455,40 @@ it('accepts only landing channels belonging to the selected server', async () =>
     await owner.auth.query(api.groupDiscord.queries.getConnection, { groupId })
   ).toBeNull();
 });
+it('rechecks the linked manager can still view a newly selected landing channel before saving', async () => {
+  const { owner, groupId } = await setup();
+  const base = provider.getMockImplementation()!;
+  provider.mockImplementation(async (input, init) => {
+    const path = String(input).replace('https://discord.com/api/v10', '');
+    if (path === '/guilds/100/members/manager-discord')
+      return json({ roles: [] });
+    if (path === '/channels/200')
+      return json({
+        id: '200',
+        name: 'staff channel',
+        guild_id: '100',
+        type: 0,
+        permission_overwrites: [
+          { id: 'manager-discord', type: 1, allow: '0', deny: '1024' },
+        ],
+      });
+    return base(input, init);
+  });
+  await expect(
+    owner.auth.action(api.groupDiscord.actions.configure, {
+      groupId,
+      guildId: '100',
+      landingChannelId: '200',
+    })
+  ).rejects.toThrow('Discord account can view');
+  expect(provider.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(
+    false
+  );
+  expect(
+    await owner.auth.query(api.groupDiscord.queries.getConnection, { groupId })
+  ).toBeNull();
+});
+
 it('withholds setup when current Group authority ends during Discord inspection', async () => {
   const { t, owner, groupId } = await setup();
   const base = provider.getMockImplementation()!;
@@ -556,11 +590,22 @@ it('keeps a newly created dedicated role exclusive when another Group races to a
 it('reserves exclusive Server membership scope without creating a role or granting membership', async () => {
   const { owner, groupId } = await setup();
   const base = provider.getMockImplementation()!;
-  provider.mockImplementation(async (input, init) =>
-    String(input).includes('/channels/')
-      ? json({ guild_id: '100', type: 0 })
-      : base(input, init)
-  );
+  provider.mockImplementation(async (input, init) => {
+    const path = String(input).replace('https://discord.com/api/v10', '');
+    if (path === '/guilds/100/members/manager-discord')
+      return json({ roles: [] });
+    if (path === '/channels/200')
+      return json({
+        id: '200',
+        name: 'Welcome',
+        guild_id: '100',
+        type: 0,
+        permission_overwrites: [
+          { id: '100', type: 0, allow: '1024', deny: '0' },
+        ],
+      });
+    return base(input, init);
+  });
   await owner.auth.action(api.groupDiscord.actions.configure, {
     groupId,
     guildId: '100',

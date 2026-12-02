@@ -122,6 +122,28 @@ type LandingChannel = {
   }[];
 };
 
+type ManageableGuild = Awaited<ReturnType<typeof manageableGuild>>;
+type GuildMemberRoles = { roles: string[] };
+
+function isGuildAdministrator(guild: ManageableGuild) {
+  return (
+    guild.owner ||
+    hasPermissions(BigInt(guild.permissions), DISCORD_PERMISSIONS.administrator)
+  );
+}
+
+function channelViewer(
+  guild: ManageableGuild,
+  roles: Role[],
+  member: GuildMemberRoles
+) {
+  return {
+    id: guild.accountId,
+    roles: member.roles,
+    permissions: memberCapabilities(roles, member.roles, guild.id).permissions,
+  };
+}
+
 function canViewChannel(
   channel: LandingChannel,
   guildId: string,
@@ -172,27 +194,18 @@ export const listSetupOptions = action({
     const guild = await manageableGuild(ctx, guildId);
     const bot = setupBot(ctx);
     try {
-      const administrator =
-        guild.owner ||
-        hasPermissions(
-          BigInt(guild.permissions),
-          DISCORD_PERMISSIONS.administrator
-        );
+      const administrator = isGuildAdministrator(guild);
       const [channels, hierarchy, member] = await Promise.all([
         bot<LandingChannel[]>(`/guilds/${guildId}/channels`),
         setupRoles(ctx, guildId),
         administrator
           ? null
-          : bot<{ roles: string[] }>(
+          : bot<GuildMemberRoles>(
               `/guilds/${guildId}/members/${guild.accountId}`
             ),
       ]);
-      const requestingMember = member && {
-        id: guild.accountId,
-        roles: member.roles,
-        permissions: memberCapabilities(hierarchy.roles, member.roles, guildId)
-          .permissions,
-      };
+      const requestingMember =
+        member && channelViewer(guild, hierarchy.roles, member);
 
       await ctx.runQuery(internal.groupDiscord.queries.managerContext, {
         groupId,
@@ -278,7 +291,7 @@ export const configure = action({
         'Choose a dedicated ordinary-member role below the bot role, without staff permissions.'
       );
     if (args.landingChannelId) {
-      const channel = await bot<Pick<LandingChannel, 'guild_id' | 'type'>>(
+      const channel = await bot<LandingChannel>(
         `/channels/${args.landingChannelId}`
       );
       if (
@@ -288,6 +301,33 @@ export const configure = action({
         throw new Error(
           'Choose a text landing channel in the selected Discord server.'
         );
+
+      if (!isGuildAdministrator(guild)) {
+        const current = await ctx.runQuery(
+          api.groupDiscord.queries.getConnection,
+          {
+            groupId: args.groupId,
+          }
+        );
+        const keepsSavedChannel =
+          current?.guildId === args.guildId &&
+          current.landingChannelId === args.landingChannelId;
+        if (!keepsSavedChannel) {
+          const member = await bot<GuildMemberRoles>(
+            `/guilds/${args.guildId}/members/${guild.accountId}`
+          );
+          if (
+            !canViewChannel(
+              channel,
+              args.guildId,
+              channelViewer(guild, roles, member)
+            )
+          )
+            throw new ConvexError(
+              'Choose a landing channel your linked Discord account can view.'
+            );
+        }
+      }
     }
     const reservation = await ctx.runMutation(
       internal.groupDiscord.mutations.reserve,

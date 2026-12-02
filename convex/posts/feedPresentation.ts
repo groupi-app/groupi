@@ -42,13 +42,34 @@ export const eventFeedPost = v.object({
     })
   ),
 });
-export async function presentEventFeedPost(
+const FEED_REPLY_PREVIEW_LIMIT = 20;
+
+function postReplies(ctx: QueryCtx, postId: Id<'posts'>) {
+  return ctx.db
+    .query('replies')
+    .withIndex('by_post', q => q.eq('postId', postId))
+    .order('desc');
+}
+
+export async function readFeedReplyPreview(ctx: QueryCtx, postId: Id<'posts'>) {
+  const recent = await postReplies(ctx, postId).take(
+    FEED_REPLY_PREVIEW_LIMIT + 1
+  );
+  const replies = recent.slice(0, FEED_REPLY_PREVIEW_LIMIT);
+  return {
+    replies,
+    replyCount: replies.length,
+    replyCountIsLowerBound: recent.length > FEED_REPLY_PREVIEW_LIMIT,
+  };
+}
+
+async function presentEventPostWithReplies(
   ctx: QueryCtx,
   personId: Id<'persons'>,
   canManage: boolean,
-  storedPost: Doc<'posts'>
+  post: ReturnType<typeof requireEventPost<Doc<'posts'>>>,
+  replies: Doc<'replies'>[]
 ) {
-  const post = requireEventPost(storedPost);
   const actor = await getDiscussionActorWithUser(ctx, post.authorId);
   const user = actor
     ? {
@@ -59,11 +80,6 @@ export async function presentEventFeedPost(
         image: actor.user.image ?? null,
       }
     : null;
-  const replies = await ctx.db
-    .query('replies')
-    .withIndex('by_post', q => q.eq('postId', post._id))
-    .order('desc')
-    .collect();
   const seen = new Set<string>();
   const recentReplyAuthors = [];
   for (const reply of replies) {
@@ -96,5 +112,44 @@ export async function presentEventFeedPost(
         : null,
     replyCount: replies.length,
     recentReplyAuthors,
+  };
+}
+
+export async function presentLegacyEventFeedPosts(
+  ctx: QueryCtx,
+  personId: Id<'persons'>,
+  canManage: boolean,
+  storedPosts: Doc<'posts'>[]
+) {
+  const postsWithReplies = await Promise.all(
+    storedPosts.map(async storedPost => {
+      const post = requireEventPost(storedPost);
+      return { post, replies: await postReplies(ctx, post._id).collect() };
+    })
+  );
+  return Promise.all(
+    postsWithReplies.map(({ post, replies }) =>
+      presentEventPostWithReplies(ctx, personId, canManage, post, replies)
+    )
+  );
+}
+
+export async function presentMixedEventFeedPost(
+  ctx: QueryCtx,
+  personId: Id<'persons'>,
+  canManage: boolean,
+  storedPost: Doc<'posts'>,
+  preview: Awaited<ReturnType<typeof readFeedReplyPreview>>
+) {
+  const post = requireEventPost(storedPost);
+  return {
+    ...(await presentEventPostWithReplies(
+      ctx,
+      personId,
+      canManage,
+      post,
+      preview.replies
+    )),
+    replyCountIsLowerBound: preview.replyCountIsLowerBound,
   };
 }

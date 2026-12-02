@@ -8,22 +8,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/molecules/empty-state';
 import { Card, CardAction } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { useCreateGroup, useGroups } from '@/hooks/convex/use-groups';
 import { GroupInvitationInbox } from './group-invitation-inbox';
 import { GroupIdentityForm } from './group-identity-form';
 
 export function GroupsPanel({
   onOpenGroup,
-  headingLevel = 2,
+  directory = false,
 }: {
   onOpenGroup: (groupId: string) => void;
-  headingLevel?: 1 | 2;
+  directory?: boolean;
 }) {
-  const Heading = headingLevel === 1 ? 'h1' : 'h2';
-  const headingClassName =
-    headingLevel === 1
-      ? 'font-heading text-3xl font-bold tracking-tight sm:text-4xl'
-      : 'font-heading text-xl font-semibold';
   const [creating, setCreating] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
   const groups = useGroups({ numItems: 20, cursor });
@@ -32,7 +28,7 @@ export function GroupsPanel({
   if (creating)
     return (
       <div className='flex flex-col gap-6'>
-        <Heading className={headingClassName}>Create a Group</Heading>
+        <h2 className='font-heading text-xl font-semibold'>Create a Group</h2>
         <p className='text-sm text-muted-foreground'>
           You will be the Group’s single owner. An owner-only Group is ready to
           use.
@@ -56,13 +52,10 @@ export function GroupsPanel({
   return (
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap items-start justify-between gap-3'>
-        <div className='flex flex-col gap-1'>
-          <Heading className={headingClassName}>Your Groups</Heading>
-          <p className='text-sm text-muted-foreground'>
-            A home for the people you gather with.
-          </p>
-        </div>
-        <Button onClick={() => setCreating(true)}>
+        {!directory && (
+          <h2 className='font-heading text-xl font-semibold'>Your Groups</h2>
+        )}
+        <Button className='ml-auto' onClick={() => setCreating(true)}>
           <Plus data-icon='inline-start' />
           Create Group
         </Button>
@@ -80,11 +73,15 @@ export function GroupsPanel({
             <EmptyState
               icon={<Users aria-hidden='true' />}
               message='No Groups yet'
-              description='Create a Group to give your community a home, or accept a Group invitation below.'
+              description={
+                directory
+                  ? 'Create a Group or check the Invited tab for invitations.'
+                  : 'Create a Group or accept an invitation below.'
+              }
               className='rounded-card border border-dashed border-border px-4'
             />
           )}
-          <ul className='grid gap-3'>
+          <ul className={cn('grid gap-3', directory && 'sm:grid-cols-2')}>
             {groups.page.map(group => (
               <li key={group._id}>
                 <Card treatment='interactive'>
@@ -92,6 +89,13 @@ export function GroupsPanel({
                     <Link
                       href={`/groups/${group._id}`}
                       onClick={event => {
+                        if (
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.altKey ||
+                          event.shiftKey
+                        )
+                          return;
                         event.preventDefault();
                         onOpenGroup(group._id);
                       }}
@@ -141,7 +145,7 @@ export function GroupsPanel({
           </div>
         </>
       )}
-      <GroupInvitationInbox onOpenGroup={onOpenGroup} />
+      {!directory && <GroupInvitationInbox onOpenGroup={onOpenGroup} />}
     </div>
   );
 }

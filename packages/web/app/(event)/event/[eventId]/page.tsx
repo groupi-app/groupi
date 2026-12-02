@@ -7,48 +7,29 @@ import {
 import { EventHeader } from './components/event-header';
 import { MemberList } from './components/member-list';
 import { PostFeed } from './components/post-feed';
-import { ContentNavigation } from '@/features/content';
-import { NewPostButton } from '@/components/new-post-button';
 import { useEventData } from './context';
 import { EventPageSkeleton } from '@/components/skeletons';
 import { DetailPageTemplate } from '@/components/templates/detail-page-template';
 
 export default function EventPage() {
-  const { headerData, membersData, postFeedData, isLoading } = useEventData();
+  const { headerData, membersData, isLoading } = useEventData();
 
   // The parent owns resolved not-found/nonmember redirection.
-  if (headerData === null || postFeedData === null) return null;
+  if (headerData !== undefined && !headerData?.userMembership) return null;
 
-  if (
-    isLoading ||
-    headerData === undefined ||
-    membersData === undefined ||
-    postFeedData === undefined
-  ) {
+  if (isLoading || headerData === undefined || membersData === undefined) {
     return <EventPageSkeleton />;
   }
   const permissions = headerData.permissions;
-  const userRole = headerData.userMembership?.role;
 
   return (
-    <DetailPageTemplate
-      header={<EventHeader data={headerData} />}
-      floatingAction={
-        <NewPostButton permissions={permissions} userRole={userRole} />
-      }
-    >
+    <DetailPageTemplate header={<EventHeader data={headerData} />}>
       <EventPlanningFeatures data={headerData} />
       {membersData && (
         <MemberList data={membersData} permissions={permissions} />
       )}
-      <ContentNavigation
-        context='event'
-        basePath={`/event/${headerData.event._id}`}
-      />
       <EventContentFeatures data={headerData} />
-      <section id='posts' aria-label='Posts'>
-        <PostFeed data={postFeedData} />
-      </section>
+      <PostFeed data={headerData} members={membersData?.event.memberships} />
     </DetailPageTemplate>
   );
 }

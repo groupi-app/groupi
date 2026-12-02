@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { X } from 'lucide-react';
+import { useId } from 'react';
 import { cn } from '@/lib/utils';
 import { contentChoice } from '@/features/content/content-design';
 const selectClass =
@@ -25,6 +26,7 @@ export function ApplicationQuestionFields({
   onChange: (answers: ApplicationAnswers) => void;
   disabled?: boolean;
 }) {
+  const prefix = useId();
   const set = (id: string, value: ApplicationAnswers[string] | undefined) => {
     const next = { ...answers };
     if (value === undefined) delete next[id];
@@ -34,7 +36,7 @@ export function ApplicationQuestionFields({
   return (
     <div className='space-y-4'>
       {questions.map(q => {
-        const id = `application-answer-${q.id}`;
+        const id = `${prefix}-application-answer-${q.id}`;
         const value = answers[q.id];
         if (q.type === 'CHECKBOXES')
           return (

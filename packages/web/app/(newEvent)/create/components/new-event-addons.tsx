@@ -1,9 +1,11 @@
 'use client';
 
 import { Plus as ActionPlus } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ConvexError } from 'convex/values';
 import { toast } from 'sonner';
+import type { Id } from '@/convex/_generated/dataModel';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { useCreateEvent } from '@/hooks/mutations/use-create-event';
@@ -20,14 +22,16 @@ import {
 
 interface NewEventAddonsProps {
   onBack: () => void;
+  groupId?: Id<'groups'>;
 }
 
-export function NewEventAddons({ onBack }: NewEventAddonsProps) {
+export function NewEventAddons({ onBack, groupId }: NewEventAddonsProps) {
   const { formState, setFormState } = useFormContext();
   const router = useRouter();
   const createEvent = useCreateEvent();
   const { uploadFile } = useFileUpload();
   const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
 
   const addonState: AddonCreationState = {
     addonConfigs: formState.addonConfigs,
@@ -49,6 +53,7 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
   };
 
   const onSubmit = useCallback(async () => {
+    if (saving.current) return;
     const {
       title,
       description,
@@ -113,6 +118,7 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
       }
     }
 
+    saving.current = true;
     setIsSaving(true);
     try {
       let imageStorageId: string | undefined;
@@ -121,6 +127,7 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
           toast.error(message)
         );
         if (!uploadResult) {
+          saving.current = false;
           setIsSaving(false);
           return;
         }
@@ -129,9 +136,9 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
 
       const eventData: Parameters<typeof createEvent>[0] = {
         title,
+        ...(groupId ? { groupId, visibility: 'PRIVATE' } : { visibility }),
         description,
         location,
-        visibility,
         imageStorageId,
         imageFocalPoint,
         addons: enabledAddons,
@@ -147,12 +154,25 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
 
       const result = await createEvent(eventData);
       toast.success('The event was created successfully.');
-      router.push(`/event/${result.eventId}`);
-    } catch {
-      toast.error('The event was unable to be created.');
+      if (groupId) router.replace(`/event/${result.eventId}`);
+      else router.push(`/event/${result.eventId}`);
+    } catch (cause) {
+      const error: unknown = cause instanceof ConvexError ? cause.data : null;
+      const groupPermissionLost =
+        groupId &&
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'FORBIDDEN';
+      toast.error(
+        groupPermissionLost
+          ? 'You no longer have permission to share events with this group.'
+          : 'The event was unable to be created.'
+      );
+      saving.current = false;
       setIsSaving(false);
     }
-  }, [formState, createEvent, uploadFile, router]);
+  }, [formState, groupId, createEvent, uploadFile, router]);
 
   if (!formState.title) {
     return null;

@@ -1,5 +1,13 @@
-const groupNavigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => groupNavigation }));
+const groupNavigation = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  search: '',
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => groupNavigation,
+  usePathname: () => '/groups',
+  useSearchParams: () => new URLSearchParams(groupNavigation.search),
+}));
 vi.mock('./group-discord-connect', () => ({ GroupDiscordConnect: () => null }));
 vi.mock('./group-ban-management', () => ({ GroupBanManagement: () => null }));
 vi.mock('./group-invitation-management', () => ({
@@ -239,6 +247,10 @@ describe('Friends & Groups creation', () => {
   });
 });
 
+vi.mock('@/features/group-posts', () => ({
+  GroupContentFeed: () => <h2>Feed</h2>,
+}));
+
 import { GroupDetail } from './group-detail';
 import GroupsPage from '@/app/(groups)/groups/page';
 import {
@@ -254,6 +266,7 @@ const group = {
   _id: groupId,
   name: 'Neighbors',
   description: 'Our block',
+  memberCount: 1,
   viewerRole: 'OWNER',
   canManageIdentity: true,
 };
@@ -272,9 +285,11 @@ describe('Group identity and authority', () => {
     expect(
       screen.queryByRole('link', { name: 'Edit Group' })
     ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Group actions' }));
     expect(
-      screen.getByRole('link', { name: 'Group settings' })
+      screen.getByRole('menuitem', { name: 'Group settings' })
     ).toHaveAttribute('href', '/groups/group-one/settings');
+    await user.keyboard('{Escape}');
     render(<GroupEdit groupId={groupId} />);
     await user.clear(screen.getByLabelText('Group name'));
     await user.type(screen.getByLabelText('Group name'), 'Garden Club');
@@ -391,7 +406,7 @@ it('routes application notification anchors to private review for managers', asy
   );
   window.history.replaceState(null, '', '/');
 });
-it('keeps management forms off the owner overview', () => {
+it('keeps management forms off the owner overview', async () => {
   setQueryResult({
     ...group,
     canManageMembers: true,
@@ -399,10 +414,12 @@ it('keeps management forms off the owner overview', () => {
     canManageRoles: true,
   });
   render(<GroupDetail groupId={groupId} />);
-  expect(screen.getByRole('link', { name: 'Group settings' })).toHaveAttribute(
-    'href',
-    '/groups/group-one/settings'
-  );
+  await userEvent
+    .setup()
+    .click(screen.getByRole('button', { name: 'Group actions' }));
+  expect(
+    screen.getByRole('menuitem', { name: 'Group settings' })
+  ).toHaveAttribute('href', '/groups/group-one/settings');
   expect(
     screen.queryByRole('button', { name: 'Delete Group' })
   ).not.toBeInTheDocument();
@@ -432,6 +449,7 @@ it('does not redirect ordinary members into management from legacy anchors', () 
 describe('Groups directory navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    groupNavigation.search = '';
     auth.isAuthenticated = true;
     auth.isLoading = false;
   });
@@ -449,7 +467,7 @@ describe('Groups directory navigation', () => {
       .click(screen.getByRole('link', { name: 'Neighbors' }));
     expect(groupNavigation.push).toHaveBeenCalledWith('/groups/group-one');
   });
-  it('keeps card destinations keyboard-operable and creation at the page heading level', async () => {
+  it('keeps card destinations keyboard-operable and reveals creation within Your groups', async () => {
     setQueryResult({ page: [group], isDone: true, continueCursor: '' });
     const user = userEvent.setup();
     render(<GroupsPage />);
@@ -461,13 +479,13 @@ describe('Groups directory navigation', () => {
     expect(groupNavigation.push).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Create Group' }));
     expect(
-      screen.getByRole('heading', { name: 'Create a Group', level: 1 })
+      screen.getByRole('heading', { name: 'Create a Group', level: 2 })
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('heading', { name: 'Your Groups' })
-    ).not.toBeInTheDocument();
+      screen.getByRole('heading', { name: 'Your Groups', level: 1 })
+    ).toBeInTheDocument();
   });
-  it('offers creation and the invitation inbox in the empty directory', () => {
+  it('keeps the empty Group list separate from invitations', () => {
     setQueryResult({ page: [], isDone: true, continueCursor: '' });
     render(<GroupsPage />);
     expect(screen.getByText('No Groups yet')).toBeInTheDocument();
@@ -475,15 +493,72 @@ describe('Groups directory navigation', () => {
       screen.getByRole('button', { name: 'Create Group' })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Your Group invitations' })
+      screen.queryByRole('heading', { name: 'Your Group invitations' })
+    ).not.toBeInTheDocument();
+  });
+  it('opens invitations from its URL and shows only actionable pending invitations in the tab count', async () => {
+    const pendingInvite = {
+      inviteId: 'pending-invite',
+      group: { groupId, name: 'Neighbors' },
+      inviter: { name: 'Alex', username: null },
+      invitee: { name: 'Cass', username: null },
+      status: 'PENDING',
+      available: true,
+    };
+    vi.mocked(useQuery).mockImplementation((query, args) => {
+      if (String(query) !== 'inbox')
+        return { page: [], isDone: true, continueCursor: '' };
+      const pending = typeof args === 'object' && args.status === 'PENDING';
+      return {
+        page: [
+          pendingInvite,
+          {
+            ...pendingInvite,
+            inviteId: 'unavailable-invite',
+            available: false,
+          },
+          ...(!pending
+            ? [
+                {
+                  ...pendingInvite,
+                  inviteId: 'accepted-invite',
+                  status: 'ACCEPTED',
+                  available: false,
+                },
+              ]
+            : []),
+        ],
+        isDone: true,
+        continueCursor: '',
+      };
+    });
+    groupNavigation.search = 'tab=invited';
+    render(<GroupsPage />);
+    expect(screen.getByRole('tab', { name: /Invited/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getByLabelText('1 pending invitations')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Accept invitation to Neighbors' })
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Create Group' })
+    ).not.toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(screen.getByRole('tab', { name: 'Your groups' }));
+    expect(groupNavigation.replace).toHaveBeenCalledWith('/groups', {
+      scroll: false,
+    });
   });
   it('gates directory queries until sign-in and preserves its destination', () => {
     auth.isAuthenticated = false;
+    groupNavigation.search = 'tab=invited';
     render(<GroupsPage />);
     expect(
       screen.getByRole('link', { name: 'Sign in or sign up to view Groups' })
-    ).toHaveAttribute('href', '/sign-in?redirect=%2Fgroups');
+    ).toHaveAttribute('href', '/sign-in?redirect=%2Fgroups%3Ftab%3Dinvited');
     expect(useQuery).not.toHaveBeenCalled();
     auth.isAuthenticated = true;
   });
@@ -508,27 +583,30 @@ describe('Groups directory navigation', () => {
   });
 });
 
-it('collects Group tools and sharing in keyboard-operable menus', async () => {
+it('shows Members, upcoming events and the feed with a single keyboard-operable header menu', async () => {
   setQueryResult(group);
   const user = userEvent.setup();
   render(<GroupDetail groupId={groupId} />);
-  await user.click(screen.getByRole('button', { name: 'Group tools' }));
   expect(
-    screen.getByRole('menuitem', { name: 'Forms and form settings' })
-  ).toHaveAttribute('href', '/groups/group-one/forms');
+    screen
+      .getAllByRole('heading', { level: 2 })
+      .map(heading => heading.textContent)
+  ).toEqual(['Members', 'Upcoming events', 'Feed']);
   expect(
-    screen.getByRole('menuitem', { name: 'Polls and poll settings' })
-  ).toHaveAttribute('href', '/groups/group-one/polls');
+    screen.getByRole('link', { name: 'View all members' })
+  ).toHaveAttribute('href', '/groups/group-one/members');
+  const actions = screen.getByRole('button', { name: 'Group actions' });
+  actions.focus();
+  await user.keyboard('{Enter}');
   expect(
-    screen.getByRole('menuitem', { name: 'Community lists and settings' })
-  ).toHaveAttribute('href', '/groups/group-one/lists');
-  await user.keyboard('{Escape}');
-  expect(screen.getByRole('button', { name: 'Group tools' })).toHaveFocus();
-  await user.click(screen.getByRole('button', { name: 'Group actions' }));
-  expect(
-    screen.getByRole('menuitem', { name: 'Open unlisted Group page' })
+    screen.getByRole('menuitem', { name: 'Open group link' })
   ).toHaveAttribute('href', '/g/group-one');
   expect(
-    screen.getByRole('menuitem', { name: 'Your membership settings' })
+    screen.getByRole('menuitem', { name: 'Your membership' })
   ).toHaveAttribute('href', '/groups/group-one/settings/membership');
+  expect(
+    screen.getByRole('menuitem', { name: 'Copy group link' })
+  ).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(actions).toHaveFocus();
 });

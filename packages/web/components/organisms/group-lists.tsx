@@ -595,38 +595,47 @@ function ListSettings({
 export function GroupListInteraction({
   groupId,
   toolId,
+  embedded = false,
 }: {
   groupId: ContentOwnerId;
   toolId: Id<'groupTools'>;
+  embedded?: boolean;
 }) {
   const group = useGroup(groupId);
   const policy = hooks.useListPolicy({ groupId });
   const eligible =
     group && group.joiningQuestionnaire?.canAccessMemberContent !== false;
   const list = hooks.useList(eligible && policy?.enabled ? { toolId } : 'skip');
+  const Tag = embedded ? 'div' : 'main';
   return (
-    <main className={listCard}>
-      {!eligible || (policy && !policy.enabled) ? (
+    <Tag className={embedded ? 'space-y-3' : listCard}>
+      {group === undefined || policy === undefined ? (
+        <p role='status'>Loading list…</p>
+      ) : !eligible || (policy && !policy.enabled) ? (
         <p role='alert'>
           Complete required onboarding and use enabled lists to contribute. Own
           saved entries remain available.
         </p>
-      ) : !list ? (
+      ) : list === undefined ? (
         <p role='status'>Loading list…</p>
+      ) : !list ? (
+        <p role='alert'>List unavailable.</p>
       ) : (list.groupId ?? list.eventId) !== groupId ? (
         <p role='alert'>List unavailable in this context.</p>
       ) : (
-        <ListInteraction groupId={groupId} list={list} />
+        <ListInteraction groupId={groupId} list={list} embedded={embedded} />
       )}
-    </main>
+    </Tag>
   );
 }
 function ListInteraction({
   groupId,
   list,
+  embedded,
 }: {
   groupId: ContentOwnerId;
   list: NonNullable<ReturnType<typeof hooks.useList>>;
+  embedded: boolean;
 }) {
   const base = useContentBase(groupId);
   const add = hooks.useAddListEntry();
@@ -642,9 +651,11 @@ function ListInteraction({
   return (
     <section className='min-w-0 space-y-3'>
       <header className='flex items-start justify-between gap-2'>
-        <h1 className='min-w-0 break-words font-heading text-base font-semibold leading-snug'>
-          {list.title}
-        </h1>
+        {!embedded && (
+          <h1 className='min-w-0 break-words font-heading text-base font-semibold leading-snug'>
+            {list.title}
+          </h1>
+        )}
         {(list.canConfigure ?? list.canManage) && (
           <Button
             asChild
@@ -661,7 +672,7 @@ function ListInteraction({
           </Button>
         )}
       </header>
-      {list.description && (
+      {!embedded && list.description && (
         <p className='whitespace-pre-wrap break-words text-sm leading-relaxed'>
           {list.description}
         </p>
@@ -707,14 +718,17 @@ function ListInteraction({
             }
           }}
         >
-          <Label className='sr-only' htmlFor='community-list-entry'>
+          <Label
+            className='sr-only'
+            htmlFor={`community-list-entry-${list._id}`}
+          >
             New entry
           </Label>
           <Textarea
             rows={1}
             placeholder='Add an entry…'
             className='min-h-10 min-w-0 flex-1 resize-y field-sizing-content'
-            id='community-list-entry'
+            id={`community-list-entry-${list._id}`}
             value={text}
             onChange={e => setText(e.target.value)}
             maxLength={2000}
@@ -723,12 +737,15 @@ function ListInteraction({
           />
           {listType === 'BRING' && (
             <>
-              <Label className='sr-only' htmlFor='list-item-quantity'>
+              <Label
+                className='sr-only'
+                htmlFor={`list-item-quantity-${list._id}`}
+              >
                 Quantity needed
               </Label>
               <Input
                 className='w-20 shrink-0'
-                id='list-item-quantity'
+                id={`list-item-quantity-${list._id}`}
                 type='number'
                 min={1}
                 max={999}
