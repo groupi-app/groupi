@@ -173,7 +173,9 @@ async function createContent(
 
   for (const kind of ['Form', 'List', 'Poll']) {
     await page.goto(`${base}/${kind.toLowerCase()}s`);
-    await page.getByRole('link', { name: title(kind), exact: true }).click();
+    if (kind !== 'Poll') {
+      await page.getByRole('link', { name: title(kind), exact: true }).click();
+    }
     await expect(
       page.getByRole('heading', { name: title(kind), exact: true })
     ).toBeVisible();
