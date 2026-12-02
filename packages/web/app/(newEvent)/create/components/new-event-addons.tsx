@@ -117,9 +117,10 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
     try {
       let imageStorageId: string | undefined;
       if (imageFile) {
-        const uploadResult = await uploadFile(imageFile, 'cover');
+        const uploadResult = await uploadFile(imageFile, 'cover', message =>
+          toast.error(message)
+        );
         if (!uploadResult) {
-          toast.error('Failed to upload image.');
           setIsSaving(false);
           return;
         }
