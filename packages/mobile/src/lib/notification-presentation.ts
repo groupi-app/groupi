@@ -121,8 +121,9 @@ export function getNotificationDestination(
   notification: NotificationPresentationInput
 ): string | null {
   if (notification.type === 'GROUP_DISCORD_SYNC_BLOCKED') {
-    const groupId = notification.group?.id ?? notification.groupId;
-    return groupId ? `/groups/${groupId}` : null;
+    if (notification.group)
+      return `/groups/${notification.group.id}/settings/addons`;
+    return notification.groupId ? `/groups/${notification.groupId}` : null;
   }
   if (notification.type === 'GROUP_ONBOARDING_REQUIRED') {
     const groupId = notification.group?.id ?? notification.groupId;

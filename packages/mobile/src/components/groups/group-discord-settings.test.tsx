@@ -33,16 +33,36 @@ const renderer = require(
     ],
   })
 ) as { create: (element: ReactNode) => Mounted };
-it('lets managers explicitly adopt a role and set a landing channel', async () => {
+it('selects a Discord server, named role, and named channel before saving', async () => {
   const client = new ConvexReactClient('https://fixture.convex.cloud', {
     unsavedChangesWarning: false,
   });
-  vi.spyOn(client, 'watchQuery').mockImplementation(() => ({
+  vi.spyOn(client, 'watchQuery').mockImplementation((...[query]) => ({
     onUpdate: () => () => {},
     journal: () => undefined,
-    localQueryResult: () => null,
+    localQueryResult: () =>
+      getFunctionName(query) === 'accounts/queries:hasLinkedProvider'
+        ? { discord: true }
+        : null,
   }));
-  const action = vi.spyOn(client, 'action').mockResolvedValue({});
+  const action = vi
+    .spyOn(client, 'action')
+    .mockImplementation(async (...[ref]) => {
+      switch (getFunctionName(ref)) {
+        case 'discord/actions:getAvailableGuilds':
+          return {
+            available: [{ id: '123', name: 'Community', icon: null }],
+            invitable: [],
+          };
+        case 'groupDiscord/actions:listSetupOptions':
+          return {
+            channels: [{ id: '789', name: 'welcome' }],
+            roles: [{ id: '456', name: 'Readers' }],
+          };
+        default:
+          return {};
+      }
+    });
   let mounted!: Mounted;
   await act(async () => {
     mounted = renderer.create(
@@ -55,38 +75,27 @@ it('lets managers explicitly adopt a role and set a landing channel', async () =
       )
     );
   });
-  function input(label: string) {
-    return mounted.root.findAll(
-      n => n.type === 'TextInput' && n.props.accessibilityLabel === label
+  const button = (label: string) =>
+    mounted.root.findAll(
+      n => n.type === 'Pressable' && n.props.accessibilityLabel === label
     )[0];
-  }
-  await act(async () => {
-    (input('Discord server ID').props.onChangeText as (value: string) => void)(
-      '123'
-    );
-    (
-      input('Existing role ID (optional)').props.onChangeText as (
-        value: string
-      ) => void
-    )('456');
-    (
-      input('Landing channel ID (optional)').props.onChangeText as (
-        value: string
-      ) => void
-    )('789');
-  });
-  await act(async () => {
-    const save = mounted.root.findAll(
-      n =>
-        n.type === 'Pressable' &&
-        n.props.accessibilityLabel === 'Save Discord connection'
-    )[0];
-    (save.props.onPress as () => void)();
-  });
-  expect(getFunctionName(action.mock.calls[0][0])).toBe(
-    'groupDiscord/actions:configure'
+  const press = async (label: string) => {
+    await act(async () => (button(label).props.onPress as () => void)());
+  };
+
+  expect(button('Landing channel (optional)')).toBeUndefined();
+  await press('Choose Community');
+  await press('Landing channel (optional)');
+  await press('#welcome');
+  await press('Group role option');
+  await press('Readers');
+  await press('Save Discord connection');
+
+  expect(mounted.root.findAll(n => n.type === 'TextInput')).toHaveLength(0);
+  const configure = action.mock.calls.find(
+    ([ref]) => getFunctionName(ref) === 'groupDiscord/actions:configure'
   );
-  expect(action.mock.calls[0][1]).toEqual({
+  expect(configure?.[1]).toEqual({
     groupId: 'group-one',
     guildId: '123',
     mode: 'role',

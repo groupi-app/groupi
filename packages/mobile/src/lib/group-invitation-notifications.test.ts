@@ -130,5 +130,11 @@ it('opens actionable Discord synchronization status from a manager alert', () =>
   expect(getNotificationMessage(notification)).toContain(
     'check permissions and retry'
   );
+  expect(
+    getNotificationDestination({
+      ...notification,
+      group: { id: 'group-123' as Id<'groups'>, title: 'Readers' },
+    })
+  ).toBe('/groups/group-123/settings/addons');
   expect(getNotificationDestination(notification)).toBe('/groups/group-123');
 });

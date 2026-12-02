@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import { View } from 'react-native';
@@ -13,15 +13,23 @@ import {
   useReviewGroupApplication,
 } from '@/hooks/use-group-applications';
 import { GroupApplicationBoundary } from './group-application-screen';
-export function GroupApplicationReviewScreen() {
+export function GroupApplicationReviewScreen({
+  settings,
+}: { settings?: ReactNode } = {}) {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
   return (
     <GroupApplicationBoundary key={groupId}>
-      <Review groupId={groupId as Id<'groups'>} />
+      <Review groupId={groupId as Id<'groups'>} settings={settings} />
     </GroupApplicationBoundary>
   );
 }
-function Review({ groupId }: { groupId: Id<'groups'> }) {
+function Review({
+  groupId,
+  settings,
+}: {
+  groupId: Id<'groups'>;
+  settings?: ReactNode;
+}) {
   const form = useGroupApplicationForm({ groupId });
   const [cursor, setCursor] = useState<string | null>(null);
   const queue = useGroupApplications(
@@ -159,6 +167,7 @@ function Review({ groupId }: { groupId: Id<'groups'> }) {
           </>
         )}
         {message ? <Text accessibilityRole='alert'>{message}</Text> : null}
+        {form?.canReview ? settings : null}
       </View>
     </DetailScreenTemplate>
   );
