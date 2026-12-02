@@ -2,6 +2,19 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Cover photo upload candidate — 2026-12-02
+
+Based on `main` at `e48327b05b4f1cbae16f44e843f168db0d437b4e`. Web cover photo
+selection and upload failures now offer actionable size, format, connection,
+authorization, and retry guidance. Sentry tracing excludes cross-origin storage
+upload URLs so its tracing headers do not trigger rejected CORS preflights.
+The existing cover upload purpose is preserved.
+
+All 27 focused picker, upload-hook, and trace-propagation tests passed. A real
+signed-in upload against a matched deployed frontend/backend remains unverified;
+unit results do not establish production runtime acceptance. The approved web
+patch changeset is included. GitHub records the candidate's CI and merge state.
+
 ## Event description and invite metadata candidate — 2026-11-25
 
 Based on `main` at `9ebfe89fe438a7aefa0b2f9a188b9b70605f200d`. Full Event descriptions on the web

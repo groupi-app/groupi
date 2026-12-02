@@ -5,7 +5,10 @@ import { Move } from 'lucide-react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { ALLOWED_MIME_TYPES } from '@/hooks/convex/use-file-upload';
+import {
+  ALLOWED_MIME_TYPES,
+  MAX_FILE_SIZE,
+} from '@/hooks/convex/use-file-upload';
 import {
   ImageFocalPointPicker,
   calculateObjectPosition,
@@ -54,6 +57,7 @@ export function EventImageUpload({
   disabled = false,
 }: EventImageUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [focalPointPickerOpen, setFocalPointPickerOpen] = useState(false);
   const [imageNaturalSize, setImageNaturalSize] = useState<{
     width: number;
@@ -123,8 +127,18 @@ export function EventImageUpload({
   const handleFileSelect = useCallback(
     (selectedFile: File) => {
       if (!ALLOWED_MIME_TYPES.IMAGE.includes(selectedFile.type)) {
+        setError(
+          'This image format is not supported. Choose a JPG, PNG, GIF, WebP, or SVG.'
+        );
         return;
       }
+      if (selectedFile.size > MAX_FILE_SIZE) {
+        setError(
+          'This photo is too large. Choose an image that is 10 MB or smaller, or compress it and try again.'
+        );
+        return;
+      }
+      setError(null);
       onFileChange(selectedFile);
     },
     [onFileChange]
@@ -167,7 +181,7 @@ export function EventImageUpload({
       if (disabled) return;
 
       const droppedFile = e.dataTransfer.files?.[0];
-      if (droppedFile && ALLOWED_MIME_TYPES.IMAGE.includes(droppedFile.type)) {
+      if (droppedFile) {
         handleFileSelect(droppedFile);
       }
     },
@@ -175,6 +189,7 @@ export function EventImageUpload({
   );
 
   const handleRemove = useCallback(() => {
+    setError(null);
     onFileChange(null);
     if (onRemoveExisting) {
       onRemoveExisting();
@@ -209,6 +224,11 @@ export function EventImageUpload({
 
   return (
     <div className='space-y-2'>
+      {error && (
+        <p role='alert' className='text-sm text-error'>
+          {error}
+        </p>
+      )}
       <input
         ref={fileInputRef}
         type='file'
