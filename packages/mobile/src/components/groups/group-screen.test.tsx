@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
     canManageIdentity: false,
     canManageMembers: false,
     canManageRoles: false,
+    canShareEvents: false,
     memberCount: 1,
   },
   push: vi.fn(),
@@ -102,7 +103,7 @@ describe('Native Group screens', () => {
     expect(JSON.stringify(texts)).not.toContain('Owner ID:');
     expect(JSON.stringify(texts)).not.toContain('person-123');
     const events = tree.findIndex(
-      element => element.props.accessibilityLabel === 'View Group shared Events'
+      element => element.props.accessibilityLabel === 'View events'
     );
     const tools = texts.indexOf('Group tools');
     expect(events).toBeGreaterThan(-1);
@@ -113,7 +114,19 @@ describe('Native Group screens', () => {
     vi.clearAllMocks();
     mocks.authenticated = false;
     mocks.group.canManageIdentity = false;
+    mocks.group.canShareEvents = false;
   });
+  it('opens the group-specific create screen only when event sharing is allowed', () => {
+    expect(
+      button(elements(GroupDetailScreen()), 'Create event')
+    ).toBeUndefined();
+    mocks.group.canShareEvents = true;
+    const create = button(elements(GroupDetailScreen()), 'Create event');
+    expect(create).toBeDefined();
+    (create?.props.onPress as () => void)();
+    expect(mocks.push).toHaveBeenCalledWith('/groups/group-123/create-event');
+  });
+
   it('shows only landing identity and carries the stable link into sign-in', () => {
     const tree = elements(GroupLandingScreen());
     expect(tree.some(element => element.props.children === 'Book club')).toBe(

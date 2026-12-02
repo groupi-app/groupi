@@ -426,12 +426,9 @@ describe('native Group invitations with production providers', () => {
       expect(
         Boolean(control(mounted!, 'Eligible Group members share Events'))
       ).toBe(!moderator);
-      expect(control(mounted!, 'View Group shared Events')).toBeDefined();
+      expect(control(mounted!, 'View events')).toBeDefined();
       await act(async () => {
-        (
-          control(mounted!, 'View Group shared Events').props
-            .onPress as () => void
-        )();
+        (control(mounted!, 'View events').props.onPress as () => void)();
       });
       expect(network.push).toHaveBeenCalledWith('/groups/group-123/events');
       await act(async () => mounted!.unmount());
@@ -446,9 +443,7 @@ describe('native Group invitations with production providers', () => {
       await act(async () => {
         mounted = renderer.create(screen(GroupDetailScreen));
       });
-      expect(control(mounted!, 'View Group shared Events').props.disabled).toBe(
-        true
-      );
+      expect(control(mounted!, 'View events').props.disabled).toBe(true);
       expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
         'groupEventAudiences/queries:listGroupSharedEvents'
       );

@@ -117,6 +117,27 @@ export function GroupDetailScreen() {
               accessibilityRole='header'
               className='text-lg font-semibold text-foreground'
             >
+              Events
+            </Text>
+            {group.canShareEvents ? (
+              <Button onPress={() => router.push(`/groups/${id}/create-event`)}>
+                Create event
+              </Button>
+            ) : null}
+            <Button
+              accessibilityLabel='View events'
+              variant='outline'
+              disabled={
+                group.joiningQuestionnaire?.canAccessMemberContent === false
+              }
+              onPress={() => router.push(`/groups/${id}/events`)}
+            >
+              View events
+            </Button>
+            <Text
+              accessibilityRole='header'
+              className='text-lg font-semibold text-foreground'
+            >
               People and invitations
             </Text>
             <Button
@@ -155,16 +176,6 @@ export function GroupDetailScreen() {
                 : 'View members'}
             </Button>
 
-            <Button
-              accessibilityLabel='View Group shared Events'
-              variant='outline'
-              disabled={
-                group.joiningQuestionnaire?.canAccessMemberContent === false
-              }
-              onPress={() => router.push(`/groups/${id}/events`)}
-            >
-              Shared Event logistics
-            </Button>
             <Text
               accessibilityRole='header'
               className='text-lg font-semibold text-foreground'

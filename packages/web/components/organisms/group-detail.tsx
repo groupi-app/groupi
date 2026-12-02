@@ -227,15 +227,15 @@ export function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
         </p>
       </div>
       <GroupJoiningQuestionnaire groupId={groupId} />
-      {group.joiningQuestionnaire?.canAccessMemberContent !== false && (
-        <ContentNavigation context='group' basePath={`/groups/${groupId}`} />
-      )}
       {group.joiningQuestionnaire?.canAccessMemberContent !== false ? (
-        <GroupSharedEvents groupId={groupId} />
+        <GroupSharedEvents groupId={groupId} canCreate={group.canShareEvents} />
       ) : (
         <p>
           Complete required Group onboarding to view shared Event logistics.
         </p>
+      )}
+      {group.joiningQuestionnaire?.canAccessMemberContent !== false && (
+        <ContentNavigation context='group' basePath={`/groups/${groupId}`} />
       )}
       {group.joiningQuestionnaire?.canAccessMemberContent !== false ||
       group.canManageMembers ? (

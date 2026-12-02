@@ -28,10 +28,11 @@ import {
   updatePotentialDateTimesForPerson,
 } from './writes';
 import { mutation } from '../_generated/server';
-import { v } from 'convex/values';
 import { requireAuth, requireEventRole } from '../auth';
 import { getOrComputeMemberCount } from '../lib/memberCount';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
+import { canShare, share } from '../groupEventAudiences/model';
+import { ConvexError, v } from 'convex/values';
 
 /**
  * Events mutations for the Convex backend
@@ -56,15 +57,31 @@ const permissionLevelValidator = v.union(
  * Create a new event
  */
 export const createEvent = mutation({
-  args: createEventArgs.fields,
+  args: { ...createEventArgs.fields, groupId: v.optional(v.id('groups')) },
   returns: v.object({
     eventId: v.id('events'),
     membershipId: v.id('memberships'),
     event: v.union(eventDocumentValidator, v.null()),
   }),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { groupId, ...args }) => {
     const { person } = await requireAuth(ctx);
-    return createEventForPerson(ctx, person._id, args);
+    if (!groupId) return createEventForPerson(ctx, person._id, args);
+    if (!(await canShare(ctx, groupId, person._id))) {
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message:
+          'You no longer have permission to share events with this group.',
+      });
+    }
+
+    // Both writes happen in the same transaction. A failed audience grant
+    // cannot leave an unshared event behind.
+    const result = await createEventForPerson(ctx, person._id, {
+      ...args,
+      visibility: 'PRIVATE',
+    });
+    await share(ctx, person._id, result.eventId, groupId);
+    return result;
   },
 });
 

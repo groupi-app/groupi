@@ -423,3 +423,84 @@ it('bounds selection to 100 Groups, keeps duplicate sharing idempotent and allow
     ).groups
   ).toHaveLength(100);
 });
+
+it('creates an event and its group audience together without inviting members', async () => {
+  vi.useFakeTimers();
+  const t = createTestInstance();
+  registerBetterAuth(t);
+  const owner = await createAuthAccount(t, 'quick-create-owner');
+  const member = await createAuthAccount(t, 'quick-create-member');
+  const outsider = await createAuthAccount(t, 'quick-create-outsider');
+  const groupId = await owner.auth.mutation(api.groups.mutations.createGroup, {
+    name: 'Picnic group',
+  });
+  const { inviteId } = await owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId, inviteePersonId: member.personId }
+  );
+  await member.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId,
+  });
+
+  for (const denied of [member, outsider]) {
+    await expect(
+      denied.auth.mutation(api.events.mutations.createEvent, {
+        groupId,
+        title: 'Forbidden event',
+      })
+    ).rejects.toThrow('permission to share events');
+  }
+  expect(await t.run(ctx => ctx.db.query('events').collect())).toEqual([]);
+  expect(
+    await t.run(ctx => ctx.db.query('groupEventAudiences').collect())
+  ).toEqual([]);
+
+  const { eventId } = await owner.auth.mutation(
+    api.events.mutations.createEvent,
+    {
+      groupId,
+      title: 'Group picnic',
+      visibility: 'PUBLIC',
+      timezone: 'America/New_York',
+    }
+  );
+  const result = await member.auth.query(
+    api.groupEventAudiences.queries.listGroupSharedEvents,
+    { groupId, paginationOpts: { cursor: null, numItems: 10 } }
+  );
+  expect(result.page).toEqual([
+    expect.objectContaining({
+      event: expect.objectContaining({ _id: eventId, title: 'Group picnic' }),
+      canWithdraw: false,
+    }),
+  ]);
+  await expect(
+    outsider.auth.query(api.events.queries.getEventLogistics, { eventId })
+  ).rejects.toThrow();
+  const stored = await t.run(async ctx => ({
+    event: await ctx.db.get(eventId),
+    memberships: await ctx.db.query('memberships').collect(),
+    invitations: await ctx.db.query('invites').collect(),
+  }));
+  expect(stored.event).toMatchObject({
+    visibility: 'PRIVATE',
+    timezone: 'America/New_York',
+  });
+  expect(stored.memberships).toEqual([
+    expect.objectContaining({ role: 'ORGANIZER', personId: owner.personId }),
+  ]);
+  expect(stored.invitations).toHaveLength(0);
+
+  await owner.auth.mutation(
+    api.groupEventAudiences.mutations.configureGroupEventSharing,
+    {
+      groupId,
+      policy: 'MEMBERS',
+    }
+  );
+  const reply = await member.auth.mutation(api.events.mutations.createEvent, {
+    groupId,
+    title: 'Member event',
+  });
+  expect(reply.event).toMatchObject({ creatorId: member.personId });
+});
