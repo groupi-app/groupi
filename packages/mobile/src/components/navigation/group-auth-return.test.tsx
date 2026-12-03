@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { act, createElement, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { getFunctionName } from 'convex/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 interface NativeNode {
@@ -43,12 +44,14 @@ const external = vi.hoisted(() => ({
   secureStore: new Map<string, string>(),
   completeOnboarding: vi.fn(),
   replace: vi.fn(),
+  getLinkingURL: vi.fn<() => string | null>(),
 }));
 vi.unmock('react');
 vi.unmock('convex/react');
 vi.unmock('convex/_generated/api');
 vi.unmock('@convex-dev/better-auth/react');
 vi.unmock('../../providers/convex-provider');
+vi.mock('expo-linking', () => ({ getLinkingURL: external.getLinkingURL }));
 vi.mock('expo-router', () => ({
   router: { replace: external.replace },
   useLocalSearchParams: () => external.route.params,
@@ -147,6 +150,97 @@ function follow(
     typeof destination === 'string' ? {} : (destination.params ?? {})
   ) as typeof external.route.params;
 }
+
+describe('Android public links at startup', () => {
+  const originalPlatform = Platform.OS;
+
+  beforeEach(() => {
+    Object.defineProperty(Platform, 'OS', { value: 'android' });
+    external.getLinkingURL.mockReset().mockReturnValue(null);
+    external.route = { pathname: '/', segments: [], params: {} };
+    external.session = {
+      isAuthenticated: false,
+      isLoading: false,
+      needsOnboarding: null,
+      user: null,
+    };
+  });
+
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { value: originalPlatform });
+  });
+
+  it.each([
+    ['groupi://g/group-123', '/g/group-123'],
+    ['https://www.groupi.gg/g/group-123', '/g/group-123'],
+    ['groupi://invite/invite-token', '/invite/invite-token'],
+  ])(
+    'opens %s before generic sign-in when the router is still at root',
+    async (url, path) => {
+      external.getLinkingURL.mockReturnValue(url);
+      let mounted: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(RootNavigator));
+      });
+
+      expect(mounted!.root.findByType('Redirect').props.href).toBe(path);
+      external.route = {
+        pathname: path,
+        segments: [path.split('/')[1]],
+        params: {},
+      };
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+      external.route = { pathname: '/', segments: [], params: {} };
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+        pathname: '/(auth)/sign-in',
+        params: { returnTo: '/' },
+      });
+      await act(async () => mounted!.unmount());
+    }
+  );
+
+  it.each([
+    null,
+    'https://untrusted.test/g/group-123',
+    'groupi://groups/group-123/settings',
+  ])(
+    'keeps the normal root sign-in when the startup intent is absent or not a public invitation (%s)',
+    async url => {
+      external.getLinkingURL.mockReturnValue(url);
+      let mounted: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(RootNavigator));
+      });
+
+      expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+        pathname: '/(auth)/sign-in',
+        params: { returnTo: '/' },
+      });
+      await act(async () => mounted!.unmount());
+    }
+  );
+
+  it('lets the active warm route win and discards the retained launch link before returning to root', async () => {
+    external.getLinkingURL.mockReturnValue('groupi://g/earlier-group');
+    external.route = { pathname: '/g/warm-group', segments: ['g'], params: {} };
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(RootNavigator));
+    });
+    expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+    external.route = { pathname: '/', segments: [], params: {} };
+    await act(async () => mounted!.update(screen(RootNavigator)));
+    expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+      pathname: '/(auth)/sign-in',
+      params: { returnTo: '/' },
+    });
+    await act(async () => mounted!.unmount());
+  });
+});
 
 describe('production Group auth return screens', () => {
   beforeEach(() => {
