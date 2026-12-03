@@ -177,8 +177,17 @@ export const join = internalMutation({
   returns: v.object({
     membershipId: v.id('memberships'),
     success: v.boolean(),
-    role: v.literal('ATTENDEE'),
-    rsvpStatus: v.literal('PENDING'),
+    role: v.union(
+      v.literal('ORGANIZER'),
+      v.literal('MODERATOR'),
+      v.literal('ATTENDEE')
+    ),
+    rsvpStatus: v.union(
+      v.literal('PENDING'),
+      v.literal('YES'),
+      v.literal('MAYBE'),
+      v.literal('NO')
+    ),
   }),
   handler: async (ctx, args) =>
     joinDiscoverableEventForPerson(ctx, args.personId, args.eventId),
