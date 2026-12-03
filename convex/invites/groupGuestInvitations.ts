@@ -11,7 +11,10 @@ import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
 import { livePerson } from '../groups/model';
 import { isEventComplete } from '../events/lifecycle';
 import { latestDepartureForPerson } from '../groupEvents/departures';
-import { hasGuestRecipientRestriction } from './groupGuestRecipients';
+import {
+  hasGuestRecipientRestriction,
+  guestRecipientExclusionGeneration,
+} from './groupGuestRecipients';
 import { hash } from '../lib/requestId';
 import { z } from '@hono/zod-openapi';
 
@@ -126,6 +129,31 @@ export const issue = internalMutation({
           .eq('operationId', operationId)
       )
       .unique();
+    const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: 'user',
+      where: [{ field: 'email', operator: 'eq', value: normalizedEmail }],
+    })) as AuthDoc<'user'> | null;
+    const recipient = previous?.recipientPersonId
+      ? await ctx.db.get(previous.recipientPersonId)
+      : user
+        ? await ctx.db
+            .query('persons')
+            .withIndex('by_user_id', q => q.eq('userId', user._id))
+            .unique()
+        : null;
+    const recipientId = previous?.recipientPersonId ?? recipient?._id;
+    const exclusionGeneration = recipientId
+      ? await guestRecipientExclusionGeneration(ctx, event.groupId, recipientId)
+      : 0;
+    if (
+      recipientId &&
+      (!(await livePerson(ctx, recipientId)) ||
+        (await hasGuestRecipientRestriction(ctx, event, recipientId)))
+    )
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Recipient is unavailable.',
+      });
     if (previous) {
       if (previous.payloadHash !== payloadHash)
         throw new ConvexError({
@@ -138,6 +166,12 @@ export const issue = internalMutation({
           message:
             'This invitation ended with the previous Event. Issue a fresh invitation.',
         });
+      if ((previous.exclusionGeneration ?? 0) !== exclusionGeneration)
+        throw new ConvexError({
+          code: 'INVITE_UNAVAILABLE',
+          message:
+            'This invitation ended with a community exclusion. Issue a fresh invitation.',
+        });
       return {
         inviteId: previous._id,
         token: previous.token,
@@ -148,25 +182,6 @@ export const issue = internalMutation({
       throw new ConvexError({
         code: 'VALIDATION_ERROR',
         message: 'Guest invitation expiry must be in the future.',
-      });
-    const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
-      model: 'user',
-      where: [{ field: 'email', operator: 'eq', value: normalizedEmail }],
-    })) as AuthDoc<'user'> | null;
-    const recipient = user
-      ? await ctx.db
-          .query('persons')
-          .withIndex('by_user_id', q => q.eq('userId', user._id))
-          .unique()
-      : null;
-    if (
-      recipient &&
-      (!(await livePerson(ctx, recipient._id)) ||
-        (await hasGuestRecipientRestriction(ctx, event, recipient._id)))
-    )
-      throw new ConvexError({
-        code: 'FORBIDDEN',
-        message: 'Recipient is unavailable.',
       });
     const departure = recipient
       ? await latestDepartureForPerson(ctx, event.groupId, recipient._id)
@@ -180,6 +195,7 @@ export const issue = internalMutation({
       token,
       policyEpoch: event.guestPolicyEpoch ?? 0,
       invitationEpoch: event.guestInvitationEpoch ?? 0,
+      exclusionGeneration,
       recipientEmail: normalizedEmail,
       recipientPersonId: user?.emailVerified ? recipient?._id : undefined,
       departureId: departure?._id,

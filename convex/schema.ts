@@ -1138,6 +1138,7 @@ export default defineSchema({
     token: v.string(),
     policyEpoch: v.number(),
     invitationEpoch: v.optional(v.number()),
+    exclusionGeneration: v.optional(v.number()),
     recipientEmail: v.string(),
     recipientPersonId: v.optional(v.id('persons')),
     departureId: v.optional(v.id('groupMembershipDepartures')),
