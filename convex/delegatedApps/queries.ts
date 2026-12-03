@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { query } from '../_generated/server';
 import { getCurrentPerson } from '../auth';
+import { rememberedConsent } from './rememberedConsent';
 import {
   app,
   clientType,
@@ -49,6 +50,8 @@ export const getConsentRequest = query({
       }),
       events: v.array(v.object({ _id: v.id('events'), title: v.string() })),
       expiresAt: v.number(),
+      canResume: v.boolean(),
+      forceLogin: v.boolean(),
     })
   ),
   handler: async (ctx, args) => {
@@ -110,6 +113,10 @@ export const getConsentRequest = query({
       },
       events,
       expiresAt: request.expiresAt,
+      canResume: Boolean(
+        await rememberedConsent(ctx, request, auth.person._id)
+      ),
+      forceLogin: request.forceLogin ?? false,
     };
   },
 });

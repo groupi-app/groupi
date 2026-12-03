@@ -11,6 +11,7 @@
       "codex/release-lock-resolution": false,
       "codex/portal-learning-spec": false,
       "codex/red-room-status-return": false,
+      "codex/remember-saved-consent-test": false,
       "fix/web-consent-profile": false,
       "codex/group-approval-notification-route": false,
       "codex/event-description-invite-timezone": false
