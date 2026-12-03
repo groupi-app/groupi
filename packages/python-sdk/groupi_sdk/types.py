@@ -103,7 +103,7 @@ class UpdateRsvpRequest(TypedDict):
 class AvailabilityGridResponse(TypedDict):
     eventId: str
     potentialDates: list[AvailabilityGridEntry]
-    userMembershipId: str
+    userMembershipId: str | None
 
 class AvailabilityGridEntry(TypedDict):
     potentialDateTime: PotentialDateTime
