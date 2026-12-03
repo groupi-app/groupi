@@ -56,6 +56,28 @@ export const expulsionResult = v.object({
     )
   ),
 });
+/** Capture one indexed page per transaction; cleanup cannot finish before discovery. */
+async function ownedGroupEventPage(
+  ctx: MutationCtx,
+  groupId: Id<'groups'>,
+  now: number,
+  cursor: string | null
+) {
+  const page = await ctx.db
+    .query('events')
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))
+    .paginate({ numItems: 100, cursor });
+  return {
+    eventIds: page.page
+      .filter(
+        event => event.category === 'GROUP' && !isEventComplete(event, now)
+      )
+      .map(event => event._id),
+    cursor: page.continueCursor,
+    done: page.isDone,
+  };
+}
+
 async function requireGroupEventManagerDemotion(
   ctx: MutationCtx,
   groupId: Id<'groups'>,
@@ -131,11 +153,16 @@ export async function expelForPerson(
     else if (actor?.role !== 'ORGANIZER')
       conflicts.push({ eventId: event._id, code: 'EVENT_AUTHORITY_REQUIRED' });
   }
+  const ownedPage = await ownedGroupEventPage(ctx, input.groupId, now, null);
+  for (const eventId of ownedPage.eventIds)
+    if (!eventIds.includes(eventId)) eventIds.push(eventId);
   const generation = (existing?.generation ?? 0) + 1;
   const cleanup = conflicts.length
     ? ('blocked' as const)
     : ('pending' as const);
   const record = {
+    ownedEventCursor: ownedPage.cursor,
+    ownedEventScanComplete: ownedPage.done,
     groupId: input.groupId,
     personId: input.personId,
     actorId,
@@ -321,6 +348,18 @@ export async function resolveForPerson(
     .withIndex('by_groupId', q => q.eq('groupId', input.groupId))) {
     if (!eventIds.includes(link.eventId)) eventIds.push(link.eventId);
   }
+  const ownedPage = record.ownedEventScanComplete
+    ? null
+    : await ownedGroupEventPage(
+        ctx,
+        input.groupId,
+        now,
+        record.ownedEventCursor ?? null
+      );
+  for (const eventId of ownedPage?.eventIds ?? [])
+    if (!eventIds.includes(eventId)) eventIds.push(eventId);
+  const ownedEventScanComplete =
+    ownedPage?.done ?? record.ownedEventScanComplete ?? false;
   const events: NonNullable<Infer<typeof expulsionResult>['events']> = [];
   const conflicts: Infer<typeof expulsionResult>['conflicts'] = [];
   let writes = 0;
@@ -378,7 +417,8 @@ export async function resolveForPerson(
         'Resume cleanup before reinstatement; existing participation or invitations would regain access.'
       );
     let code: string | undefined;
-    if (target?.role === 'ORGANIZER') code = 'PROTECTED_ORGANIZER';
+    if (target?.role === 'ORGANIZER' && event.category !== 'GROUP')
+      code = 'PROTECTED_ORGANIZER';
     else {
       try {
         await requireWriteRole(ctx, eventId, actorId, 'ORGANIZER');
@@ -416,6 +456,7 @@ export async function resolveForPerson(
   if (
     action === 'reinstate' &&
     (record.cleanup !== 'complete' ||
+      !ownedEventScanComplete ||
       membership ||
       groupInvites.some(i => i.status === 'PENDING'))
   )
@@ -441,10 +482,12 @@ export async function resolveForPerson(
   }
   const cleanup = conflicts.length
     ? ('blocked' as const)
-    : events.some(e => e.state === 'pending')
+    : !ownedEventScanComplete || events.some(e => e.state === 'pending')
       ? ('pending' as const)
       : ('complete' as const);
   await ctx.db.patch(record._id, {
+    ownedEventCursor: ownedPage?.cursor ?? record.ownedEventCursor,
+    ownedEventScanComplete,
     eventIds,
     events,
     conflicts,

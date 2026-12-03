@@ -564,6 +564,8 @@ export default defineSchema({
     .index('by_person', ['personId'])
     .index('by_actor', ['actorId']),
   communityExclusions: defineTable({
+    ownedEventCursor: v.optional(v.string()),
+    ownedEventScanComplete: v.optional(v.boolean()),
     groupId: v.id('groups'),
     personId: v.id('persons'),
     actorId: v.optional(v.id('persons')),
