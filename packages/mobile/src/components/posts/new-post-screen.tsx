@@ -75,7 +75,7 @@ export function NewPostScreen({ eventId, groupId }: PostParent) {
   const canCreatePost = groupId
     ? !!group && group.joiningQuestionnaire?.canAccessMemberContent !== false
     : canCreatePosts(
-        eventHeader?.userMembership.role,
+        eventHeader?.effectiveRole ?? eventHeader?.userMembership?.role,
         eventHeader?.permissions
       );
 

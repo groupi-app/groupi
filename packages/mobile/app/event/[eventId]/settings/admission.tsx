@@ -23,7 +23,8 @@ export default function EventAdmissionSettingsScreen() {
         <Text className='mt-4 text-muted-foreground'>
           Loading admission settings…
         </Text>
-      ) : header.userMembership.role !== 'ORGANIZER' ? (
+      ) : (header.effectiveRole ?? header.userMembership?.role) !==
+        'ORGANIZER' ? (
         <Text className='mt-4 text-foreground'>
           Only the event organizer can change admission.
         </Text>

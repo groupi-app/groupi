@@ -28,8 +28,9 @@ export default function EventDetailScreen() {
   const headerData = useQuery(api.events.queries.getEventHeader, {
     eventId: typedEventId,
   });
+  const role = headerData?.effectiveRole ?? headerData?.userMembership?.role;
   const canViewMembers = canRoleViewAttendeeList(
-    headerData?.userMembership.role,
+    role,
     headerData?.permissions.viewAttendeeList
   );
   const membersData = useQuery(
@@ -37,7 +38,6 @@ export default function EventDetailScreen() {
     canViewMembers ? { eventId: typedEventId } : 'skip'
   );
   const addons = useEventAddons(eventId);
-  const role = headerData?.userMembership.role;
   const permissions = {
     canManage: role === 'ORGANIZER' || role === 'MODERATOR',
     canDelete: role === 'ORGANIZER',
@@ -77,8 +77,8 @@ export default function EventDetailScreen() {
     <SafeAreaView className='flex-1 bg-background'>
       <EventContentFeed
         eventId={typedEventId}
-        currentPersonId={headerData.userMembership.person._id}
-        userRole={headerData.userMembership.role}
+        currentPersonId={headerData.viewerPersonId}
+        userRole={headerData.effectiveRole}
         eventPermissions={headerData.permissions}
         header={
           <View>
@@ -98,19 +98,22 @@ export default function EventDetailScreen() {
                 eventId={eventId}
                 canManage={permissions?.canManage ?? false}
                 canInvite={canInviteMembers(
-                  headerData.userMembership.role,
+                  headerData.effectiveRole,
                   headerData.permissions
                 )}
               />
             ) : null}
 
-            <EventOwnershipTransfer
-              eventId={typedEventId}
-              personId={headerData.userMembership.person._id}
-              members={membersData?.event.memberships ?? []}
-            />
+            {headerData.userMembership &&
+            headerData.event.category !== 'GROUP' ? (
+              <EventOwnershipTransfer
+                eventId={typedEventId}
+                personId={headerData.viewerPersonId}
+                members={membersData?.event.memberships ?? []}
+              />
+            ) : null}
 
-            {addons && addons.length > 0 ? (
+            {headerData.userMembership && addons && addons.length > 0 ? (
               <EventParticipationFeatures addons={addons} eventId={eventId} />
             ) : null}
           </View>

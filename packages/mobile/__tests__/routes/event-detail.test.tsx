@@ -87,6 +87,8 @@ describe('event detail feed', () => {
       if (query === 'getEventHeader') {
         return {
           event: { _id: 'event-123', title: 'Launch Party' },
+          effectiveRole: 'ORGANIZER',
+          viewerPersonId: 'person-current',
           userMembership: {
             role: 'ORGANIZER',
             person: { _id: 'person-current' },
@@ -128,6 +130,39 @@ describe('event detail feed', () => {
     );
     expect(
       header.some(element => element.props.accessibilityLabel === 'Event polls')
+    ).toBe(false);
+  });
+
+  it('shows manager controls without attendance or participation controls for an unjoined Group manager', () => {
+    mocks.useQuery.mockImplementation((query: string) => {
+      if (query === 'getEventHeader')
+        return {
+          event: { _id: 'event-123', title: 'Group Event', category: 'GROUP' },
+          effectiveRole: 'ORGANIZER',
+          viewerPersonId: 'person-current',
+          userMembership: null,
+          permissions: {
+            createPosts: 'EVERYONE',
+            inviteMembers: 'MODERATOR',
+            viewAttendeeList: 'EVERYONE',
+          },
+        };
+      return { event: { memberships: [] } };
+    });
+    const feed = elements(EventDetailScreen()).find(
+      element => element.type === 'EventContentFeed'
+    );
+    expect(feed?.props.currentPersonId).toBe('person-current');
+    expect(feed?.props.userRole).toBe('ORGANIZER');
+    const header = elements(feed?.props.header as ReactNode);
+    expect(
+      header.find(element => element.type === 'EventHeader')?.props.permissions
+    ).toMatchObject({ canManage: true, canEdit: true });
+    expect(
+      header.some(element => element.type === 'EventParticipationFeatures')
+    ).toBe(false);
+    expect(
+      header.some(element => element.props.personId === 'person-current')
     ).toBe(false);
   });
 });
