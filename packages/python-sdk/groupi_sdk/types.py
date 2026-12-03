@@ -705,11 +705,11 @@ class Object6bb7463cee3b(TypedDict):
     imageUrl: str | None
     organizer: Object78716c45d186 | None
 
-class Object1d3bbf168039(TypedDict):
+class Object3db123563dcc(TypedDict):
     membershipId: str
     success: bool
-    role: Literal['ATTENDEE']
-    rsvpStatus: Literal['PENDING']
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['PENDING', 'YES', 'MAYBE', 'NO']
 
 class Objecte5a809dc5829(TypedDict):
     eventId: str
