@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { internalMutation } from '../_generated/server';
 import type { MutationCtx } from '../_generated/server';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
 import { isEventComplete } from '../events/lifecycle';
@@ -62,42 +62,12 @@ export const run = internalMutation({
           joinedAt: membership._creationTime,
           retiredAt: departure.endedAt,
         });
-      const relatedRows = await Promise.all([
-        ctx.db
-          .query('availabilities')
-          .withIndex('by_membership', q => q.eq('membershipId', membership._id))
-          .take(availabilityBatchSize + 1),
-        ctx.db
-          .query('addonOptOuts')
-          .withIndex('by_person_event_addon', q =>
-            q
-              .eq('personId', membership.personId)
-              .eq('eventId', membership.eventId)
-          )
-          .take(availabilityBatchSize + 1),
-        ctx.db
-          .query('reminderOptOuts')
-          .withIndex('by_person_event', q =>
-            q
-              .eq('personId', membership.personId)
-              .eq('eventId', membership.eventId)
-          )
-          .take(availabilityBatchSize + 1),
-      ]);
-      for (const rows of relatedRows)
-        for (const row of rows.slice(0, availabilityBatchSize))
-          await ctx.db.delete(row._id);
-      if (relatedRows.some(rows => rows.length > availabilityBatchSize)) {
+      if (!(await retireMembershipData(ctx, membership))) {
         await ctx.scheduler.runAfter(0, internal.groupEvents.retirement.run, {
           departureId,
         });
         return null;
       }
-      if (event)
-        await dispatchAddonLifecycle(ctx, event._id, 'onMemberLeft', {
-          personId: membership.personId,
-        });
-      await ctx.db.delete(membership._id);
     }
     const complete = registrations.length <= registrationBatchSize;
     await ctx.db.patch(departureId, {
@@ -121,4 +91,49 @@ export async function removeParticipationHistoryForEvent(
     .query('groupEventParticipationHistory')
     .withIndex('by_eventId', q => q.eq('eventId', eventId)))
     await ctx.db.delete(record._id);
+  for await (const job of ctx.db
+    .query('groupEventGuestRetirements')
+    .withIndex('by_eventId', q => q.eq('eventId', eventId)))
+    await ctx.db.delete(job._id);
+  for await (const invitation of ctx.db
+    .query('groupEventGuestInvites')
+    .withIndex('by_event', q => q.eq('eventId', eventId)))
+    await ctx.db.delete(invitation._id);
+}
+
+/** The caller fences and archives the exact registration in the same transaction. */
+export async function retireMembershipData(
+  ctx: MutationCtx,
+  membership: Doc<'memberships'>
+) {
+  const relatedRows = await Promise.all([
+    ctx.db
+      .query('availabilities')
+      .withIndex('by_membership', q => q.eq('membershipId', membership._id))
+      .take(availabilityBatchSize + 1),
+    ctx.db
+      .query('addonOptOuts')
+      .withIndex('by_person_event_addon', q =>
+        q.eq('personId', membership.personId).eq('eventId', membership.eventId)
+      )
+      .take(availabilityBatchSize + 1),
+    ctx.db
+      .query('reminderOptOuts')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', membership.personId).eq('eventId', membership.eventId)
+      )
+      .take(availabilityBatchSize + 1),
+  ]);
+  for (const rows of relatedRows)
+    for (const row of rows.slice(0, availabilityBatchSize))
+      await ctx.db.delete(row._id);
+  if (relatedRows.some(rows => rows.length > availabilityBatchSize))
+    return false;
+  const event = await ctx.db.get(membership.eventId);
+  if (event)
+    await dispatchAddonLifecycle(ctx, event._id, 'onMemberLeft', {
+      personId: membership.personId,
+    });
+  await ctx.db.delete(membership._id);
+  return true;
 }
