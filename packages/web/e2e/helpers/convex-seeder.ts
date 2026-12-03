@@ -108,41 +108,6 @@ export class ConvexSeeder {
   }
 
   /**
-   * Get the last magic link sent to an email (for testing).
-   * Returns null if no verification found.
-   * @deprecated Use createMagicLinkToken instead to avoid email sending.
-   */
-  async getLastMagicLink(email: string): Promise<string | null> {
-    const result = await this.client.query(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      'e2e/mutations:getLastMagicLink' as any,
-      { fixtureKey: this.fixtureKey, email }
-    );
-
-    return result?.url ?? null;
-  }
-
-  /**
-   * Poll for magic link with retries.
-   * Waits for verification record to be created and returns the URL.
-   * @deprecated Use createMagicLinkToken instead to avoid email sending.
-   */
-  async waitForMagicLink(
-    email: string,
-    maxAttempts: number = 15,
-    delayMs: number = 500
-  ): Promise<string | null> {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const url = await this.getLastMagicLink(email);
-      if (url) {
-        return url;
-      }
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-    }
-    return null;
-  }
-
-  /**
    * Create a test event.
    */
   async createEvent(data: {

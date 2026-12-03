@@ -26,6 +26,21 @@ import type { Id } from '../_generated/dataModel';
 // Guard to prevent usage in non-test environments
 const MIN_FIXTURE_KEY_LENGTH = 32;
 const MOBILE_LOGIN_CODE_PREFIX = 'mobile_e2e_';
+const MAGIC_LINK_FIXTURE_PREFIX = 'web_e2e_';
+
+// Matches Better Auth 1.6.13's Magic Link hashed-token storage for fixtures.
+export async function hashMagicLinkFixtureToken(
+  token: string
+): Promise<string> {
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(token)
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
 
 function assertE2EEnabled() {
   if (process.env.E2E_TESTING !== 'true') {
@@ -438,20 +453,14 @@ export const createMagicLinkToken = mutation({
 
     const now = Date.now();
 
-    // Generate a random token (32 chars, alphanumeric)
-    const chars =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let token = '';
-    for (let i = 0; i < 32; i++) {
-      token += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    const token = createOpaqueToken(MAGIC_LINK_FIXTURE_PREFIX);
 
-    // Create verification record in Better Auth format
+    // The link carries the original token; Better Auth looks up its hash.
     await ctx.runMutation(components.betterAuth.adapter.create, {
       input: {
         model: 'verification',
         data: {
-          identifier: token,
+          identifier: await hashMagicLinkFixtureToken(token),
           value: JSON.stringify({ email }),
           expiresAt: now + 15 * 60 * 1000, // 15 minutes
           createdAt: now,
@@ -498,78 +507,6 @@ export const debugVerifications = query({
 
     const verifications: AuthDoc<'verification'>[] = result.page;
     return verifications;
-  },
-});
-
-/**
- * Get the last magic link sent to an email (for testing).
- * Queries the Better Auth verification table to find the most recent token.
- *
- * Structure of Better Auth verification records:
- * - identifier: Random token string used for lookup
- * - value: JSON string like '{"email":"user@example.com"}'
- * - expiresAt: Expiration timestamp
- * - createdAt: Creation timestamp
- */
-export const getLastMagicLink = query({
-  args: {
-    fixtureKey: v.string(),
-    email: v.string(),
-  },
-  returns: v.union(v.null(), v.object({ url: v.string() })),
-  handler: async (ctx, { fixtureKey, email }) => {
-    assertFixtureAccess(fixtureKey);
-
-    // Query all recent verifications
-    const result = await ctx.runQuery(components.betterAuth.adapter.findMany, {
-      model: 'verification' as const,
-      where: [],
-      paginationOpts: {
-        cursor: null,
-        numItems: 50,
-      },
-    });
-
-    const verifications: AuthDoc<'verification'>[] = result.page;
-
-    // Find verification matching the email
-    const now = Date.now();
-    type VerificationRecord = {
-      identifier: string;
-      value: string;
-      expiresAt: number;
-      createdAt: number;
-    };
-
-    const matchingVerifications = verifications
-      .filter((v: VerificationRecord) => {
-        // Check if not expired
-        if (v.expiresAt <= now) return false;
-
-        // Parse the value field to extract email
-        try {
-          const parsed = JSON.parse(v.value);
-          return parsed.email === email;
-        } catch {
-          return false;
-        }
-      })
-      .sort(
-        (a: VerificationRecord, b: VerificationRecord) =>
-          b.createdAt - a.createdAt
-      );
-
-    if (matchingVerifications.length === 0) {
-      return null;
-    }
-
-    const valid = matchingVerifications[0] as VerificationRecord;
-
-    // The verification token is the 'identifier' field, not 'value'
-    const baseUrl = process.env.SITE_URL || 'http://localhost:3000';
-    return {
-      url: `${baseUrl}/api/auth/magic-link/verify?token=${valid.identifier}`,
-    };
   },
 });
 
@@ -796,6 +733,14 @@ export const cleanupTestData = mutation({
   handler: async (ctx, args) => {
     assertFixtureAccess(args.fixtureKey);
 
+    const verificationIdentifiers = await Promise.all(
+      (args.verificationIdentifiers ?? []).map(identifier =>
+        identifier.startsWith(MAGIC_LINK_FIXTURE_PREFIX)
+          ? hashMagicLinkFixtureToken(identifier)
+          : identifier
+      )
+    );
+
     // Recover fixture presence even when its parent/person was already removed.
     // Normalize by table first: placeholders and cross-table IDs never become rooms.
     const fixturePresence = new Presence(components.presence);
@@ -974,7 +919,7 @@ export const cleanupTestData = mutation({
       }
     }
 
-    for (const identifier of args.verificationIdentifiers ?? []) {
+    for (const identifier of verificationIdentifiers) {
       const verification = await ctx.runQuery(
         components.betterAuth.adapter.findOne,
         {
@@ -1076,7 +1021,7 @@ export const cleanupTestData = mutation({
         throw new Error('E2E fixture cleanup was incomplete');
       }
     }
-    for (const identifier of args.verificationIdentifiers ?? []) {
+    for (const identifier of verificationIdentifiers) {
       const verification = await ctx.runQuery(
         components.betterAuth.adapter.findOne,
         {
