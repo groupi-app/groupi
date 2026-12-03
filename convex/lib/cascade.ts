@@ -5,6 +5,7 @@ import { removeAudiencesForEvent } from '../groupEventAudiences/cleanup';
 import { deleteEventTransfers } from '../eventTransfers/cleanup';
 import { deleteEventApplications } from '../eventApplications/cleanup';
 import { deleteOrganizerOffersForEvent } from '../groupEvents/organizerCleanup';
+import { removeParticipationHistoryForEvent } from '../groupEvents/retirement';
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
@@ -17,6 +18,7 @@ export async function cascadeDeleteEventData(
   await removeToolsForEvent(ctx, eventId);
   await deleteEventTransfers(ctx, eventId);
   await deleteOrganizerOffersForEvent(ctx, eventId);
+  await removeParticipationHistoryForEvent(ctx, eventId);
   await removeAudiencesForEvent(ctx, eventId);
 
   const [

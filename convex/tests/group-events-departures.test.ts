@@ -1,9 +1,15 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { createTestInstance } from './test_helpers';
 
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
+
 async function fixture() {
+  vi.useFakeTimers();
   const t = createTestInstance();
   registerBetterAuth(t);
   const owner = await createAuthAccount(t, 'departure-owner');
