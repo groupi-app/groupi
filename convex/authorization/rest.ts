@@ -1,3 +1,4 @@
+import { getOrComputeMemberCount } from '../lib/memberCount';
 import { checkBoundedAttachments, attachIntegrationFiles } from './uploads';
 import { attendanceMember } from '../availability/contracts';
 import { contentSummary, contentDetail } from '../discussion/rest';
@@ -276,7 +277,12 @@ export const execute = internalMutation({
               q.eq('personId', grant.grantorPersonId).eq('eventId', id)
             )
             .unique();
-          if (membership)
+          if (membership) {
+            const sourceEvent = await ctx.db.get(id);
+            const memberCount =
+              sourceEvent?.category === 'GROUP'
+                ? await getOrComputeMemberCount(ctx, id, sourceEvent)
+                : (sourceEvent?.memberCount ?? 0);
             events.push({
               id: event.id,
               title: event.title,
@@ -287,12 +293,13 @@ export const execute = internalMutation({
               chosenEndDateTime: event.chosenEndDateTime,
               createdAt: event.createdAt,
               updatedAt: event.updatedAt,
-              memberCount: (await ctx.db.get(id))?.memberCount ?? 0,
+              memberCount,
               userRole:
                 principal.kind === 'integration' ? null : membership.role,
               userRsvpStatus:
                 principal.kind === 'integration' ? null : membership.rsvpStatus,
             });
+          }
         }
       }
       data = events;
