@@ -8,6 +8,20 @@ import { isGroupExcludedForPerson } from '../groups/exclusions';
 import { latestDepartureForPerson } from '../groupEvents/departures';
 import { isEventComplete } from '../events/lifecycle';
 
+export async function guestRecipientExclusionGeneration(
+  ctx: QueryCtx | MutationCtx,
+  groupId: Id<'groups'>,
+  personId: Id<'persons'>
+) {
+  const exclusion = await ctx.db
+    .query('communityExclusions')
+    .withIndex('by_group_person', q =>
+      q.eq('groupId', groupId).eq('personId', personId)
+    )
+    .unique();
+  return exclusion?.generation ?? 0;
+}
+
 export async function hasGuestRecipientRestriction(
   ctx: QueryCtx | MutationCtx,
   event: Doc<'events'>,
@@ -52,6 +66,11 @@ export const bindForPerson = internalMutation({
       return { bound: false };
     if (!(await ctx.db.get(event.groupId))) return { bound: false };
     if (await hasGuestRecipientRestriction(ctx, event, personId))
+      return { bound: false };
+    if (
+      (invitation.exclusionGeneration ?? 0) !==
+      (await guestRecipientExclusionGeneration(ctx, event.groupId, personId))
+    )
       return { bound: false };
     const departure = await latestDepartureForPerson(
       ctx,

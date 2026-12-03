@@ -86,6 +86,11 @@ function fixture(data: Record<string, unknown>) {
               .map(group => ({ groupId: group._id, name: group.name })) ?? [],
         };
       }
+      if (
+        name === 'groupEvents/discovery:listOwnedGroupEvents' &&
+        !(name in data)
+      )
+        return { page: [], isDone: true, continueCursor: '' };
       if (!(name in data)) throw new Error(`Unexpected query ${name}`);
       return data[name];
     },
@@ -259,6 +264,11 @@ it('pages shared logistics without participant queries or unsupported admission 
     onUpdate: () => () => {},
     journal: () => undefined,
     localQueryResult: () => {
+      if (
+        getFunctionName(args[0]) ===
+        'groupEvents/discovery:listOwnedGroupEvents'
+      )
+        return { page: [], isDone: true, continueCursor: '' };
       expect(getFunctionName(args[0])).toBe(
         'groupEventAudiences/queries:listGroupSharedEvents'
       );
@@ -449,6 +459,7 @@ it('opens the safe viewer route from Group logistics without mounting participat
       .mock.calls.every(([ref]) =>
         [
           'groupEventAudiences/queries:listGroupSharedEvents',
+          'groupEvents/discovery:listOwnedGroupEvents',
           'events/queries:getEventLogistics',
         ].includes(getFunctionName(ref))
       )
@@ -548,4 +559,50 @@ it('links event creators from the events section to the group-specific form', ()
     'href',
     '/create/group/group-one'
   );
+});
+
+it('shows owned Group plans in the existing section without a Stop sharing action', async () => {
+  const { client, mutation } = fixture({
+    'groupEvents/discovery:listOwnedGroupEvents': {
+      page: [
+        {
+          event: {
+            _id: 'owned-one',
+            title: 'Group gathering',
+            location: null,
+            chosenDateTime: null,
+            timezone: 'UTC',
+          },
+          entryAction: 'JOIN',
+        },
+      ],
+      isDone: true,
+      continueCursor: '',
+    },
+    'groupEventAudiences/queries:listGroupSharedEvents': {
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    },
+  });
+  const mounted = render(
+    <ConvexProvider client={client}>
+      <GroupSharedEvents groupId={groupId} />
+    </ConvexProvider>
+  );
+  expect(
+    screen.getAllByRole('heading', { name: 'Upcoming events' })
+  ).toHaveLength(1);
+  expect(screen.getByRole('link', { name: /Group gathering/ })).toHaveAttribute(
+    'href',
+    '/event/owned-one/preview'
+  );
+  expect(
+    screen.queryByRole('button', {
+      name: /Actions for|Stop sharing|Next shared events/,
+    })
+  ).not.toBeInTheDocument();
+  expect(mutation).not.toHaveBeenCalled();
+  mounted.unmount();
+  await client.close();
 });
