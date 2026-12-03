@@ -1,4 +1,5 @@
 import { invalidateGroupDiscordEnrollment } from '../groupDiscord/eligibility';
+import { recordGroupMembershipDeparture } from '../groupEvents/departures';
 import { paginationResultValidator } from 'convex/server';
 import { resetPreferenceFor } from './announcementPreferenceModel';
 import { v, type Infer } from 'convex/values';
@@ -137,6 +138,8 @@ export async function expelForPerson(
   };
   if (existing) await ctx.db.replace(existing._id, record);
   else await ctx.db.insert('communityExclusions', record);
+  const membership = await membershipFor(ctx, input.groupId, input.personId);
+  if (membership) await recordGroupMembershipDeparture(ctx, membership);
   await invalidateGroupDiscordEnrollment(
     ctx,
     input.groupId,
@@ -394,6 +397,7 @@ export async function resolveForPerson(
   if (action === 'resume') {
     await resetPreferenceFor(ctx, input.groupId, input.personId);
     if (membership) {
+      await recordGroupMembershipDeparture(ctx, membership);
       await ctx.db.delete(membership._id);
       await ctx.db.patch(group._id, {
         memberCount: Math.max(0, group.memberCount - 1),

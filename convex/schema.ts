@@ -681,6 +681,14 @@ export default defineSchema({
     .index('by_personId', ['personId'])
     .index('by_groupId_and_personId', ['groupId', 'personId'])
     .index('by_groupId_and_role', ['groupId', 'role']),
+  groupMembershipDepartures: defineTable({
+    groupId: v.id('groups'),
+    personId: v.id('persons'),
+    groupMembershipId: v.id('groupMemberships'),
+    endedAt: v.number(),
+  })
+    .index('by_groupMembershipId', ['groupMembershipId'])
+    .index('by_groupId_and_personId', ['groupId', 'personId']),
   // Private saved selections contain stable identities, never profile snapshots.
   inviteLists: defineTable({
     creatorId: v.id('persons'),
