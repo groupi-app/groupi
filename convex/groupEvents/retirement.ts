@@ -3,6 +3,7 @@ import { internalMutation } from '../_generated/server';
 import type { MutationCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
+import { removeDeletedGroupHistoryForEvent } from './deletionHistory';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
 import { isEventComplete } from '../events/lifecycle';
 
@@ -87,6 +88,7 @@ export async function removeParticipationHistoryForEvent(
   ctx: MutationCtx,
   eventId: Id<'events'>
 ) {
+  await removeDeletedGroupHistoryForEvent(ctx, eventId);
   for await (const record of ctx.db
     .query('groupEventParticipationHistory')
     .withIndex('by_eventId', q => q.eq('eventId', eventId))) {

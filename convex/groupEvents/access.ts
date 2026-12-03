@@ -6,6 +6,7 @@ import { isGroupBanned, membershipFor } from '../groups/policy';
 import { isEventComplete } from '../events/lifecycle';
 import { departureForMembership } from './departures';
 import { groupMembershipBridgesGuest } from './guestBridge';
+import { canReadDeletedGroupGuestHistory } from './deletionHistory';
 import { hasCurrentGroupGuestParticipation } from './guestAccess';
 
 type ReadCtx = QueryCtx | MutationCtx;
@@ -136,7 +137,10 @@ async function canReadCompletedGuestHistory(
   membership: Doc<'memberships'> | null
 ) {
   if (membership?.groupGuestInviteId) {
-    if (await hasCurrentGroupGuestParticipation(ctx, event, membership))
+    if (
+      (await hasCurrentGroupGuestParticipation(ctx, event, membership)) ||
+      (await canReadDeletedGroupGuestHistory(ctx, event, membership))
+    )
       return true;
     const invitation = await ctx.db.get(membership.groupGuestInviteId);
     if (

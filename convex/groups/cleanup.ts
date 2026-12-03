@@ -1,5 +1,8 @@
 import { removeForGroup as removePostsForGroup } from '../groupPosts/model';
 import { recordGroupMembershipDeparture } from '../groupEvents/departures';
+import { saveDeletedGroupHistoryRestriction } from '../groupEvents/deletionHistory';
+import { latestDepartureForPerson } from '../groupEvents/departures';
+import { canAccessGroupMemberContent } from './contentAccess';
 import { operationError } from './operationReceipts';
 import { removeAudiencesForGroup } from '../groupEventAudiences/cleanup';
 
@@ -15,7 +18,8 @@ import { removeTransfersForGroup } from '../groupTransfers/cleanup';
 /** All Group-producing slices extend this atomic retirement boundary. Independent Events are not Group data. */
 export async function cascadeDeleteGroupData(
   ctx: MutationCtx,
-  groupId: Id<'groups'>
+  groupId: Id<'groups'>,
+  preserveEventHistory = false
 ) {
   const exclusions = await ctx.db
     .query('communityExclusions')
@@ -26,7 +30,18 @@ export async function cascadeDeleteGroupData(
       'CLEANUP_REQUIRED',
       'Resolve cleanup and explicitly reinstate active community exclusions before deleting this Group.'
     );
-  for (const exclusion of exclusions) await ctx.db.delete(exclusion._id);
+  for (const exclusion of exclusions) {
+    if (preserveEventHistory)
+      await saveDeletedGroupHistoryRestriction(
+        ctx,
+        groupId,
+        exclusion.personId,
+        {
+          exclusionGeneration: exclusion.generation,
+        }
+      );
+    await ctx.db.delete(exclusion._id);
+  }
   for await (const audit of ctx.db
     .query('communityExclusionAudit')
     .withIndex('by_group', q => q.eq('groupId', groupId)))
@@ -34,6 +49,29 @@ export async function cascadeDeleteGroupData(
   for await (const membership of ctx.db
     .query('groupMemberships')
     .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
+    if (preserveEventHistory) {
+      const departure = await latestDepartureForPerson(
+        ctx,
+        groupId,
+        membership.personId
+      );
+      await saveDeletedGroupHistoryRestriction(
+        ctx,
+        groupId,
+        membership.personId,
+        {
+          hadGroupMembership: true,
+          priorDepartureId: departure?._id,
+          memberContentDenied:
+            membership.role === 'MEMBER' &&
+            !(await canAccessGroupMemberContent(
+              ctx,
+              groupId,
+              membership.personId
+            )),
+        }
+      );
+    }
     await recordGroupMembershipDeparture(ctx, membership);
     await ctx.db.delete(membership._id);
   }
@@ -41,7 +79,7 @@ export async function cascadeDeleteGroupData(
   await removePostsForGroup(ctx, groupId);
   await removeInvitationsForGroup(ctx, groupId);
   await removeAudiencesForGroup(ctx, groupId);
-  await removeModerationForGroup(ctx, groupId);
+  await removeModerationForGroup(ctx, groupId, preserveEventHistory);
   await removeTransfersForGroup(ctx, groupId);
   await removeQuestionnairesForGroup(ctx, groupId);
   await removeApplicationsForGroup(ctx, groupId);

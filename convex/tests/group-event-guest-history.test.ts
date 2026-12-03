@@ -230,7 +230,7 @@ it('requires the archived receipt to identify this exact guest and completed ret
 });
 
 it.each([false, true])(
-  'keeps existing guest deletion authority with archived=%s',
+  'retains authorized guest history at Group deletion with archived=%s',
   async archived => {
     const f = await fixture();
     await complete(f);
@@ -252,11 +252,255 @@ it.each([false, true])(
         eventId: f.event.eventId,
       }
     );
-    if (archived)
-      expect(result).toMatchObject({
-        readOnly: true,
-        formerGroupName: 'Readers',
-      });
-    else expect(result).toBeNull();
+    expect(result).toMatchObject({
+      readOnly: true,
+      formerGroupName: 'Readers',
+    });
+    await expect(
+      f.guest.auth.query(api.events.queries.getEventHeader, {
+        eventId: f.event.eventId,
+      })
+    ).rejects.toThrow();
   }
 );
+
+it('preserves denial from a Group ban after deleting its source moderation records', async () => {
+  const f = await fixture();
+  await complete(f);
+  await f.owner.auth.mutation(api.groupModeration.mutations.banGroupPerson, {
+    groupId: f.groupId,
+    personId: f.guest.personId,
+  });
+  expect(
+    await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+  await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+    groupId: f.groupId,
+  });
+  expect(
+    await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+  expect(await f.t.run(ctx => ctx.db.query('groupBans').collect())).toEqual([]);
+  expect(
+    await f.t.run(ctx =>
+      ctx.db
+        .query('groupEventHistoryRestrictions')
+        .withIndex('by_groupId_and_personId', q =>
+          q.eq('groupId', f.groupId).eq('personId', f.guest.personId)
+        )
+        .unique()
+    )
+  ).toMatchObject({ groupBanActive: true });
+});
+
+it.each([0, 1])(
+  'preserves coordinated exclusion generation at Group deletion for receipt generation %s',
+  async receiptGeneration => {
+    const f = await fixture();
+    await complete(f);
+    await f.t.run(async ctx => {
+      await ctx.db.insert('communityExclusions', {
+        groupId: f.groupId,
+        personId: f.guest.personId,
+        active: false,
+        generation: 1,
+        operationId: crypto.randomUUID(),
+        eventIds: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        cleanup: 'complete',
+        conflicts: [],
+      });
+      await ctx.db.patch(f.invitation.inviteId, {
+        exclusionGeneration: receiptGeneration,
+      });
+    });
+    const before = await f.guest.auth.query(
+      api.groupEvents.queries.getEventHistory,
+      { eventId: f.event.eventId }
+    );
+    await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+      groupId: f.groupId,
+    });
+    const after = await f.guest.auth.query(
+      api.groupEvents.queries.getEventHistory,
+      { eventId: f.event.eventId }
+    );
+    if (receiptGeneration === 1) {
+      expect(before).toMatchObject({ readOnly: true });
+      expect(after).toMatchObject({ readOnly: true });
+    } else {
+      expect(before).toBeNull();
+      expect(after).toBeNull();
+    }
+  }
+);
+
+it('writes no history restrictions for a Group without owned completed Events', async () => {
+  const f = await fixture();
+  await f.owner.auth.mutation(api.events.mutations.deleteEvent, {
+    eventId: f.event.eventId,
+  });
+  await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+    groupId: f.groupId,
+  });
+  expect(
+    await f.t.run(ctx =>
+      ctx.db.query('groupEventHistoryRestrictions').collect()
+    )
+  ).toEqual([]);
+});
+
+it('preserves a newly gated Group member denial when deletion removes onboarding configuration', async () => {
+  const f = await fixture();
+  const invite = await f.owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId: f.groupId, inviteePersonId: f.guest.personId }
+  );
+  await f.guest.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invite.inviteId,
+  });
+  await complete(f);
+  await f.owner.auth.mutation(
+    api.groupQuestionnaires.mutations.configureJoiningQuestionnaire,
+    {
+      groupId: f.groupId,
+      enabled: true,
+      requiredCompletion: true,
+      questions: [
+        {
+          id: 'intro',
+          label: 'Introduce yourself',
+          type: 'SHORT_ANSWER',
+          required: true,
+        },
+      ],
+    }
+  );
+  expect(
+    await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+  await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+    groupId: f.groupId,
+  });
+  expect(
+    await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+});
+
+it('does not infer a deletion grant for older Events without immutable deletion evidence', async () => {
+  const f = await fixture();
+  await complete(f);
+  await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+    groupId: f.groupId,
+  });
+  await f.t.run(ctx =>
+    ctx.db.patch(f.event.eventId, { groupDeletedAt: undefined })
+  );
+  expect(
+    await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+});
+
+it('cleans restriction snapshots after the last owned Event using bounded pages even with Independent links', async () => {
+  const f = await fixture();
+  await complete(f);
+  const second = await f.t.mutation(internal.groupEvents.creation.create, {
+    personId: f.owner.personId,
+    userId: f.owner.user._id,
+    groupId: f.groupId,
+    event: { title: 'Other completed Group Event' },
+  });
+  await f.t.run(async ctx => {
+    await ctx.db.patch(second.eventId, { completedAt: Date.now() });
+    for (let index = 0; index < 27; index++) {
+      const personId = await ctx.db.insert('persons', {
+        userId: `deleted-history-${index}`,
+      });
+      await ctx.db.insert('groupBans', {
+        groupId: f.groupId,
+        personId,
+        active: true,
+        bannedAt: Date.now(),
+      });
+      await ctx.db.insert('events', {
+        title: `Independent ${index}`,
+        category: 'INDEPENDENT',
+        groupId: f.groupId,
+        creatorId: f.owner.personId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        timezone: 'UTC',
+        potentialDateTimes: [],
+      });
+    }
+  });
+  await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+    groupId: f.groupId,
+  });
+  const { cascadeDeleteEventData } = await import('../lib/cascade');
+  await f.t.run(ctx => cascadeDeleteEventData(ctx, f.event.eventId));
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(
+    (
+      await f.t.run(ctx =>
+        ctx.db.query('groupEventHistoryRestrictions').collect()
+      )
+    ).length
+  ).toBeGreaterThan(25);
+  await f.t.run(ctx => cascadeDeleteEventData(ctx, second.eventId));
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(
+    await f.t.run(ctx =>
+      ctx.db.query('groupEventHistoryRestrictions').collect()
+    )
+  ).toEqual([]);
+  expect(await f.t.run(ctx => ctx.db.query('events').collect())).toHaveLength(
+    27
+  );
+});
+
+it('removes a deleted account’s snapshots in bounded pages without touching other people', async () => {
+  const f = await fixture();
+  await complete(f);
+  await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+    groupId: f.groupId,
+  });
+  await f.t.run(async ctx => {
+    for (let index = 0; index < 27; index++) {
+      const groupId = await ctx.db.insert('groups', {
+        name: `Prior Group ${index}`,
+        ownerId: f.owner.personId,
+        memberCount: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('groupEventHistoryRestrictions', {
+        groupId,
+        personId: f.guest.personId,
+        exclusionGeneration: 1,
+      });
+    }
+    const { removeModerationForPerson } = await import(
+      '../groupModeration/cleanup'
+    );
+    await removeModerationForPerson(ctx, f.guest.personId);
+    await ctx.db.delete(f.guest.personId);
+  });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const rows = await f.t.run(ctx =>
+    ctx.db.query('groupEventHistoryRestrictions').collect()
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0].personId).toBe(f.owner.personId);
+});

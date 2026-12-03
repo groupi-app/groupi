@@ -163,6 +163,7 @@ export async function remove(
 ) {
   const group = await requireOwner(ctx, groupId, personId);
   const now = Date.now();
+  let preserveEventHistory = false;
   for await (const event of ctx.db
     .query('events')
     .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
@@ -171,8 +172,13 @@ export async function remove(
         'CONFLICT',
         'Resolve active Group Events before deleting this Group.'
       );
-    if (event.category === 'GROUP')
-      await ctx.db.patch(event._id, { formerGroupName: group.name });
+    if (event.category === 'GROUP') {
+      preserveEventHistory = true;
+      await ctx.db.patch(event._id, {
+        formerGroupName: group.name,
+        groupDeletedAt: now,
+      });
+    }
   }
   await handBackConnection(
     ctx,
@@ -181,7 +187,7 @@ export async function remove(
     acknowledgeDiscordHandback,
     true
   );
-  await cascadeDeleteGroupData(ctx, groupId);
+  await cascadeDeleteGroupData(ctx, groupId, preserveEventHistory);
   return null;
 }
 export async function detail(

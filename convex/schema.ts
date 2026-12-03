@@ -700,6 +700,18 @@ export default defineSchema({
   })
     .index('by_groupMembershipId', ['groupMembershipId'])
     .index('by_groupId_and_personId', ['groupId', 'personId']),
+  groupEventHistoryRestrictions: defineTable({
+    groupId: v.id('groups'),
+    personId: v.id('persons'),
+    groupBanActive: v.optional(v.boolean()),
+    exclusionGeneration: v.optional(v.number()),
+    memberContentDenied: v.optional(v.boolean()),
+    hadGroupMembership: v.optional(v.boolean()),
+    priorDepartureId: v.optional(v.id('groupMembershipDepartures')),
+  })
+    .index('by_groupId_and_personId', ['groupId', 'personId'])
+    .index('by_groupId', ['groupId'])
+    .index('by_personId', ['personId']),
   groupEventParticipationHistory: defineTable({
     membershipId: v.id('memberships'),
     departureId: v.optional(v.id('groupMembershipDepartures')),
@@ -997,6 +1009,7 @@ export default defineSchema({
     .index('by_groupId_and_eventId', ['groupId', 'eventId'])
     .index('by_sharedById', ['sharedById']),
   events: defineTable({
+    groupDeletedAt: v.optional(v.number()),
     formerGroupName: v.optional(v.string()),
     category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
     groupId: v.optional(v.id('groups')),
