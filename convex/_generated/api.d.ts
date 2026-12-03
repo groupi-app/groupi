@@ -39,6 +39,7 @@ import type * as addons_handlers_reminders from "../addons/handlers/reminders.js
 import type * as addons_lifecycle from "../addons/lifecycle.js";
 import type * as addons_mutations from "../addons/mutations.js";
 import type * as addons_participation from "../addons/participation.js";
+import type * as addons_participationAccess from "../addons/participationAccess.js";
 import type * as addons_queries from "../addons/queries.js";
 import type * as addons_registry from "../addons/registry.js";
 import type * as addons_rest from "../addons/rest.js";
@@ -298,6 +299,8 @@ import type * as groupEvents_contracts from "../groupEvents/contracts.js";
 import type * as groupEvents_creation from "../groupEvents/creation.js";
 import type * as groupEvents_departures from "../groupEvents/departures.js";
 import type * as groupEvents_discovery from "../groupEvents/discovery.js";
+import type * as groupEvents_guestAccess from "../groupEvents/guestAccess.js";
+import type * as groupEvents_guestPolicy from "../groupEvents/guestPolicy.js";
 import type * as groupEvents_model from "../groupEvents/model.js";
 import type * as groupEvents_mutations from "../groupEvents/mutations.js";
 import type * as groupEvents_organizerCleanup from "../groupEvents/organizerCleanup.js";
@@ -508,6 +511,7 @@ declare const fullApi: ApiFromModules<{
   "addons/lifecycle": typeof addons_lifecycle;
   "addons/mutations": typeof addons_mutations;
   "addons/participation": typeof addons_participation;
+  "addons/participationAccess": typeof addons_participationAccess;
   "addons/queries": typeof addons_queries;
   "addons/registry": typeof addons_registry;
   "addons/rest": typeof addons_rest;
@@ -767,6 +771,8 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/creation": typeof groupEvents_creation;
   "groupEvents/departures": typeof groupEvents_departures;
   "groupEvents/discovery": typeof groupEvents_discovery;
+  "groupEvents/guestAccess": typeof groupEvents_guestAccess;
+  "groupEvents/guestPolicy": typeof groupEvents_guestPolicy;
   "groupEvents/model": typeof groupEvents_model;
   "groupEvents/mutations": typeof groupEvents_mutations;
   "groupEvents/organizerCleanup": typeof groupEvents_organizerCleanup;
