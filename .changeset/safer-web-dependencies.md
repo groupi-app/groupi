@@ -2,4 +2,4 @@
 '@groupi/web': patch
 ---
 
-Update web tooling and shared dependency resolutions to address scoped security advisories.
+Update web monitoring, development tooling, and shared dependency versions to address security advisories.
