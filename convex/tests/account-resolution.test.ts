@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import { createTestInstance } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
+
 async function groupEventCreatorFixture() {
+  vi.useFakeTimers();
   const t = createTestInstance();
   registerBetterAuth(t);
   const owner = await createAuthAccount(t, 'group-responsible-owner');
@@ -70,6 +76,29 @@ it('lets a Group Event creator delete their account while the Group retains the 
   expect(
     await owner.auth.query(api.groups.queries.getGroup, { groupId })
   ).not.toBeNull();
+});
+
+it('retains the other Group Event participant in the cached count after creator account deletion', async () => {
+  const { t, owner, creator, eventId } = await groupEventCreatorFixture();
+  const ownerAttendance = await owner.auth.mutation(
+    api.events.mutations.joinDiscoverableEvent,
+    { eventId }
+  );
+  expect((await t.run(ctx => ctx.db.get(eventId)))?.memberCount).toBe(2);
+  await creator.auth.mutation(api.users.mutations.deleteUserAccount, {
+    confirmation: 'group-event-creator',
+  });
+  const attendees = await owner.auth.query(
+    api.events.queries.getEventAttendeesData,
+    {
+      eventId,
+    }
+  );
+  expect(attendees.event.memberships.map(member => member._id)).toEqual([
+    ownerAttendance.membershipId,
+  ]);
+  // Effective read projections recalculate this value, so verify the persisted cache too.
+  expect((await t.run(ctx => ctx.db.get(eventId)))?.memberCount).toBe(1);
 });
 
 it('keeps Group Events out of transfer candidates and account responsibility deletion', async () => {
