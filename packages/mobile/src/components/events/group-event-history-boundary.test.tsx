@@ -64,15 +64,11 @@ async function mount(error: Error = denied) {
   let view: ReturnType<typeof renderer.create>;
   await act(async () => {
     view = renderer.create(
-      createElement(
-        Outer,
-        {},
-        createElement(
-          GroupEventHistoryBoundary,
-          { eventId: 'event-1' },
-          createElement(Denied, { error })
-        )
-      )
+      <Outer>
+        <GroupEventHistoryBoundary eventId='event-1'>
+          <Denied error={error} />
+        </GroupEventHistoryBoundary>
+      </Outer>
     );
   });
   views.push(view!);

@@ -82,7 +82,7 @@ export function GroupEventGuestSettings({
     }
     Alert.alert(
       'Disable external guests?',
-      'Pending guest invitations will stop working. Outside guests will lose participation in ongoing and upcoming Events. Current Group members keep their membership access. Enabling guests again requires fresh invitations.',
+      'Pending guest invitations will stop working. Outside guests will lose participation in this Event if it is ongoing or upcoming. Current Group members keep their membership access. Enabling guests again requires fresh invitations.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

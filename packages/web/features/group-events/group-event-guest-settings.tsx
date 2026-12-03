@@ -212,7 +212,7 @@ export function GroupEventGuestSettings({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmation === 'disable'
-                ? 'Pending guest invitations will stop working. Outside guests will lose participation in ongoing and upcoming Events. Current Group members keep their membership access. Enabling guests again requires fresh invitations.'
+                ? 'Pending guest invitations will stop working. Outside guests will lose participation in this Event if it is ongoing or upcoming. Current Group members keep their membership access. Enabling guests again requires fresh invitations.'
                 : 'Revoke the invitation for ' +
                   (confirmation && confirmation.email) +
                   '? This ends access that depends on this invitation. Completed Event history follows the existing history rules.'}
