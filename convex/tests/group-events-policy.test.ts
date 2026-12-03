@@ -62,6 +62,16 @@ it('defaults Group Event creation to managers and keeps independent sharing sepa
     groupId,
     policy: 'MEMBERS',
   });
+  const savedGroup = await owner.auth.query(api.groups.queries.getGroup, {
+    groupId,
+  });
+  expect(savedGroup?.eventCreationPolicy).toBe('MEMBERS');
+  const directory = await owner.auth.query(api.groups.queries.listGroups, {
+    paginationOpts: { cursor: null, numItems: 10 },
+  });
+  expect(
+    directory.page.find(group => group._id === groupId)?.eventCreationPolicy
+  ).toBe('MEMBERS');
   expect(
     await member.auth.query(api.groupEvents.queries.getCreationContext, {
       groupId,

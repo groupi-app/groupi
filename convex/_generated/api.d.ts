@@ -39,6 +39,7 @@ import type * as addons_handlers_reminders from "../addons/handlers/reminders.js
 import type * as addons_lifecycle from "../addons/lifecycle.js";
 import type * as addons_mutations from "../addons/mutations.js";
 import type * as addons_participation from "../addons/participation.js";
+import type * as addons_participationAccess from "../addons/participationAccess.js";
 import type * as addons_queries from "../addons/queries.js";
 import type * as addons_registry from "../addons/registry.js";
 import type * as addons_rest from "../addons/rest.js";
@@ -511,6 +512,7 @@ declare const fullApi: ApiFromModules<{
   "addons/lifecycle": typeof addons_lifecycle;
   "addons/mutations": typeof addons_mutations;
   "addons/participation": typeof addons_participation;
+  "addons/participationAccess": typeof addons_participationAccess;
   "addons/queries": typeof addons_queries;
   "addons/registry": typeof addons_registry;
   "addons/rest": typeof addons_rest;
