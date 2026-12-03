@@ -305,6 +305,7 @@ import type * as groupEvents_guestAccess from "../groupEvents/guestAccess.js";
 import type * as groupEvents_guestMutations from "../groupEvents/guestMutations.js";
 import type * as groupEvents_guestPolicy from "../groupEvents/guestPolicy.js";
 import type * as groupEvents_guestPreview from "../groupEvents/guestPreview.js";
+import type * as groupEvents_guestRetirement from "../groupEvents/guestRetirement.js";
 import type * as groupEvents_model from "../groupEvents/model.js";
 import type * as groupEvents_mutations from "../groupEvents/mutations.js";
 import type * as groupEvents_organizerCleanup from "../groupEvents/organizerCleanup.js";
@@ -781,6 +782,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/guestMutations": typeof groupEvents_guestMutations;
   "groupEvents/guestPolicy": typeof groupEvents_guestPolicy;
   "groupEvents/guestPreview": typeof groupEvents_guestPreview;
+  "groupEvents/guestRetirement": typeof groupEvents_guestRetirement;
   "groupEvents/model": typeof groupEvents_model;
   "groupEvents/mutations": typeof groupEvents_mutations;
   "groupEvents/organizerCleanup": typeof groupEvents_organizerCleanup;

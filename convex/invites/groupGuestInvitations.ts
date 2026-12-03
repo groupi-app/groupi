@@ -21,6 +21,10 @@ import {
 } from '../groupEvents/guestAcceptance';
 import { hash } from '../lib/requestId';
 import { z } from '@hono/zod-openapi';
+import {
+  queueDisabledGuestRetirement,
+  queueRevokedGuestRetirement,
+} from '../groupEvents/guestRetirement';
 
 async function requireGuestManager(
   ctx: MutationCtx,
@@ -80,6 +84,7 @@ export const setPolicy = internalMutation({
       guestPolicyEpoch: epoch + 1,
       updatedAt: Date.now(),
     });
+    if (!enabled) await queueDisabledGuestRetirement(ctx, event);
     return { enabled, epoch: epoch + 1 };
   },
 });
@@ -219,18 +224,20 @@ export const revoke = internalMutation({
   },
   returns: v.object({ revoked: v.literal(true) }),
   handler: async (ctx, { eventId, personId, inviteId }) => {
-    await requireGuestManager(ctx, eventId, personId);
+    const event = await requireGuestManager(ctx, eventId, personId);
     const invitation = await ctx.db.get(inviteId);
     if (!invitation || invitation.eventId !== eventId)
       throw new ConvexError({
         code: 'NOT_FOUND',
         message: 'Invitation not found.',
       });
-    if (invitation.revokedAt === undefined)
+    if (invitation.revokedAt === undefined) {
+      await queueRevokedGuestRetirement(ctx, event, invitation);
       await ctx.db.patch(inviteId, {
         revokedAt: Date.now(),
         updatedAt: Date.now(),
       });
+    }
     return { revoked: true as const };
   },
 });
