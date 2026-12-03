@@ -222,18 +222,18 @@ export const banMember = mutation({
     }
 
     // Require organizer or moderator role in this event (single auth call)
-    const { person: currentPerson, membership: currentMembership } =
-      await requireEventRole(ctx, membership.eventId, 'MODERATOR');
+    const { person: currentPerson, effectiveRole } = await requireEventRole(
+      ctx,
+      membership.eventId,
+      'MODERATOR'
+    );
 
     // Prevent banning yourself
     if (membership.personId === currentPerson._id) {
       throw new Error('You cannot ban yourself');
     }
 
-    if (
-      membership.role === 'ORGANIZER' &&
-      currentMembership.role !== 'ORGANIZER'
-    ) {
+    if (membership.role === 'ORGANIZER' && effectiveRole !== 'ORGANIZER') {
       throw new Error('Only organizers can ban another organizer');
     }
 

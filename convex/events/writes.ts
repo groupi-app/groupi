@@ -1,3 +1,7 @@
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from '../groupEvents/access';
 import { nextParticipationRevision } from '../events/participationRevision';
 import { requireNoEventExclusion } from '../groups/exclusions';
 import { guardEventReactivation } from './lifecycle';
@@ -54,23 +58,36 @@ export async function requireWriteRole(
   personId: Id<'persons'>,
   minimum: 'MODERATOR' | 'ORGANIZER'
 ) {
-  await requireNoEventExclusion(ctx, eventId, personId);
-  const membership = await ctx.db
+  const event = await ctx.db.get(eventId);
+  if (!event)
+    throw new ConvexError({ code: 'NOT_FOUND', message: 'Event not found.' });
+  const groupAccess = await groupEventAccessForPerson(ctx, event, personId);
+  if (!groupAccess?.isManager)
+    await requireNoEventExclusion(ctx, eventId, personId);
+  const candidate = await ctx.db
     .query('memberships')
     .withIndex('by_person_event', q =>
       q.eq('personId', personId).eq('eventId', eventId)
     )
-    .first();
+    .unique();
+  const membership =
+    candidate &&
+    (await hasCurrentGroupEventParticipation(ctx, event, candidate))
+      ? candidate
+      : null;
+  const role = groupAccess?.isManager
+    ? ('ORGANIZER' as const)
+    : membership?.role;
   if (
-    !membership ||
-    membership.role === 'ATTENDEE' ||
-    (minimum === 'ORGANIZER' && membership.role !== 'ORGANIZER')
+    !role ||
+    role === 'ATTENDEE' ||
+    (minimum === 'ORGANIZER' && role !== 'ORGANIZER')
   )
     throw new ConvexError({
       code: 'FORBIDDEN',
       message: `${minimum} role or higher required for this action.`,
     });
-  return membership;
+  return { role, membership };
 }
 const dateTimeOptionValidator = v.object({
   start: v.string(), // ISO date string
@@ -461,6 +478,16 @@ export async function updateEventForPerson(
   }
 
   if (
+    event.category === 'GROUP' &&
+    visibility !== undefined &&
+    visibility !== null &&
+    visibility !== 'PRIVATE'
+  )
+    throw eventValidationError(
+      'Group Events are private to their owning Group and authorized guests.'
+    );
+
+  if (
     visibility !== undefined &&
     visibility !== 'PRIVATE' &&
     visibility !== event.visibility
@@ -668,11 +695,12 @@ export async function updatePotentialDateTimesForPerson(
   );
 
   // Create "YES" availabilities for the organizer for all new date options
-  if (organizerMembership) {
+  const attendingOrganizer = organizerMembership.membership;
+  if (attendingOrganizer) {
     await Promise.all(
       newPotentialDateTimeIds.map(async potentialDateTimeId => {
         await ctx.db.insert('availabilities', {
-          membershipId: organizerMembership._id,
+          membershipId: attendingOrganizer._id,
           potentialDateTimeId: potentialDateTimeId,
           status: 'YES',
           updatedAt: now,
