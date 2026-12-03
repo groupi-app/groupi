@@ -4,13 +4,14 @@ import { requireDiscussionRole } from '../lib/discussionAccess';
 import { requireEventPost } from '../lib/discussionAccess';
 import { getDiscussionActorWithUser } from '../posts/presentation';
 import { canViewAttendance, privateNote } from '../events/attendance';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
 import {
   paginationOptsValidator,
   paginationResultValidator,
 } from 'convex/server';
-import { getEventMembershipForPerson, requireAuth } from '../auth';
+import { requireAuth } from '../auth';
 
 const postFeedItemValidator = v.object({
   _id: v.id('posts'),
@@ -226,16 +227,11 @@ export const getEventPostFeed = query({
         .collect(),
     ]);
 
-    const eventMemberships =
-      event.category === 'GROUP'
-        ? (
-            await Promise.all(
-              storedMemberships.map(member =>
-                getEventMembershipForPerson(ctx, eventId, member.personId)
-              )
-            )
-          ).filter(member => member !== null)
-        : storedMemberships;
+    const eventMemberships = await getEffectiveEventMemberships(
+      ctx,
+      event,
+      storedMemberships
+    );
 
     // Fetch replies for all posts in parallel
     const allPostReplies = await Promise.all(
@@ -347,26 +343,20 @@ export const getEventPostFeed = query({
     });
 
     // Build memberships with users using the same map
-    const visibleMemberships =
-      userMembership.role !== 'ATTENDEE' ||
-      (userMembership.membership !== null &&
-        canViewAttendance(event, userMembership.membership))
-        ? eventMemberships
-        : userMembership.membership
-          ? [userMembership.membership]
-          : [];
+    const viewer = {
+      role: userMembership.role,
+      personId: currentPerson._id,
+    };
+    const visibleMemberships = canViewAttendance(event, viewer)
+      ? eventMemberships
+      : userMembership.membership
+        ? [userMembership.membership]
+        : [];
     const membershipsWithUsers = visibleMemberships.map(membership => {
       const memberData = personMap.get(membership.personId as string);
       return {
         ...membership,
-        rsvpNote:
-          userMembership.role !== 'ATTENDEE'
-            ? membership.rsvpNote
-            : privateNote(
-                membership.rsvpNote,
-                userMembership.membership!,
-                membership
-              ),
+        rsvpNote: privateNote(membership.rsvpNote, viewer, membership),
         person: memberData
           ? {
               ...memberData.person,
