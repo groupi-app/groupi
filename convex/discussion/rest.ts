@@ -1,5 +1,7 @@
-import { requireEventPost } from '../lib/discussionAccess';
-import { requireNoEventExclusion } from '../groups/exclusions';
+import {
+  requireDiscussionRole,
+  requireEventPost,
+} from '../lib/discussionAccess';
 import { getDiscussionActorWithUser } from '../posts/presentation';
 import {
   internalQuery,
@@ -58,18 +60,7 @@ async function access(
   personId: Id<'persons'>,
   eventId: Id<'events'>
 ) {
-  await requireNoEventExclusion(ctx, eventId, personId);
-  const member = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', personId).eq('eventId', eventId)
-    )
-    .first();
-  if (!member)
-    throw new ConvexError({
-      code: 'FORBIDDEN',
-      message: 'Event membership required',
-    });
+  await requireDiscussionRole(ctx, eventId, personId, 'ATTENDEE');
 }
 async function summary(ctx: QueryCtx, row: Doc<'posts'> | Doc<'replies'>) {
   const author = await getDiscussionActorWithUser(ctx, row.authorId);
