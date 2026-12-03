@@ -1,5 +1,6 @@
 import { requireGroupMemberContent } from '../groups/contentAccess';
 import { membershipFor } from '../groups/policy';
+import { requireNoEventExclusion } from '../groups/exclusions';
 import { getEventMembershipForPerson, hasEventRoleForPerson } from '../auth';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
@@ -8,8 +9,13 @@ export async function requireDiscussionRole(
   ctx: MutationCtx | QueryCtx,
   eventId: Id<'events'>,
   personId: Id<'persons'>,
-  role: 'ATTENDEE' | 'MODERATOR' | 'ORGANIZER'
+  role: 'ATTENDEE' | 'MODERATOR' | 'ORGANIZER',
+  deniedMessage = 'You do not have permission for this event content.'
 ) {
+  const event = await ctx.db.get(eventId);
+  if (event?.category !== 'GROUP')
+    await requireNoEventExclusion(ctx, eventId, personId);
+
   const membership = await getEventMembershipForPerson(ctx, eventId, personId);
   const organizer = await hasEventRoleForPerson(
     ctx,
@@ -22,7 +28,7 @@ export async function requireDiscussionRole(
   if (!effectiveRole || rank[effectiveRole] < rank[role])
     throw new ConvexError({
       code: 'FORBIDDEN',
-      message: 'You do not have permission for this event content.',
+      message: deniedMessage,
     });
   return { role: effectiveRole, membership };
 }
