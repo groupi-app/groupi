@@ -404,9 +404,18 @@ test('Discord enrollment requests consent only for targeted account linking and 
     provider: 'discord',
     callbackURL: '/groups/confirmed',
   });
+  expect(ordinary.status).toBe(200);
   const ordinaryUrl = new URL(JSON.parse(ordinary.body).url);
   expect(ordinaryUrl.searchParams.get('prompt')).toBe('none');
   expect(ordinaryUrl.searchParams.get('scope')?.split(' ')).not.toContain(
     'guilds.join'
   );
+  const state = ordinaryUrl.searchParams.get('state');
+  if (!state)
+    throw new Error('Discord sign-in did not issue verification state');
+  const verification = await t.query(components.betterAuth.adapter.findOne, {
+    model: 'verification',
+    where: [{ field: 'identifier', value: state }],
+  });
+  expect(Boolean(verification)).toBe(true);
 });
