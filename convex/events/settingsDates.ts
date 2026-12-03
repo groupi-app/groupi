@@ -2,7 +2,10 @@ import { ConvexError } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { requireWriteRole } from './writes';
-import { guardEventReactivation } from './lifecycle';
+import {
+  guardEventReactivation,
+  retirePendingGuestInvitationsOnReactivation,
+} from './lifecycle';
 import {
   chooseEventDateForPerson,
   resetEventDateForPerson,
@@ -54,7 +57,10 @@ export async function saveSettingsDates(
     const changed =
       event.chosenDateTime !== change.start ||
       event.chosenEndDateTime !== change.end;
-    if (!changed) return;
+    if (!changed) {
+      await retirePendingGuestInvitationsOnReactivation(ctx, event);
+      return;
+    }
     if (
       (event.chosenDateTime !== undefined || existing.length > 0) &&
       !change.confirmedReset
@@ -66,6 +72,7 @@ export async function saveSettingsDates(
       chosenEndDateTime: change.end,
       selectionSource: 'MANUAL',
     });
+    await retirePendingGuestInvitationsOnReactivation(ctx, event);
     // Keep poll options and their votes as history; selection does not delete them.
     return;
   }
@@ -156,6 +163,7 @@ export async function saveSettingsDates(
     potentialDateTimes: options.map(o => o.start),
     updatedAt: now,
   });
+  await retirePendingGuestInvitationsOnReactivation(ctx, event);
   if (event.chosenDateTime === undefined)
     await dispatchAddonLifecycle(ctx, eventId, 'onDateReset');
   await notifyEventMembers(ctx, {
