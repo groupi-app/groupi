@@ -3,10 +3,7 @@ import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { z } from '@hono/zod-openapi';
 import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
-import {
-  requireEventMembership,
-  requireEventRole,
-} from '../../middleware/auth';
+import { requireEventRole } from '../../middleware/auth';
 import { ErrorResponseSchema, EventIdParamSchema } from '../schemas/common';
 import {
   MemberListResponseSchema,

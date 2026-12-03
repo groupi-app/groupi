@@ -1,3 +1,4 @@
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { internalMutation, MutationCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
@@ -170,10 +171,7 @@ export const sendReminder = internalMutation({
     }
 
     // Get all memberships for this event
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_event', q => q.eq('eventId', eventId))
-      .collect();
+    const memberships = await getEffectiveEventMemberships(ctx, event);
 
     let sent = 0;
     let skipped = 0;

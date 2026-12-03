@@ -297,6 +297,7 @@ import type * as groupEvents_access from "../groupEvents/access.js";
 import type * as groupEvents_contracts from "../groupEvents/contracts.js";
 import type * as groupEvents_creation from "../groupEvents/creation.js";
 import type * as groupEvents_departures from "../groupEvents/departures.js";
+import type * as groupEvents_discovery from "../groupEvents/discovery.js";
 import type * as groupEvents_model from "../groupEvents/model.js";
 import type * as groupEvents_mutations from "../groupEvents/mutations.js";
 import type * as groupEvents_organizerCleanup from "../groupEvents/organizerCleanup.js";
@@ -304,6 +305,7 @@ import type * as groupEvents_organizerMutations from "../groupEvents/organizerMu
 import type * as groupEvents_organizerQueries from "../groupEvents/organizerQueries.js";
 import type * as groupEvents_organizers from "../groupEvents/organizers.js";
 import type * as groupEvents_queries from "../groupEvents/queries.js";
+import type * as groupEvents_retirement from "../groupEvents/retirement.js";
 import type * as groupForms_contracts from "../groupForms/contracts.js";
 import type * as groupForms_model from "../groupForms/model.js";
 import type * as groupForms_mutations from "../groupForms/mutations.js";
@@ -764,6 +766,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/contracts": typeof groupEvents_contracts;
   "groupEvents/creation": typeof groupEvents_creation;
   "groupEvents/departures": typeof groupEvents_departures;
+  "groupEvents/discovery": typeof groupEvents_discovery;
   "groupEvents/model": typeof groupEvents_model;
   "groupEvents/mutations": typeof groupEvents_mutations;
   "groupEvents/organizerCleanup": typeof groupEvents_organizerCleanup;
@@ -771,6 +774,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/organizerQueries": typeof groupEvents_organizerQueries;
   "groupEvents/organizers": typeof groupEvents_organizers;
   "groupEvents/queries": typeof groupEvents_queries;
+  "groupEvents/retirement": typeof groupEvents_retirement;
   "groupForms/contracts": typeof groupForms_contracts;
   "groupForms/model": typeof groupForms_model;
   "groupForms/mutations": typeof groupForms_mutations;
