@@ -143,10 +143,11 @@ export function GroupLists({
               <p>{list.description}</p>
               {manager && policy.enabled && (
                 <Link
+                  aria-label={`Manage ${list.title}`}
                   className='text-primary underline'
                   href={`${base}/lists/${list._id}/settings`}
                 >
-                  Manage {list.title}
+                  {settings ? 'Manage' : `Manage ${list.title}`}
                 </Link>
               )}
             </div>

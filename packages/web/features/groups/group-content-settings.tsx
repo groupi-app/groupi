@@ -36,7 +36,7 @@ export function GroupContentSettings({ groupId }: { groupId: Id<'groups'> }) {
           key={id}
           id={id}
           aria-labelledby={`${id}-heading`}
-          className='scroll-mt-24 space-y-3'
+          className='max-w-2xl scroll-mt-24 space-y-3 [&_label]:block'
         >
           <h2
             id={`${id}-heading`}

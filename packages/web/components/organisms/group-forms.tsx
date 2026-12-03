@@ -177,10 +177,11 @@ export function GroupForms({
               </Link>
               {settings && canManage && policy.enabled && (
                 <Link
-                  className='ms-3 text-primary underline'
+                  aria-label={`Manage ${form.title}`}
+                  className='block text-primary underline'
                   href={`${base}/forms/${form._id}/settings`}
                 >
-                  Manage {form.title}
+                  Manage
                 </Link>
               )}
               {form.description && <p>{form.description}</p>}
