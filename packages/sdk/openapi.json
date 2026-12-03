@@ -4794,6 +4794,148 @@
           "maxUsesReached"
         ]
       },
+      "GroupEventGuestPreview": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["UNAVAILABLE"]
+              }
+            },
+            "required": ["state"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["READY"]
+              },
+              "event": {
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "location": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "chosenDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "chosenEndDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "title",
+                  "description",
+                  "location",
+                  "chosenDateTime",
+                  "chosenEndDateTime",
+                  "timezone"
+                ]
+              }
+            },
+            "required": ["state", "event"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["JOINED"]
+              },
+              "event": {
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "location": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "chosenDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "chosenEndDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "title",
+                  "description",
+                  "location",
+                  "chosenDateTime",
+                  "chosenEndDateTime",
+                  "timezone"
+                ]
+              },
+              "rsvpStatus": {
+                "type": "string",
+                "enum": ["YES", "MAYBE", "NO", "PENDING"],
+                "example": "YES",
+                "description": "RSVP status for an event"
+              }
+            },
+            "required": ["state", "event", "rsvpStatus"]
+          }
+        ]
+      },
+      "GroupEventGuestAcceptance": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["ORGANIZER", "MODERATOR", "ATTENDEE"],
+            "example": "ATTENDEE",
+            "description": "Member role in an event"
+          },
+          "rsvpStatus": {
+            "type": "string",
+            "enum": ["YES", "MAYBE", "NO", "PENDING"],
+            "example": "YES",
+            "description": "RSVP status for an event"
+          }
+        },
+        "required": ["eventId", "membershipId", "role", "rsvpStatus"]
+      },
       "InviteListSendResult": {
         "type": "object",
         "properties": {
@@ -43004,6 +43146,154 @@
                     }
                   },
                   "required": ["eventId", "membershipId"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/{token}/group-event/verify": {
+      "post": {
+        "tags": ["Invites"],
+        "summary": "Verify own Group Event guest invitation",
+        "description": "Requires a current legacy user key with invites write scope. Binds the verified intended recipient before returning essential logistics. Unavailable invitations and other accounts receive neutral state. Verification does not join or change RSVP. Scoped credentials have no supported invitation consent for this operation.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recipient-safe invitation state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEventGuestPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/{token}/group-event/accept": {
+      "post": {
+        "tags": ["Invites"],
+        "summary": "Accept own Group Event guest invitation",
+        "description": "Requires a current legacy user key with invites write scope and the intended verified recipient. Explicit acceptance joins this Event with Pending RSVP. Repeating an accepted invitation returns current participation without resetting RSVP. No Group membership or additional credential scope is granted. Scoped credentials have no supported invitation consent for this operation.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current accepted Event participation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEventGuestAcceptance"
                 }
               }
             }

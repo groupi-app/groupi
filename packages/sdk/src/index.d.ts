@@ -1303,6 +1303,39 @@ export type InvitePublic = {
   expired: boolean;
   maxUsesReached: boolean;
 };
+export type GroupEventGuestPreview =
+  | { state: 'UNAVAILABLE' }
+  | {
+      state: 'READY';
+      event: {
+        eventId: string;
+        title: string;
+        description: string | null;
+        location: string | null;
+        chosenDateTime: number | null;
+        chosenEndDateTime: number | null;
+        timezone: string;
+      };
+    }
+  | {
+      state: 'JOINED';
+      event: {
+        eventId: string;
+        title: string;
+        description: string | null;
+        location: string | null;
+        chosenDateTime: number | null;
+        chosenEndDateTime: number | null;
+        timezone: string;
+      };
+      rsvpStatus: 'YES' | 'MAYBE' | 'NO' | 'PENDING';
+    };
+export type GroupEventGuestAcceptance = {
+  eventId: string;
+  membershipId: string;
+  role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE';
+  rsvpStatus: 'YES' | 'MAYBE' | 'NO' | 'PENDING';
+};
 export type InviteListSendResult = {
   eventId: string;
   totalCount: number;
@@ -1560,7 +1593,9 @@ export class Groupi {
     size: number;
   }>;
   discardUpload(storageId: string, options?: RequestOptions): Promise<void>;
-  health(options?: RequestOptions): Promise<{
+  health(
+    options?: RequestOptions
+  ): Promise<{
     status: string;
     version: string;
     capabilities: Record<string, { version: number }>;
@@ -8989,6 +9024,16 @@ export class Groupi {
     input: { path: { token: string } },
     options?: RequestOptions
   ): Promise<{ eventId: string; membershipId: string }>;
+  /** Verify own Group Event guest invitation */
+  verifyOwnGroupEventGuestInvitation(
+    input: { path: { token: string } },
+    options?: RequestOptions
+  ): Promise<GroupEventGuestPreview>;
+  /** Accept own Group Event guest invitation */
+  acceptOwnGroupEventGuestInvitation(
+    input: { path: { token: string } },
+    options?: RequestOptions
+  ): Promise<GroupEventGuestAcceptance>;
   /** List username invitations */
   listUsernameInvitationsMemberInvites(
     input?: {

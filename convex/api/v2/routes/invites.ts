@@ -5,7 +5,12 @@ import type { Id } from '../../../_generated/dataModel';
 import { internal } from '../../../_generated/api';
 import { ErrorResponseSchema, EventIdParamSchema } from '../schemas/common';
 import * as schema from '../schemas/invites';
-type Variables = { ctx: ActionCtx; userId: string; personId: string };
+type Variables = {
+  ctx: ActionCtx;
+  userId: string;
+  personId: string;
+  credential: import('../../middleware/auth').CredentialContext;
+};
 const errors = {
   400: {
     description: 'Invalid input',
@@ -377,6 +382,94 @@ export function createInviteRoutes() {
         }),
         200
       );
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: '/invites/{token}/group-event/verify',
+      tags: ['Invites'],
+      summary: 'Verify own Group Event guest invitation',
+      description:
+        'Requires a current legacy user key with invites write scope. Binds the verified intended recipient before returning essential logistics. Unavailable invitations and other accounts receive neutral state. Verification does not join or change RSVP. Scoped credentials have no supported invitation consent for this operation.',
+      security: [{ apiKey: [] }],
+      request: { params: schema.InviteTokenParamSchema },
+      responses: {
+        200: {
+          description: 'Recipient-safe invitation state',
+          content: {
+            'application/json': { schema: schema.GroupEventGuestPreviewSchema },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      const credential = c.get('credential');
+      if (!credential || credential.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Current invitation write credential required.',
+            },
+          },
+          403
+        );
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.verify, {
+          personId: c.get('personId') as Id<'persons'>,
+          userId: c.get('userId'),
+          credentialId: credential.credentialId,
+          token: c.req.valid('param').token,
+        });
+      return c.json(result, 200);
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: '/invites/{token}/group-event/accept',
+      tags: ['Invites'],
+      summary: 'Accept own Group Event guest invitation',
+      description:
+        'Requires a current legacy user key with invites write scope and the intended verified recipient. Explicit acceptance joins this Event with Pending RSVP. Repeating an accepted invitation returns current participation without resetting RSVP. No Group membership or additional credential scope is granted. Scoped credentials have no supported invitation consent for this operation.',
+      security: [{ apiKey: [] }],
+      request: { params: schema.InviteTokenParamSchema },
+      responses: {
+        200: {
+          description: 'Current accepted Event participation',
+          content: {
+            'application/json': {
+              schema: schema.GroupEventGuestAcceptanceSchema,
+            },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      const credential = c.get('credential');
+      if (!credential || credential.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Current invitation write credential required.',
+            },
+          },
+          403
+        );
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.accept, {
+          personId: c.get('personId') as Id<'persons'>,
+          userId: c.get('userId'),
+          credentialId: credential.credentialId,
+          token: c.req.valid('param').token,
+        });
+      return c.json(result, 200);
     }
   );
   app.openapi(

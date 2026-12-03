@@ -113,3 +113,18 @@ client.explicitlyDeleteAGroupAsOwner({
   // @ts-expect-error Handback acknowledgement uses the explicit supported query literals.
   query: { acknowledgeDiscordHandback: 'yes' },
 });
+
+client
+  .verifyOwnGroupEventGuestInvitation({ path: { token: 'named-guest-token' } })
+  .then(preview => {
+    if (preview.state === 'READY') return preview.event.title;
+    if (preview.state === 'JOINED') return preview.rsvpStatus;
+    return preview.state;
+  });
+client.acceptOwnGroupEventGuestInvitation({
+  path: { token: 'named-guest-token' },
+});
+client.acceptOwnGroupEventGuestInvitation({
+  // @ts-expect-error a verified recipient is derived from credentials, not a path person ID
+  path: { personId: 'someone-else' },
+});

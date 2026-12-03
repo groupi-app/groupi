@@ -1,5 +1,6 @@
 import { z, extendZodWithOpenApi } from '@hono/zod-openapi';
 import { EventListQuerySchema } from './events';
+import { RoleSchema, RsvpStatusSchema } from './common';
 extendZodWithOpenApi(z);
 const nullableString = z.string().nullable();
 export const InviteSummarySchema = z
@@ -110,3 +111,32 @@ export const AcceptInviteResponseSchema = z.object({
   eventId: z.string(),
   membershipId: z.string(),
 });
+
+const groupGuestLogistics = z.object({
+  eventId: z.string(),
+  title: z.string(),
+  description: nullableString,
+  location: nullableString,
+  chosenDateTime: z.number().nullable(),
+  chosenEndDateTime: z.number().nullable(),
+  timezone: z.string(),
+});
+export const GroupEventGuestPreviewSchema = z
+  .union([
+    z.object({ state: z.literal('UNAVAILABLE') }),
+    z.object({ state: z.literal('READY'), event: groupGuestLogistics }),
+    z.object({
+      state: z.literal('JOINED'),
+      event: groupGuestLogistics,
+      rsvpStatus: RsvpStatusSchema,
+    }),
+  ])
+  .openapi('GroupEventGuestPreview');
+export const GroupEventGuestAcceptanceSchema = z
+  .object({
+    eventId: z.string(),
+    membershipId: z.string(),
+    role: RoleSchema,
+    rsvpStatus: RsvpStatusSchema,
+  })
+  .openapi('GroupEventGuestAcceptance');

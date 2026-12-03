@@ -1913,6 +1913,24 @@ export class Groupi extends Transport {
   acceptBearerInvitation(input = {}, options = {}) {
     return this.request('POST', '/invites/{token}/accept', input, options);
   }
+  /** Verify own Group Event guest invitation */
+  verifyOwnGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'POST',
+      '/invites/{token}/group-event/verify',
+      input,
+      options
+    );
+  }
+  /** Accept own Group Event guest invitation */
+  acceptOwnGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'POST',
+      '/invites/{token}/group-event/accept',
+      input,
+      options
+    );
+  }
   /** List username invitations */
   listUsernameInvitationsMemberInvites(input = {}, options = {}) {
     return this.request('GET', '/member-invites', input, options);

@@ -9,7 +9,7 @@ export async function requireLegacyWriteCredential(
   ctx: MutationCtx,
   actorId: Id<'persons'>,
   credentialId: string,
-  resource: 'groups' | 'events'
+  resource: 'groups' | 'events' | 'invites'
 ) {
   const person = await accountActive(ctx, actorId, Date.now());
   const records = await ctx.runQuery(components.betterAuth.adapter.findMany, {

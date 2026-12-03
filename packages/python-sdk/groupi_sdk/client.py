@@ -60,6 +60,8 @@ from .types import (
     UpdateCustomThemeRequest,
     InviteSummary,
     InvitePublic,
+    GroupEventGuestPreview,
+    GroupEventGuestAcceptance,
     InviteListSendResult,
     InviteListSend,
     InviteListDetail,
@@ -109,6 +111,9 @@ from .types import (
     Object8747d622a8ab,
     Object0c58cdddeef8,
     Object7388a1973d88,
+    Objecta48e04e60c19,
+    Object164e3c15c12f,
+    Object2b515a5f875d,
     Objecta40edc26256c,
     Object028edd10051b,
     Objectf0baf57f0dd1,
@@ -374,6 +379,7 @@ from .types import (
     Object356518753784,
     Objectd3056924d246,
     Object9f4a98fa38c1,
+    Object7b725f73d9f0,
     Object65bba3d62a1c,
     Objecte86accd2d51f,
     Object5b24a1db1824,
@@ -1492,6 +1498,14 @@ class Groupi(Transport):
     def accept_bearer_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
         """Accept bearer invitation."""
         return self.request('POST', '/invites/{token}/accept', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def verify_own_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Verify own Group Event guest invitation."""
+        return self.request('POST', '/invites/{token}/group-event/verify', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def accept_own_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Accept own Group Event guest invitation."""
+        return self.request('POST', '/invites/{token}/group-event/accept', path=path, query=query, body=body, idempotency_key=idempotency_key)
 
     def list_username_invitations_member_invites(self, *, path=None, query=None, body=None, idempotency_key=None):
         """List username invitations."""
@@ -2639,6 +2653,14 @@ class AsyncGroupi(AsyncTransport):
     async def accept_bearer_invitation(self, **kwargs):
         """Accept bearer invitation."""
         return await self.request('POST', '/invites/{token}/accept', **kwargs)
+
+    async def verify_own_group_event_guest_invitation(self, **kwargs):
+        """Verify own Group Event guest invitation."""
+        return await self.request('POST', '/invites/{token}/group-event/verify', **kwargs)
+
+    async def accept_own_group_event_guest_invitation(self, **kwargs):
+        """Accept own Group Event guest invitation."""
+        return await self.request('POST', '/invites/{token}/group-event/accept', **kwargs)
 
     def list_username_invitations_member_invites_items(self, **kwargs):
         return self.iterate('/member-invites', adapter={'items': 'items', 'cursor': 'nextCursor', 'mode': 'cursor'}, **kwargs)

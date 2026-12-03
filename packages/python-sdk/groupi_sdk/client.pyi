@@ -357,6 +357,13 @@ class InvitePublic(TypedDict):
     expired: bool
     maxUsesReached: bool
 
+GroupEventGuestPreview = Objecta48e04e60c19 | Object164e3c15c12f | Object2b515a5f875d
+class GroupEventGuestAcceptance(TypedDict):
+    eventId: str
+    membershipId: str
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
+
 class InviteListSendResult(TypedDict):
     eventId: str
     totalCount: float
@@ -730,6 +737,8 @@ class Groupi:
     def delete_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> None: ...
     def inspect_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> InvitePublic: ...
     def accept_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object56c24524625c: ...
+    def verify_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestPreview: ...
+    def accept_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestAcceptance: ...
     def list_username_invitations_member_invites(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object93c182c49f8d: ...
     def list_username_invitations_member_invites_items(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., max_pages: int = ...) -> Iterator[Objectfa7a7c11cfbb]: ...
     def inspect_username_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objectfa7a7c11cfbb: ...
@@ -1035,6 +1044,8 @@ class AsyncGroupi:
     async def delete_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> None: ...
     async def inspect_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> InvitePublic: ...
     async def accept_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object56c24524625c: ...
+    async def verify_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestPreview: ...
+    async def accept_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestAcceptance: ...
     async def list_username_invitations_member_invites(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object93c182c49f8d: ...
     def list_username_invitations_member_invites_items(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., max_pages: int = ...) -> AsyncIterator[Objectfa7a7c11cfbb]: ...
     async def inspect_username_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objectfa7a7c11cfbb: ...
@@ -1200,6 +1211,18 @@ class Object7388a1973d88(TypedDict):
     text: NotRequired[Object76f39dd7d1f8]
     status: NotRequired[Object8747d622a8ab]
     shadow: NotRequired[Object0c58cdddeef8]
+
+class Objecta48e04e60c19(TypedDict):
+    state: Literal['UNAVAILABLE']
+
+class Object164e3c15c12f(TypedDict):
+    state: Literal['READY']
+    event: Object7b725f73d9f0
+
+class Object2b515a5f875d(TypedDict):
+    state: Literal['JOINED']
+    event: Object7b725f73d9f0
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
 
 class Objecta40edc26256c(TypedDict):
     personId: str
@@ -2692,6 +2715,15 @@ class Objectd3056924d246(TypedDict):
 class Object9f4a98fa38c1(TypedDict):
     notificationType: Literal['EVENT_EDITED', 'NEW_POST', 'NEW_REPLY', 'DATE_CHOSEN', 'DATE_CHANGED', 'DATE_RESET', 'USER_JOINED', 'USER_LEFT', 'USER_PROMOTED', 'USER_DEMOTED', 'USER_RSVP', 'USER_MENTIONED', 'EVENT_REMINDER', 'FRIEND_REQUEST_RECEIVED', 'FRIEND_REQUEST_ACCEPTED', 'GROUP_INVITE_RECEIVED', 'GROUP_INVITE_ACCEPTED', 'GROUP_MEMBER_REMOVED', 'GROUP_MEMBER_BANNED', 'GROUP_APPLICATION_RECEIVED', 'GROUP_APPLICATION_APPROVED', 'GROUP_APPLICATION_DECLINED', 'GROUP_ANNOUNCEMENT', 'GROUP_ONBOARDING_REQUIRED', 'GROUP_DISCORD_SYNC_BLOCKED', 'EVENT_INVITE_RECEIVED', 'EVENT_INVITE_ACCEPTED', 'ADDON_CONFIG_RESET', 'ADDON_AUTOMATION']
     enabled: bool
+
+class Object7b725f73d9f0(TypedDict):
+    eventId: str
+    title: str
+    description: str | None
+    location: str | None
+    chosenDateTime: float | None
+    chosenEndDateTime: float | None
+    timezone: str
 
 class Object65bba3d62a1c(TypedDict):
     id: str
