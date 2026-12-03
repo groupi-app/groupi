@@ -108,8 +108,13 @@
       "@types/react": "19.2.14",
       "@types/react-dom": "19.2.2",
       "react-native-webview": "13.16.0",
-      "minimatch": ">=10.0.0",
-      "rollup": ">=4.59.0"
+      "minimatch": "10.2.6",
+      "rollup": ">=4.59.0",
+      "joi@>=17.1.1 <17.13.9": "17.13.9",
+      "node-forge@>=1.0.0 <1.4.3": "1.4.3",
+      "follow-redirects@>=1.16.0 <1.16.2": "1.16.2",
+      "glob@>=11.0.0 <11.1.0": "11.1.0",
+      "glob@>=13.0.0 <13.0.7": "13.0.7"
     },
     "patchedDependencies": {
       "@better-auth/kysely-adapter@1.6.13": "patches/@better-auth__kysely-adapter@1.6.13.patch",
