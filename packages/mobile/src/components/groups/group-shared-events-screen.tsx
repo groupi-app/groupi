@@ -18,6 +18,7 @@ import {
   useGroupSharedEvents,
   useWithdrawGroupEventAudience,
 } from '@/hooks/use-group-event-audiences';
+import { useGroupEventCreationContext } from '@/hooks/use-groups';
 import { GroupEventAudienceBoundary } from './group-event-audience-boundary';
 
 export function GroupSharedEventsScreen() {
@@ -48,6 +49,7 @@ function SharedEvents({
   groupName,
   canCreate,
 }: GroupSharedEventsProps) {
+  const creation = useGroupEventCreationContext(groupId);
   const [cursor, setCursor] = useState<GroupUpcomingEventsCursor | null>(null);
   const owned = useGroupOwnedEvents(
     cursor?.owned === false
@@ -113,9 +115,10 @@ function SharedEvents({
         <Text accessibilityRole='header' variant='h4'>
           Upcoming events
         </Text>
-        {canCreate ? (
+        {canCreate || creation?.canCreate ? (
           <Button
             size='sm'
+            accessibilityLabel='Create event'
             onPress={() => router.push(`/groups/${groupId}/create-event`)}
           >
             Create event

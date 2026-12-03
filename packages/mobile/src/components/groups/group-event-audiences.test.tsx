@@ -21,6 +21,7 @@ const renderer = require(
   })
 ) as { create: (element: ReactNode) => Mounted };
 const external = vi.hoisted(() => ({
+  canCreateGroupEvent: false,
   canManage: true,
   friends: false,
   audiences: [] as Record<string, unknown>[],
@@ -75,6 +76,8 @@ vi.mock('../../lib/convex', () => ({
         localQueryResult: () => {
           if (external.error) throw new Error('Private denied reason');
           if (external.loading) return undefined;
+          if (name.endsWith(':getCreationContext'))
+            return { canCreate: external.canCreateGroupEvent };
           return name.endsWith(':getEventAudiences')
             ? {
                 eventId: 'event-123',
@@ -288,6 +291,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
         [
           'groupEventAudiences/queries:listGroupSharedEvents',
           'groupEvents/discovery:listOwnedGroupEvents',
+          'groupEvents/queries:getCreationContext',
         ].includes(name)
       )
     ).toBe(true);
@@ -408,4 +412,17 @@ it('opens owned Group Events without offering Stop sharing', async () => {
   expect(control(m!, 'Options for Group gathering')).toBeUndefined();
   expect(external.mutation).not.toHaveBeenCalled();
   await act(async () => m!.unmount());
+});
+
+it('opens the existing standard creation route for a Group-only creator from Upcoming events', async () => {
+  external.canCreateGroupEvent = true;
+  let m: Mounted;
+  await act(async () => {
+    m = renderer.create(screen(GroupSharedEventsScreen));
+  });
+  await press(m!, 'Create event');
+  expect(external.push).toHaveBeenCalledWith('/groups/group-123/create-event');
+  expect(external.mutation).not.toHaveBeenCalled();
+  await act(async () => m!.unmount());
+  external.canCreateGroupEvent = false;
 });

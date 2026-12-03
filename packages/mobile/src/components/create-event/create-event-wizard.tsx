@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { BackButton } from '@/components/ui/back-button';
+import { Button } from '@/components/ui/button';
 import { router } from 'expo-router';
 import type { Id } from 'convex/_generated/dataModel';
 import Animated, {
@@ -57,13 +58,21 @@ const STEP_TITLES: Record<Step, string> = {
 const ANIMATION_DURATION = 250;
 
 interface CreateEventWizardProps {
-  group?: { id: Id<'groups'>; name: string };
+  group?: {
+    id: Id<'groups'>;
+    name: string;
+    canShare?: boolean;
+    canCreateGroupEvent?: boolean;
+  };
   onExit?: () => void;
 }
 
 function WizardContent({ group, onExit }: CreateEventWizardProps) {
   const { formState, updateFormState } = useCreateEventForm();
   const [step, setStep] = useState<Step>('info');
+  const [category, setCategory] = useState<'INDEPENDENT' | 'GROUP'>(
+    group?.canShare === false ? 'GROUP' : 'INDEPENDENT'
+  );
   const [direction, setDirection] = useState<1 | -1>(1);
   const pendingStepRef = useRef<Step | null>(null);
 
@@ -195,7 +204,40 @@ function WizardContent({ group, onExit }: CreateEventWizardProps) {
         className='flex-1'
       >
         {step === 'info' ? (
-          <EventInfoStep onNext={handleInfoNext} groupName={group?.name} />
+          <View className='flex-1'>
+            {group?.canShare && group.canCreateGroupEvent ? (
+              <View className='gap-2 px-4 pt-4'>
+                <Text className='font-semibold text-foreground'>
+                  Event type
+                </Text>
+                <View className='flex-row flex-wrap gap-2'>
+                  <Button
+                    accessibilityLabel='Independent Event'
+                    accessibilityState={{
+                      selected: category === 'INDEPENDENT',
+                    }}
+                    variant={category === 'INDEPENDENT' ? 'default' : 'outline'}
+                    onPress={() => setCategory('INDEPENDENT')}
+                  >
+                    Independent Event
+                  </Button>
+                  <Button
+                    accessibilityLabel='Group Event'
+                    accessibilityState={{ selected: category === 'GROUP' }}
+                    variant={category === 'GROUP' ? 'default' : 'outline'}
+                    onPress={() => setCategory('GROUP')}
+                  >
+                    Group Event
+                  </Button>
+                </View>
+              </View>
+            ) : null}
+            <EventInfoStep
+              onNext={handleInfoNext}
+              groupName={group?.name}
+              groupCategory={category}
+            />
+          </View>
         ) : step === 'date-type' ? (
           <DateTypeStep
             onSelectSingle={handleSelectSingle}
@@ -215,7 +257,11 @@ function WizardContent({ group, onExit }: CreateEventWizardProps) {
         ) : step === 'add-ons' ? (
           <AddonsStep onNext={handleAddonsNext} onBack={handleAddonsBack} />
         ) : (
-          <ReviewStep onBack={() => goToStep('add-ons')} group={group} />
+          <ReviewStep
+            onBack={() => goToStep('add-ons')}
+            group={group}
+            category={category}
+          />
         )}
       </Animated.View>
     </SafeAreaView>
