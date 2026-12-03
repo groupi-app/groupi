@@ -18,7 +18,7 @@ interface AuthRouteState {
 const SAFE_RETURN_PATH =
   /^\/(?:g\/[^/?#]+|groups\/[^/?#]+(?:\/(?:members|invitations|bans|apply|applications|events|forms(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|history|results))?))?|polls(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|history|results))?))?|lists(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|own))?))?|questionnaire(?:\/(?:settings|answers|history))?))?|invite\/[^/?#]+|event\/[^/?#]+(?:\/[^?#]*)?|profile\/[^/?#]+|settings(?:\/[^?#]*)?|friends(?:\/[^?#]*)?|invites(?:\/[^?#]*)?|create-event(?:\/[^?#]*)?|discover|notifications|you)?$/;
 const SAFE_GROUP_DESTINATION =
-  /^\/groups(?:\?tab=invited|\/[a-zA-Z0-9_-]+\/settings(?:\/(?:addons|membership|admissions|details|ownership))?)?$/;
+  /^\/groups(?:\?tab=invited|\/[a-zA-Z0-9_-]+\/settings(?:\/(?:addons|content|membership|admissions|details|ownership))?)?$/;
 
 export function groupsDirectoryPath(tab?: string | null) {
   return tab === 'invited' ? '/groups?tab=invited' : '/groups';
@@ -60,17 +60,19 @@ export function getAuthRouteDecision({
   const isEventPreview =
     rootSegment === 'event' && /^\/event\/[^/?#]+\/preview$/.test(pathname);
 
-  // A signed-out session refresh can run when the user returns from email.
-  // Keep sign-in mounted so the in-progress code entry survives the refresh.
-  if (!isAuthenticated && isAuthRoute && pathname === '/sign-in') {
+  // Keep the current public route mounted when a signed-out session refreshes.
+  // Replacing the navigator would lose the link or the in-progress sign-in.
+  if (
+    !isAuthenticated &&
+    (isInviteRoute || (isAuthRoute && pathname === '/sign-in'))
+  ) {
     return { kind: 'allow' };
   }
 
   if (isLoading) return { kind: 'loading' };
 
   if (!isAuthenticated) {
-    if (isAuthRoute || isInviteRoute || isEventPreview)
-      return { kind: 'allow' };
+    if (isAuthRoute || isEventPreview) return { kind: 'allow' };
     return {
       kind: 'sign-in',
       returnTo: getSafeAuthReturnPath(pathname),

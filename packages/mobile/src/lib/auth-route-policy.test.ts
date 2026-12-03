@@ -75,6 +75,42 @@ describe('getAuthRouteDecision', () => {
     ).toEqual({ kind: 'loading' });
   });
 
+  it.each([
+    ['g', '/g/group-123'],
+    ['invite', '/invite/invite-token'],
+  ])(
+    'keeps the signed-out public route %s mounted during session refresh',
+    (rootSegment, pathname) => {
+      for (const isLoading of [false, true, false]) {
+        expect(
+          getAuthRouteDecision({
+            isLoading,
+            isAuthenticated: false,
+            needsOnboarding: undefined,
+            rootSegment,
+            pathname,
+          })
+        ).toEqual({ kind: 'allow' });
+      }
+    }
+  );
+
+  it('continues to guard signed-out private Group routes during session refresh', () => {
+    const state = {
+      isAuthenticated: false,
+      needsOnboarding: undefined,
+      rootSegment: 'groups',
+      pathname: '/groups/group-123/settings',
+    };
+    expect(getAuthRouteDecision({ ...state, isLoading: true })).toEqual({
+      kind: 'loading',
+    });
+    expect(getAuthRouteDecision({ ...state, isLoading: false })).toEqual({
+      kind: 'sign-in',
+      returnTo: state.pathname,
+    });
+  });
+
   it('keeps sign-in mounted when the signed-out session refreshes', () => {
     for (const isLoading of [false, true, false]) {
       expect(

@@ -3,7 +3,6 @@ import { View, TextInput } from 'react-native';
 import {
   useToolRouter,
   useToolCommunity as useGroup,
-  useEventToolScope,
   belongsToOwner,
   type ContentOwnerId,
 } from '../content/event-tool-scope';
@@ -14,6 +13,7 @@ import { Text } from '@/components/ui/text';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
 import * as hooks from '@/hooks/use-group-lists';
 import { GroupPageControls } from './group-page-controls';
+import { GroupToolListItem } from './group-tool-list-item';
 type GroupId = ContentOwnerId;
 type ToolId = Id<'groupTools'>;
 type List = NonNullable<ReturnType<typeof hooks.useList>>;
@@ -68,18 +68,8 @@ function ListGate({
   return <>{children}</>;
 }
 export function GroupListsHub({ groupId }: { groupId: GroupId }) {
-  const router = useToolRouter();
-  const eventId = useEventToolScope();
   return (
     <View className='gap-3'>
-      {!eventId && (
-        <Button
-          accessibilityLabel='Group list policy'
-          onPress={() => router.push(`/groups/${groupId}/lists/policy`)}
-        >
-          Lists policy
-        </Button>
-      )}
       <ListGate groupId={groupId} management>
         <Lists groupId={groupId} />
       </ListGate>
@@ -119,17 +109,14 @@ function Lists({ groupId }: { groupId: GroupId }) {
         <Text>No lists on this page.</Text>
       ) : (
         page.page.map(list => (
-          <Button
+          <GroupToolListItem
             key={list._id}
-            accessibilityLabel={`${policy?.enabled ? 'Open' : 'Manage'} list ${list.title}`}
-            onPress={() =>
-              router.push(
-                `/groups/${groupId}/lists/${list._id}${policy?.enabled ? '' : '/manage'}`
-              )
-            }
-          >
-            {list.title}
-          </Button>
+            kind='list'
+            href={`/groups/${groupId}/lists/${list._id}`}
+            title={list.title}
+            enabled={policy?.enabled === true}
+            canManage={group?.canManageMembers === true}
+          />
         ))
       )}
       <GroupPageControls

@@ -109,6 +109,7 @@ function result(name: string, _args: Record<string, unknown>) {
       ? {
           _id: 'group-123',
           canManageMembers: network.manager,
+          canManageRoles: network.manager && !network.moderator,
           joiningQuestionnaire: {
             canAccessMemberContent: !network.requiredOnboarding,
           },
@@ -179,8 +180,7 @@ import ListScreen, {
 import OwnScreen from '../../../app/groups/[groupId]/lists/[toolId]/own';
 import ManageScreen from '../../../app/groups/[groupId]/lists/[toolId]/manage';
 import CreateScreen from '../../../app/groups/[groupId]/lists/create';
-import HubScreen from '../../../app/groups/[groupId]/lists';
-import PolicyScreen from '../../../app/groups/[groupId]/lists/policy';
+import ContentScreen from '../../../app/groups/[groupId]/settings/content';
 import { Alert } from 'react-native';
 function screen(component: () => ReactNode) {
   return createElement(
@@ -381,7 +381,7 @@ it('required onboarding blocks manager content and configuration without blockin
       ([name]) => name === 'groupLists/queries:getListForManagement'
     )
   ).toBe(false);
-  const policy = await mount(PolicyScreen);
+  const policy = await mount(ContentScreen);
   await press(policy, 'Disable Group lists');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupTools/mutations:configureListPolicy',
@@ -406,19 +406,28 @@ it('creates a templated list with disclosed immutable visibility', async () => {
     '/groups/group-123/lists/tool-created'
   );
 });
-it('pages metadata and sends disabled managers to management instead of content', async () => {
-  network.enabled = false;
-  const mounted = await mount(HubScreen);
-  await press(mounted, 'Manage list Reading suggestions');
-  expect(network.push).toHaveBeenCalledWith(
-    '/groups/group-123/lists/tool-123/manage'
-  );
-  await press(mounted, 'Next Lists');
-  expect(network.watches).toHaveBeenCalledWith('groupLists/queries:listLists', {
-    groupId: 'group-123',
-    paginationOpts: { numItems: 20, cursor: 'next' },
-  });
-});
+it.each([true, false])(
+  'Content pages list metadata and opens management (lists enabled: %s)',
+  async enabled => {
+    network.enabled = enabled;
+    const mounted = await mount(ContentScreen);
+    expect(Boolean(control(mounted, 'Open list Reading suggestions'))).toBe(
+      enabled
+    );
+    await press(mounted, 'Manage list Reading suggestions');
+    expect(network.push).toHaveBeenCalledWith(
+      '/groups/group-123/lists/tool-123/manage'
+    );
+    await press(mounted, 'Next Lists');
+    expect(network.watches).toHaveBeenCalledWith(
+      'groupLists/queries:listLists',
+      {
+        groupId: 'group-123',
+        paginationOpts: { numItems: 20, cursor: 'next' },
+      }
+    );
+  }
+);
 it('surfaces stale configuration and entry conflicts without changing revision or policy', async () => {
   network.mutation.mockRejectedValue(
     new Error('Entry changed. Reload before editing.')
@@ -454,7 +463,7 @@ it('reactive eligibility loss unmounts ordinary list content while preserving th
 });
 it('moderators cannot change owner list policy', async () => {
   network.moderator = true;
-  const mounted = await mount(PolicyScreen);
+  const mounted = await mount(ContentScreen);
   expect(control(mounted, 'Disable Group lists')).toBeUndefined();
   expect(network.mutation).not.toHaveBeenCalled();
 });

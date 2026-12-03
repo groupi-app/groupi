@@ -60,7 +60,13 @@ const failure = (error: unknown) =>
   error instanceof Error
     ? error.message
     : 'Operation failed. Inspect current state before repeating.';
-export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
+export function GroupForms({
+  groupId,
+  settings = false,
+}: {
+  groupId: ContentOwnerId;
+  settings?: boolean;
+}) {
   const base = useContentBase(groupId);
   const group = useGroup(groupId);
   const policy = useFormPolicy({ groupId });
@@ -77,19 +83,24 @@ export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
       : 'skip'
   );
   if (!group || !policy) return <p role='status'>Loading forms…</p>;
+  const Policy = settings ? 'section' : 'details';
   return (
-    <ContentPage>
-      <h1 className='font-heading text-2xl font-bold'>
-        {base.startsWith('/event/') ? 'Event forms' : 'Group forms'}
-      </h1>
+    <ContentPage embedded={settings}>
+      {!settings && (
+        <h1 className='font-heading text-2xl font-bold'>
+          {base.startsWith('/event/') ? 'Event forms' : 'Group forms'}
+        </h1>
+      )}
       {policy.canConfigure && (
-        <details
+        <Policy
           className='space-y-3 text-sm'
           aria-label='Form availability policy'
         >
-          <summary className='min-h-10 cursor-pointer py-2 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring'>
-            Settings
-          </summary>
+          {!settings && (
+            <summary className='min-h-10 cursor-pointer py-2 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring'>
+              Settings
+            </summary>
+          )}
           <Button
             onClick={async () => {
               try {
@@ -125,7 +136,7 @@ export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
             <option value='MANAGERS'>Owners and moderators</option>
             <option value='MEMBERS'>Any eligible member</option>
           </select>
-        </details>
+        </Policy>
       )}
       {!canAccess ? (
         <p>Complete required onboarding to use forms.</p>
@@ -164,6 +175,15 @@ export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
               >
                 {policy.enabled ? form.title : `Manage ${form.title}`}
               </Link>
+              {settings && canManage && policy.enabled && (
+                <Link
+                  aria-label={`Manage ${form.title}`}
+                  className='block text-primary underline'
+                  href={`${base}/forms/${form._id}/settings`}
+                >
+                  Manage
+                </Link>
+              )}
               {form.description && <p>{form.description}</p>}
               <p>
                 {form.resultsVisibility === 'MEMBERS'

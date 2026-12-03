@@ -114,6 +114,7 @@ it.each([
 it.each([
   ['/groups/group-123/settings', '/groups/group-123/settings'],
   ['/groups/group-123/settings/addons', '/groups/group-123/settings/addons'],
+  ['/groups/group-123/settings/content', '/groups/group-123/settings/content'],
   [
     '/groups/group-123/settings/membership',
     '/groups/group-123/settings/membership',
@@ -128,6 +129,7 @@ it.each([
     '/groups/group-123/settings/ownership',
   ],
   ['/groups/group-123/settings/addons/private', '/'],
+  ['/groups/group-123/settings/content/private', '/'],
   ['/groups/group-123/settings/unknown', '/'],
 ])(
   'routes only the supported Group settings surfaces for %s',

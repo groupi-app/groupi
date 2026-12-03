@@ -25,7 +25,7 @@ function formatEventDate(timestamp: number) {
 
 export default function AcceptInviteScreen() {
   const { inviteId: token } = useLocalSearchParams<{ inviteId: string }>();
-  const { isAuthenticated } = useGlobalUser();
+  const { isAuthenticated, isLoading } = useGlobalUser();
   const [isAccepting, setIsAccepting] = useState(false);
   const primaryColor = String(
     useCSSVariable('--color-primary') ?? 'transparent'
@@ -39,6 +39,14 @@ export default function AcceptInviteScreen() {
     token ? { token } : 'skip'
   );
   const acceptInvite = useMutation(api.invites.mutations.acceptInvite);
+
+  if (isLoading || (isAuthenticated && inviteData === undefined)) {
+    return (
+      <SafeAreaView className='flex-1 items-center justify-center bg-background'>
+        <ActivityIndicator color={primaryColor} size='large' />
+      </SafeAreaView>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -58,14 +66,6 @@ export default function AcceptInviteScreen() {
         >
           Sign In
         </Button>
-      </SafeAreaView>
-    );
-  }
-
-  if (inviteData === undefined) {
-    return (
-      <SafeAreaView className='flex-1 items-center justify-center bg-background'>
-        <ActivityIndicator size='large' color={primaryColor} />
       </SafeAreaView>
     );
   }
