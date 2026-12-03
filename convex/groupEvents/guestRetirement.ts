@@ -5,6 +5,7 @@ import type { Doc } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { isEventComplete } from '../events/lifecycle';
 import { retireMembershipData } from './retirement';
+import { departureForMembership } from './departures';
 
 const batchSize = 10;
 
@@ -100,6 +101,15 @@ async function retireGuestRegistration(
     if (
       groupMembership?.groupId === job.groupId &&
       groupMembership.personId === membership.personId
+    )
+      return true;
+    const departure = await departureForMembership(
+      ctx,
+      membership.groupMembershipId
+    );
+    if (
+      departure?.groupId === job.groupId &&
+      departure.personId === membership.personId
     )
       return true;
   }

@@ -448,3 +448,33 @@ it('deletes only the selected Event guest receipts, archives and jobs and ignore
   ]);
   expect(remaining.jobs.map(record => record.eventId)).toEqual([other.eventId]);
 });
+
+it('defers to the Group departure history after Group-backed guest participation completes', async () => {
+  const f = await fixture(true);
+  await f.revoke();
+  const lifecycle = await f.owner.auth.query(
+    api.events.lifecycleOperations.getLifecycle,
+    {
+      eventId: f.event.eventId,
+    }
+  );
+  await f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
+    eventId: f.event.eventId,
+    expectedRevision: lifecycle.revision,
+    operationId: crypto.randomUUID(),
+    action: 'complete',
+  });
+  await f.guest.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  await f.disable();
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(
+    await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toMatchObject({ readOnly: true });
+  expect(
+    await f.t.run(ctx => ctx.db.get(f.accepted.membershipId))
+  ).not.toBeNull();
+});
