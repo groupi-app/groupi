@@ -26,6 +26,7 @@ const external = vi.hoisted(() => ({
   audiences: [] as Record<string, unknown>[],
   groups: [] as Record<string, unknown>[],
   events: [] as Record<string, unknown>[],
+  owned: [] as Record<string, unknown>[],
   loading: false,
   error: false,
   watches: vi.fn(),
@@ -81,15 +82,21 @@ vi.mock('../../lib/convex', () => ({
                 canManageEvent: external.canManage,
                 groups: external.audiences,
               }
-            : name.endsWith(':listGroupSharedEvents')
-              ? { page: external.events, isDone: false, continueCursor: 'next' }
-              : name.endsWith(':listGroups')
+            : name.endsWith(':listOwnedGroupEvents')
+              ? { page: external.owned, isDone: true, continueCursor: '' }
+              : name.endsWith(':listGroupSharedEvents')
                 ? {
-                    page: external.groups,
+                    page: external.events,
                     isDone: false,
                     continueCursor: 'next',
                   }
-                : undefined;
+                : name.endsWith(':listGroups')
+                  ? {
+                      page: external.groups,
+                      isDone: false,
+                      continueCursor: 'next',
+                    }
+                  : undefined;
         },
         onUpdate: (listener: () => void) => {
           external.subscribers.add(listener);
@@ -149,6 +156,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
       { _id: 'group-456', name: 'Onboarding needed', canShareEvents: false },
     ];
     external.events = [];
+    external.owned = [];
     external.loading = false;
     external.error = false;
     external.mutation.mockResolvedValue({ shared: true });
@@ -276,8 +284,11 @@ describe('native Group Event audiences via production SDK and provider', () => {
       { groupId: 'group-123', paginationOpts: { cursor: 'next', numItems: 10 } }
     );
     expect(
-      external.watches.mock.calls.every(
-        ([name]) => name === 'groupEventAudiences/queries:listGroupSharedEvents'
+      external.watches.mock.calls.every(([name]) =>
+        [
+          'groupEventAudiences/queries:listGroupSharedEvents',
+          'groupEvents/discovery:listOwnedGroupEvents',
+        ].includes(name)
       )
     ).toBe(true);
     await act(async () => m!.unmount());
@@ -305,6 +316,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
       { eventId: 'event-123', groupId: 'group-123' }
     );
     external.events = [];
+    external.owned = [];
     await notify();
     expect(control(m!, 'Open Park picnic')).toBeUndefined();
     expect(texts(m!)).toContain('No upcoming shared events.');
@@ -377,4 +389,23 @@ describe('native Group Event audiences via production SDK and provider', () => {
     expect(control(m!, 'Next Group shared Events page')).toBeDefined();
     await act(async () => m!.unmount());
   });
+});
+
+it('opens owned Group Events without offering Stop sharing', async () => {
+  external.owned = [
+    {
+      event: { ...event, _id: 'owned-event', title: 'Group gathering' },
+      entryAction: 'JOIN',
+    },
+  ];
+  external.events = [];
+  let m: Mounted;
+  await act(async () => {
+    m = renderer.create(screen(GroupSharedEventsScreen));
+  });
+  await press(m!, 'Open Group gathering');
+  expect(external.push).toHaveBeenCalledWith('/event/owned-event/preview');
+  expect(control(m!, 'Options for Group gathering')).toBeUndefined();
+  expect(external.mutation).not.toHaveBeenCalled();
+  await act(async () => m!.unmount());
 });

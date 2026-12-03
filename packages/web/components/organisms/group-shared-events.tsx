@@ -3,6 +3,10 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, MapPin, MoreHorizontal, Plus } from 'lucide-react';
+import {
+  combineGroupUpcomingEvents,
+  type GroupUpcomingEventsCursor,
+} from '@groupi/shared/hooks';
 import type { Id } from '@/convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardActions } from '@/components/ui/card';
@@ -22,10 +26,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
+  useGroupOwnedEvents,
   useGroupSharedEvents,
   useWithdrawGroupEventAudience,
 } from '@/hooks/convex/use-group-event-audiences';
-import { GroupPagination } from './group-pagination';
 import { AudienceBoundary } from './audience-boundary';
 
 type GroupSharedEventsProps = {
@@ -47,17 +51,30 @@ function SharedEvents({
   groupName = 'this group',
   canCreate,
 }: GroupSharedEventsProps) {
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<GroupUpcomingEventsCursor | null>(null);
   const [target, setTarget] = useState<{ id: Id<'events'>; title: string }>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const activeMenu = useRef<HTMLButtonElement | null>(null);
-  const events = useGroupSharedEvents({
-    groupId,
-    paginationOpts: { cursor, numItems: 20 },
-  });
+  const owned = useGroupOwnedEvents(
+    cursor?.owned === false
+      ? 'skip'
+      : {
+          groupId,
+          paginationOpts: { cursor: cursor?.owned ?? null, numItems: 20 },
+        }
+  );
+  const shared = useGroupSharedEvents(
+    cursor?.shared === false
+      ? 'skip'
+      : {
+          groupId,
+          paginationOpts: { cursor: cursor?.shared ?? null, numItems: 20 },
+        }
+  );
+  const events = combineGroupUpcomingEvents(owned, shared, cursor);
   const withdraw = useWithdrawGroupEventAudience();
 
   async function stopSharing() {
@@ -193,12 +210,21 @@ function SharedEvents({
               </li>
             ))}
           </ul>
-          <GroupPagination
-            cursor={cursor}
-            onCursor={setCursor}
-            page={events}
-            label='shared events'
-          />
+          <div className='flex gap-2'>
+            {cursor !== null && (
+              <Button variant='outline' onClick={() => setCursor(null)}>
+                First shared events page
+              </Button>
+            )}
+            {!events.isDone && (
+              <Button
+                variant='outline'
+                onClick={() => setCursor(events.nextCursor)}
+              >
+                Next shared events
+              </Button>
+            )}
+          </div>
         </>
       )}
       <p role='status' className={message ? 'text-sm' : 'sr-only'}>

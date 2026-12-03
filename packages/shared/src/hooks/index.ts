@@ -64,6 +64,11 @@ export { createAccountResolutionHooks } from './useAccountResolution';
 export { AccountResolutionBoundary } from './account-resolution-boundary';
 
 export { createGroupEventAudienceHooks } from './useGroupEventAudiences';
+export {
+  createGroupUpcomingEventHooks,
+  combineGroupUpcomingEvents,
+} from './useGroupUpcomingEvents';
+export type { GroupUpcomingEventsCursor } from './useGroupUpcomingEvents';
 
 export { createGroupFormHooks } from './useGroupForms';
 export { groupFormTemplates } from '../utils/group-form-templates';

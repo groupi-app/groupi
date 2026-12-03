@@ -63,6 +63,7 @@ vi.mock('@/convex/_generated/api', () => ({
         reviewGroupApplication: 'reviewApplication',
       },
     },
+    groupEvents: { discovery: { listOwnedGroupEvents: 'ownedEvents' } },
     groupEventAudiences: {
       queries: {
         getEventAudiences: 'eventAudiences',
@@ -143,9 +144,12 @@ function setQueryResult(result: unknown) {
         canReview: false,
       };
     if (
-      ['applicationHistory', 'applicationQueue', 'sharedEvents'].includes(
-        String(query)
-      )
+      [
+        'applicationHistory',
+        'applicationQueue',
+        'sharedEvents',
+        'ownedEvents',
+      ].includes(String(query))
     )
       return { page: [], isDone: true, continueCursor: '' };
     if (String(query) === 'ownInvite') return null;
