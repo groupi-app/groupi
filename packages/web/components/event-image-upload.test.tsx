@@ -1,18 +1,10 @@
 import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MAX_FILE_SIZE } from '@/hooks/convex/use-file-upload';
 import { EventImageUpload } from './event-image-upload';
 
-// Mock the file upload hook
-vi.mock('@/hooks/convex/use-file-upload', () => ({
-  useFileUpload: () => ({
-    uploadFile: vi.fn(),
-    isUploading: false,
-  }),
-  MAX_FILE_SIZE: 10 * 1024 * 1024,
-  ALLOWED_MIME_TYPES: {
-    IMAGE: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
-  },
-}));
+vi.unmock('@/convex/_generated/api');
 
 describe('EventImageUpload', () => {
   const mockOnFileChange = vi.fn();
@@ -32,24 +24,85 @@ describe('EventImageUpload', () => {
       ).toBeInTheDocument();
     });
 
-    it('has clickable upload area', () => {
+    it('has a named native upload button', () => {
       render(<EventImageUpload onFileChange={mockOnFileChange} />);
 
-      // The upload area with cursor-pointer is the parent of the text
-      const uploadArea = screen
-        .getByText('Add a cover image')
-        .closest('[class*="cursor-pointer"]');
-      expect(uploadArea).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Add a cover image' })
+      ).toBeEnabled();
     });
 
     it('shows disabled state when disabled prop is true', () => {
       render(<EventImageUpload onFileChange={mockOnFileChange} disabled />);
 
-      // When disabled, the area should have opacity-50 and cursor-not-allowed
-      const uploadArea = screen
-        .getByText('Add a cover image')
-        .closest('[class*="opacity-50"]');
-      expect(uploadArea).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Add a cover image' })
+      ).toBeDisabled();
+    });
+  });
+
+  describe.each([
+    { state: 'empty', imageUrl: undefined, button: 'Add a cover image' },
+    {
+      state: 'populated',
+      imageUrl: 'https://example.com/cover.jpg',
+      button: 'Change cover image',
+    },
+  ])('$state picker', ({ imageUrl, button }) => {
+    it('opens the chooser from the keyboard', async () => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <EventImageUpload imageUrl={imageUrl} onFileChange={mockOnFileChange} />
+      );
+      const input =
+        container.querySelector<HTMLInputElement>('input[type=file]')!;
+      const click = vi.spyOn(input, 'click');
+
+      await user.tab();
+      expect(screen.getByRole('button', { name: button })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(click).toHaveBeenCalledOnce();
+    });
+
+    it('accepts a supported image dropped onto the cover area', () => {
+      render(
+        <EventImageUpload imageUrl={imageUrl} onFileChange={mockOnFileChange} />
+      );
+      const coverArea = imageUrl
+        ? screen.getByRole('img', { name: 'Event cover image preview' })
+        : screen.getByRole('button', { name: button });
+      const file = new File(['image'], 'cover.jpg', { type: 'image/jpeg' });
+
+      fireEvent.drop(coverArea, { dataTransfer: { files: [file] } });
+
+      expect(mockOnFileChange).toHaveBeenCalledExactlyOnceWith(file);
+    });
+
+    it('blocks drops, input changes, and chooser clicks while editing is unavailable', () => {
+      const { container } = render(
+        <EventImageUpload
+          imageUrl={imageUrl}
+          onFileChange={mockOnFileChange}
+          disabled
+        />
+      );
+      const chooser = screen.getByRole('button', { name: button });
+      const coverArea = imageUrl
+        ? screen.getByRole('img', { name: 'Event cover image preview' })
+        : chooser;
+      const input =
+        container.querySelector<HTMLInputElement>('input[type=file]')!;
+      const click = vi.spyOn(input, 'click');
+      const file = new File(['image'], 'cover.jpg', { type: 'image/jpeg' });
+
+      expect(chooser).toBeDisabled();
+      fireEvent.click(chooser);
+      fireEvent.drop(coverArea, { dataTransfer: { files: [file] } });
+      fireEvent.change(input, { target: { files: [file] } });
+
+      expect(click).not.toHaveBeenCalled();
+      expect(mockOnFileChange).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 
@@ -102,7 +155,7 @@ describe('EventImageUpload', () => {
 
       const fileInput = document.querySelector('input[type="file"]');
       expect(fileInput).toBeInTheDocument();
-      expect(fileInput).toHaveClass('hidden');
+      expect(fileInput).not.toBeVisible();
     });
 
     it('accepts image mime types', () => {
@@ -111,7 +164,7 @@ describe('EventImageUpload', () => {
       const fileInput = document.querySelector('input[type="file"]');
       expect(fileInput).toHaveAttribute(
         'accept',
-        'image/jpeg,image/png,image/gif,image/webp'
+        'image/jpeg,image/png,image/gif,image/webp,image/svg+xml'
       );
     });
   });
@@ -187,7 +240,7 @@ describe('EventImageUpload', () => {
       render(<EventImageUpload onFileChange={mockOnFileChange} />);
       const fileInput = document.querySelector('input[type="file"]')!;
       const oversized = new File(['test'], 'large.jpg', { type: 'image/jpeg' });
-      Object.defineProperty(oversized, 'size', { value: 10 * 1024 * 1024 + 1 });
+      Object.defineProperty(oversized, 'size', { value: MAX_FILE_SIZE + 1 });
       fireEvent.change(fileInput, { target: { files: [oversized] } });
       expect(mockOnFileChange).not.toHaveBeenCalled();
       expect(screen.getByRole('alert')).toHaveTextContent('10 MB or smaller');
@@ -212,6 +265,68 @@ describe('EventImageUpload', () => {
         'Choose a JPG, PNG, GIF, WebP, or SVG'
       );
       expect(mockOnFileChange).not.toHaveBeenCalled();
+    });
+
+    it('preserves the draft and focal point when dropping a file without a recognized format', () => {
+      const draft = new File(['draft'], 'draft.jpg', { type: 'image/jpeg' });
+      const onFocalPointChange = vi.fn();
+      const imageUrl = 'https://example.com/current.jpg';
+      render(
+        <EventImageUpload
+          imageUrl={imageUrl}
+          file={draft}
+          onFileChange={mockOnFileChange}
+          focalPoint={{ x: 0.2, y: 0.5 }}
+          onFocalPointChange={onFocalPointChange}
+        />
+      );
+      const image = screen.getByRole('img', {
+        name: 'Event cover image preview',
+      });
+      const draftUrl = image.getAttribute('src');
+      fireEvent.drop(image, {
+        dataTransfer: { files: [new File(['unknown'], 'unverified.jpg')] },
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'no recognized image format'
+      );
+      expect(
+        screen.getByRole('button', { name: 'Change cover image' })
+      ).toHaveAccessibleDescription(
+        expect.stringContaining('Save it as a JPG')
+      );
+      expect(image).toHaveAttribute('src', draftUrl);
+      expect(draftUrl).toMatch(/^blob:/);
+      expect(mockOnFileChange).not.toHaveBeenCalled();
+      expect(onFocalPointChange).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole('button', { name: 'Adjust Position' })
+      ).toBeEnabled();
+    });
+
+    it('accepts choosing the same file again and clears an intervening selection error', async () => {
+      const user = userEvent.setup({ applyAccept: false });
+      const { container } = render(
+        <EventImageUpload onFileChange={mockOnFileChange} />
+      );
+      const input =
+        container.querySelector<HTMLInputElement>('input[type=file]')!;
+      const valid = new File(['test'], 'cover.jpg', { type: 'image/jpeg' });
+
+      await user.upload(input, valid);
+      await user.upload(input, valid);
+      expect(mockOnFileChange).toHaveBeenCalledTimes(2);
+      await user.upload(
+        input,
+        new File(['test'], 'photo.heic', { type: 'image/heic' })
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'This image format is not supported.'
+      );
+      await user.upload(input, valid);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockOnFileChange).toHaveBeenCalledTimes(3);
     });
   });
 

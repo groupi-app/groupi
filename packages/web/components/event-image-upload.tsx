@@ -1,6 +1,13 @@
 'use client';
 
-import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import {
+  useState,
+  useRef,
+  useCallback,
+  useMemo,
+  useEffect,
+  useId,
+} from 'react';
 import { Move } from 'lucide-react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
@@ -69,6 +76,7 @@ export function EventImageUpload({
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageContainerRef = useRef<HTMLDivElement>(null);
+  const errorId = useId();
 
   // Get or create blob URL - useMemo ensures we don't recreate on every render
   // WeakMap cache ensures same File always gets same URL
@@ -126,33 +134,35 @@ export function EventImageUpload({
 
   const handleFileSelect = useCallback(
     (selectedFile: File) => {
+      if (disabled) return;
+
       if (!ALLOWED_MIME_TYPES.IMAGE.includes(selectedFile.type)) {
         setError(
-          'This image format is not supported. Choose a JPG, PNG, GIF, WebP, or SVG.'
+          selectedFile.type
+            ? 'This image format is not supported. Choose a JPG, PNG, GIF, WebP, or SVG.'
+            : 'This file has no recognized image format. Save it as a JPG, PNG, GIF, WebP, or SVG and try again.'
         );
         return;
       }
       if (selectedFile.size > MAX_FILE_SIZE) {
         setError(
-          'This photo is too large. Choose an image that is 10 MB or smaller, or compress it and try again.'
+          `This photo is too large. Choose an image that is ${MAX_FILE_SIZE / (1024 * 1024)} MB or smaller, or compress it and try again.`
         );
         return;
       }
       setError(null);
       onFileChange(selectedFile);
     },
-    [onFileChange]
+    [disabled, onFileChange]
   );
 
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const selectedFile = e.target.files?.[0];
+      const input = e.currentTarget;
+      const selectedFile = input.files?.[0];
+      input.value = '';
       if (selectedFile) {
         handleFileSelect(selectedFile);
-      }
-      // Reset input so the same file can be selected again
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
       }
     },
     [handleFileSelect]
@@ -178,14 +188,12 @@ export function EventImageUpload({
       e.preventDefault();
       setIsDragging(false);
 
-      if (disabled) return;
-
       const droppedFile = e.dataTransfer.files?.[0];
       if (droppedFile) {
         handleFileSelect(droppedFile);
       }
     },
-    [disabled, handleFileSelect]
+    [handleFileSelect]
   );
 
   const handleRemove = useCallback(() => {
@@ -221,11 +229,17 @@ export function EventImageUpload({
 
   // Display blob URL (new file) or existing image URL
   const displayUrl = blobUrl || imageUrl;
+  const showDragFeedback = isDragging && !disabled;
+  const dropHandlers = {
+    onDragOver: handleDragOver,
+    onDragLeave: handleDragLeave,
+    onDrop: handleDrop,
+  };
 
   return (
     <div className='space-y-2'>
       {error && (
-        <p role='alert' className='text-sm text-error'>
+        <p id={errorId} role='alert' className='text-sm text-error'>
           {error}
         </p>
       )}
@@ -235,7 +249,7 @@ export function EventImageUpload({
         accept={ALLOWED_MIME_TYPES.IMAGE.join(',')}
         onChange={handleInputChange}
         disabled={disabled}
-        className='hidden'
+        hidden
       />
 
       {displayUrl ? (
@@ -243,10 +257,13 @@ export function EventImageUpload({
           <div
             ref={imageContainerRef}
             onClick={handleClick}
+            {...dropHandlers}
             className={cn(
-              'relative aspect-[21/9] md:aspect-[32/9] w-full overflow-hidden rounded-lg border cursor-pointer',
-              'hover:opacity-90 transition-opacity',
-              disabled && 'opacity-50 cursor-not-allowed'
+              'relative aspect-[21/9] w-full overflow-hidden rounded-card border transition-opacity md:aspect-[32/9]',
+              disabled
+                ? 'cursor-not-allowed opacity-50'
+                : 'cursor-pointer hover:opacity-90',
+              showDragFeedback && 'ring-2 ring-primary'
             )}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- Blob URLs for upload preview require native img */}
@@ -257,13 +274,18 @@ export function EventImageUpload({
               style={objectPosition ? { objectPosition } : undefined}
               onLoad={handleImageLoad}
             />
-            <div className='absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/20 transition-colors'>
-              <div className='opacity-0 hover:opacity-100 transition-opacity'>
-                <Icons.image className='size-8 text-white drop-shadow-overlay' />
-              </div>
-            </div>
           </div>
-          <div className='flex gap-2'>
+          <div className='flex flex-wrap gap-2'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={handleClick}
+              disabled={disabled}
+              aria-describedby={error ? errorId : undefined}
+            >
+              Change cover image
+            </Button>
             {onFocalPointChange && (
               <Button
                 type='button'
@@ -292,27 +314,34 @@ export function EventImageUpload({
         </div>
       ) : (
         <div
-          onClick={handleClick}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          className={cn(
-            'flex flex-col items-center justify-center gap-3 p-8',
-            'border-2 border-dashed rounded-lg cursor-pointer',
-            'transition-colors aspect-video max-w-md',
-            isDragging
-              ? 'border-primary bg-primary/5'
-              : 'border-muted-foreground/25 hover:border-muted-foreground/50',
-            disabled && 'opacity-50 cursor-not-allowed'
-          )}
+          {...dropHandlers}
+          className={cn('max-w-md', disabled && 'cursor-not-allowed')}
         >
-          <Icons.image className='size-10 text-muted-foreground' />
-          <div className='text-center'>
-            <p className='text-sm font-medium'>Add a cover image</p>
-            <p className='text-xs text-muted-foreground'>
-              Drag and drop or click to upload
-            </p>
-          </div>
+          <button
+            type='button'
+            onClick={handleClick}
+            disabled={disabled}
+            aria-label='Add a cover image'
+            aria-describedby={error ? errorId : undefined}
+            className={cn(
+              'flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-card border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-ring',
+              showDragFeedback
+                ? 'border-primary bg-primary/5'
+                : 'border-muted-foreground/25 enabled:hover:border-muted-foreground/50',
+              disabled ? 'pointer-events-none opacity-50' : 'cursor-pointer'
+            )}
+          >
+            <Icons.image
+              aria-hidden='true'
+              className='size-10 text-muted-foreground'
+            />
+            <span className='flex flex-col gap-1'>
+              <span className='text-sm font-medium'>Add a cover image</span>
+              <span className='text-xs text-muted-foreground'>
+                Drag and drop or click to upload
+              </span>
+            </span>
+          </button>
         </div>
       )}
 
