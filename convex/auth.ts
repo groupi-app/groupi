@@ -271,6 +271,8 @@ const createAuthOptionsInternal = (
       convex({ authConfig }),
       username(),
       magicLink({
+        // Links issued before switching to hashed storage must be requested again.
+        storeToken: 'hashed',
         sendMagicLink: async ({ email, url }) => {
           if (
             process.env.APP_REVIEW_INBOX_ENABLED === 'true' &&

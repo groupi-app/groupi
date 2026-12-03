@@ -103,6 +103,43 @@ describe('native E2E fixtures', () => {
     ).not.toBeNull();
   });
 
+  it('redeems a web fixture login and cleans up an unused web link', async () => {
+    const t = createE2ETestInstance();
+    const redeemable = await t.mutation(
+      api.e2e.mutations.createMagicLinkToken,
+      {
+        fixtureKey: FIXTURE_KEY,
+        email: 'fixture-sign-in@example.test',
+      }
+    );
+    const link = new URL(redeemable.url);
+    link.searchParams.set('callbackURL', '/events');
+    const response = await t.fetch(link.pathname + link.search);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('set-cookie')).toContain('session_token');
+
+    const unused = await t.mutation(api.e2e.mutations.createMagicLinkToken, {
+      fixtureKey: FIXTURE_KEY,
+      email: 'unused-fixture-sign-in@example.test',
+    });
+    await t.mutation(api.e2e.mutations.cleanupTestData, {
+      fixtureKey: FIXTURE_KEY,
+      userIds: [],
+      personIds: [],
+      eventIds: [],
+      postIds: [],
+      inviteIds: [],
+      membershipIds: [],
+      verificationIdentifiers: [unused.token],
+    });
+
+    const retiredLink = new URL(unused.url);
+    retiredLink.searchParams.set('callbackURL', '/events');
+    const retired = await t.fetch(retiredLink.pathname + retiredLink.search);
+    expect(retired.headers.get('location')).toContain('error=INVALID_TOKEN');
+    expect(retired.headers.get('set-cookie')).toBeNull();
+  });
+
   it('requires the preview-only fixture key before creating data', async () => {
     const t = createE2ETestInstance();
 

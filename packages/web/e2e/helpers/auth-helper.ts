@@ -58,35 +58,6 @@ export class AuthHelper {
   }
 
   /**
-   * Perform UI-based login via magic link.
-   * Use this when testing the actual auth flow.
-   */
-  async loginViaUI(
-    page: Page,
-    email: string
-  ): Promise<{
-    magicLinkUrl: string;
-  }> {
-    // Navigate to sign-in page
-    await page.goto('/sign-in');
-
-    // Fill in email
-    await page.getByLabel(/email/i).fill(email);
-
-    // Click send magic link button
-    await page.getByRole('button', { name: /magic link|send link/i }).click();
-
-    // Wait for success message
-    await page.getByText(/check your email|link sent/i).waitFor();
-
-    // Get the magic link from Convex (test-only function)
-    const magicLinkUrl = await this.seeder.getLastMagicLink(email);
-
-    if (!magicLinkUrl) throw new Error('E2E magic link was not created');
-    return { magicLinkUrl };
-  }
-
-  /**
    * Complete magic link login by navigating to the magic link URL.
    */
   async completeMagicLinkLogin(

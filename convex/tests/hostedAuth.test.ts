@@ -10,7 +10,7 @@ vi.mock('resend', () => ({
   },
 }));
 import { betterAuth } from 'better-auth/minimal';
-import { api } from '../_generated/api';
+import { api, components } from '../_generated/api';
 import { createAuth, createAuthOptions } from '../auth';
 import { createTestInstance } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
@@ -81,6 +81,18 @@ test('the hosted auth HTTP boundary sends a real one-use link and creates a mini
     .match(/href="([^"]+)"/)?.[1]
     .replaceAll('&amp;', '&');
   expect(link).toBeTruthy();
+  const rawToken = new URL(link!).searchParams.get('token');
+  expect(rawToken).toBeTruthy();
+  const records = await t.query(components.betterAuth.adapter.findMany, {
+    model: 'verification',
+    where: [],
+    paginationOpts: { cursor: null, numItems: 10 },
+  });
+  const stored = records.page.find(
+    record => JSON.parse(record.value).email === 'new-visitor@example.test'
+  );
+  expect(Boolean(stored && stored.identifier !== rawToken)).toBe(true);
+
   const verified = await request(new Request(link));
   expect(verified.status).toBe(302);
   expect(verified.location).toContain('/onboarding?redirect=');
@@ -94,6 +106,50 @@ test('the hosted auth HTTP boundary sends a real one-use link and creates a mini
   expect(recovery.searchParams.get('redirect')).toBe(
     '/oauth/consent?interactionId=trusted'
   );
+});
+
+test('an expired email link returns to recovery without creating a session', async () => {
+  const t = createTestInstance();
+  registerBetterAuth(t);
+  const email = 'expired-link@example.test';
+  const signIn = await t.fetch('/api/auth/sign-in/magic-link', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://ui.example',
+    },
+    body: JSON.stringify({ email, errorCallbackURL: '/sign-in' }),
+  });
+  expect(signIn.status).toBe(200);
+  const link = new URL(
+    delivery.send.mock.calls
+      .at(-1)![0]
+      .html.match(/href="([^"]+)"/)[1]
+      .replaceAll('&amp;', '&')
+  );
+  const records = await t.query(components.betterAuth.adapter.findMany, {
+    model: 'verification',
+    where: [],
+    paginationOpts: { cursor: null, numItems: 10 },
+  });
+  const stored = records.page.find(
+    record => JSON.parse(record.value).email === email
+  );
+  if (!stored) throw new Error('Expected a stored email verification');
+  await t.mutation(components.betterAuth.adapter.updateOne, {
+    input: {
+      model: 'verification',
+      where: [{ field: '_id', operator: 'eq', value: stored._id }],
+      update: { expiresAt: Date.now() - 1000 },
+    },
+  });
+
+  const expired = await t.fetch(link.pathname + link.search);
+  expect(expired.status).toBe(302);
+  const recovery = new URL(expired.headers.get('location')!);
+  expect(recovery.pathname).toBe('/sign-in');
+  expect(recovery.searchParams.get('error')).toBeTruthy();
+  expect(expired.headers.get('set-cookie')).toBeNull();
 });
 
 test('social identity linking requires an explicit action from the existing account', async () => {
@@ -348,9 +404,18 @@ test('Discord enrollment requests consent only for targeted account linking and 
     provider: 'discord',
     callbackURL: '/groups/confirmed',
   });
+  expect(ordinary.status).toBe(200);
   const ordinaryUrl = new URL(JSON.parse(ordinary.body).url);
   expect(ordinaryUrl.searchParams.get('prompt')).toBe('none');
   expect(ordinaryUrl.searchParams.get('scope')?.split(' ')).not.toContain(
     'guilds.join'
   );
+  const state = ordinaryUrl.searchParams.get('state');
+  if (!state)
+    throw new Error('Discord sign-in did not issue verification state');
+  const verification = await t.query(components.betterAuth.adapter.findOne, {
+    model: 'verification',
+    where: [{ field: 'identifier', value: state }],
+  });
+  expect(Boolean(verification)).toBe(true);
 });
