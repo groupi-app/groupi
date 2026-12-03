@@ -22,12 +22,15 @@ export async function getOrComputeMemberCount(
 /** Reads active participation through the current Group membership barrier. */
 export async function getEffectiveEventMemberships(
   ctx: MutationCtx | QueryCtx,
-  event: Doc<'events'>
+  event: Doc<'events'>,
+  sourceMemberships?: Doc<'memberships'>[]
 ) {
-  const memberships = await ctx.db
-    .query('memberships')
-    .withIndex('by_event', q => q.eq('eventId', event._id))
-    .collect();
+  const memberships =
+    sourceMemberships ??
+    (await ctx.db
+      .query('memberships')
+      .withIndex('by_event', q => q.eq('eventId', event._id))
+      .collect());
   if (event.category !== 'GROUP') return memberships;
   return (
     await Promise.all(
