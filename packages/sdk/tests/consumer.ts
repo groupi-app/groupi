@@ -11,6 +11,17 @@ const created: Promise<EventCreateResponse> = client.createEvent({
   body: { title: 'Dinner' },
 });
 const events: AsyncIterable<EventSummary> = client.iterateEvents({ limit: 20 });
+client.createEvent({
+  body: {
+    title: 'Community plans',
+    category: 'GROUP',
+    groupId: 'selected-group',
+  },
+});
+client.createEvent({
+  // @ts-expect-error creation categories are a closed public enum
+  body: { title: 'Invalid category', category: 'PUBLIC_GROUP' },
+});
 // @ts-expect-error an event title must be a string
 client.createEvent({ body: { title: 123 } });
 // @ts-expect-error event IDs are explicit path parameters

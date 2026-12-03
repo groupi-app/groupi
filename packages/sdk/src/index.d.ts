@@ -21,6 +21,8 @@ export type EventPageResponse = {
 };
 export type EventCreateResponse = { eventId: string; membershipId: string };
 export type CreateEventRequest = {
+  category?: 'INDEPENDENT' | 'GROUP';
+  groupId?: string;
   title: string;
   description?: string;
   location?: string;

@@ -238,6 +238,14 @@
       "CreateEventRequest": {
         "type": "object",
         "properties": {
+          "category": {
+            "type": "string",
+            "enum": ["INDEPENDENT", "GROUP"]
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -8821,7 +8829,7 @@
       "post": {
         "tags": ["Events"],
         "summary": "Create event",
-        "description": "Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants.",
+        "description": "Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants. Explicit GROUP creation requires an owning groupId and current creation permission, and creates private Group participation with Pending RSVP. Supplying groupId requires category; explicit INDEPENDENT creates a normal Event shared with that Group.",
         "security": [
           {
             "apiKey": []
@@ -8870,6 +8878,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current Event write scope or Group permission required",
             "content": {
               "application/json": {
                 "schema": {

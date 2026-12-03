@@ -1,3 +1,6 @@
+import { requireLegacyWriteCredential } from '../api/legacyCredential';
+import { requireCreationEligibility } from '../groupEvents/model';
+import { canShare, share } from '../groupEventAudiences/model';
 import { removeToolsForEvent } from '../groupTools/cleanup';
 import { removeEventMailForEvent } from '../groupAnnouncements/eventMailCleanup';
 import { deleteEventParticipationRevisions } from '../events/participationRevision';
@@ -14,6 +17,7 @@ import {
 import { REMINDER_OFFSETS } from '../types';
 import { reminderOffsetValidator, requireWriteRole } from './writes';
 import { ConvexError, v } from 'convex/values';
+import type { Id } from '../_generated/dataModel';
 import { internalMutation } from '../_generated/server';
 import { internal } from '../_generated/api';
 import {
@@ -34,6 +38,8 @@ const option = v.object({
   note: v.optional(v.string()),
 });
 const createBody = v.object({
+  category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+  groupId: v.optional(v.string()),
   title: v.string(),
   description: v.optional(v.string()),
   location: v.optional(v.string()),
@@ -53,11 +59,12 @@ export const create = internalMutation({
   args: {
     personId: v.id('persons'),
     userId: v.string(),
+    credentialId: v.optional(v.string()),
     requestId: v.optional(v.string()),
     body: createBody,
   },
   returns: ids,
-  handler: async (ctx, { personId, userId, requestId, body }) => {
+  handler: async (ctx, { personId, userId, credentialId, requestId, body }) => {
     const now = Date.now();
     const person = await ctx.db.get(personId);
     if (!person || person.userId !== userId)
@@ -65,6 +72,32 @@ export const create = internalMutation({
         code: 'FORBIDDEN',
         message: 'Account identity does not match.',
       });
+    if (body.groupId !== undefined && body.category === undefined)
+      throw requestValidationError(
+        'Select an explicit Event category when providing a Group.'
+      );
+    if (body.category === 'GROUP' && body.groupId === undefined)
+      throw requestValidationError('A Group Event requires an owning Group.');
+    let selectedGroupId: Id<'groups'> | undefined;
+    if (body.groupId !== undefined) {
+      const normalized = ctx.db.normalizeId('groups', body.groupId);
+      if (!normalized)
+        throw requestValidationError('Provide a valid Group ID.');
+      selectedGroupId = normalized;
+      if (!credentialId)
+        throw new ConvexError({
+          code: 'FORBIDDEN',
+          message: 'Current Event write credential required.',
+        });
+      await requireLegacyWriteCredential(ctx, personId, credentialId, 'events');
+      if (body.category === 'GROUP')
+        await requireCreationEligibility(ctx, selectedGroupId, personId);
+      else if (!(await canShare(ctx, selectedGroupId, personId)))
+        throw new ConvexError({
+          code: 'FORBIDDEN',
+          message: 'Current Group sharing permission is required.',
+        });
+    }
     let expiresAt: number | undefined;
     let payloadHash: string | undefined;
     if (requestId !== undefined) {
@@ -113,7 +146,7 @@ export const create = internalMutation({
     }
     // Expand relative GDL only after checking replay; the hash binds the original
     // accepted input, not dates that would change when parsing on another day.
-    const { gdl, timezone, ...args } = body;
+    const { category, groupId: _groupId, gdl, timezone, ...args } = body;
     if (gdl !== undefined) {
       if (args.potentialDateTimeOptions !== undefined)
         throw requestValidationError(
@@ -133,8 +166,15 @@ export const create = internalMutation({
     const { eventId, membershipId } = await createEventForPerson(
       ctx,
       personId,
-      { ...args, timezone }
+      {
+        ...args,
+        timezone,
+        ...(selectedGroupId ? { visibility: 'PRIVATE' as const } : {}),
+      },
+      category === 'GROUP' ? selectedGroupId : undefined
     );
+    if (selectedGroupId && category === 'INDEPENDENT')
+      await share(ctx, personId, eventId, selectedGroupId);
     if (
       requestId !== undefined &&
       expiresAt !== undefined &&

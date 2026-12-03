@@ -480,6 +480,8 @@ Create an event with replay-safe request identification
 
 Options:
   --title <title>        Event title
+  --category <category>  Event category: independent or group
+  --group <id>           Owning Group for group, or audience for independent; requires --category
   --description <text>   Event description
   --location <text>      Event location
   --start <iso>          Fixed start with explicit UTC offset or Z

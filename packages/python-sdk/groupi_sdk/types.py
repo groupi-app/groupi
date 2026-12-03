@@ -37,6 +37,8 @@ class EventCreateResponse(TypedDict):
     membershipId: str
 
 class CreateEventRequest(TypedDict):
+    category: NotRequired[Literal['INDEPENDENT', 'GROUP']]
+    groupId: NotRequired[str]
     title: str
     description: NotRequired[str]
     location: NotRequired[str]

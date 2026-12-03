@@ -243,6 +243,11 @@ export function createProgram(json = false) {
     .command('create')
     .description('Create an event with replay-safe request identification')
     .requiredOption('--title <title>', 'Event title')
+    .option('--category <category>', 'Event category: independent or group')
+    .option(
+      '--group <id>',
+      'Owning Group for group, or audience for independent; requires --category'
+    )
     .option('--description <text>', 'Event description')
     .option('--location <text>', 'Event location')
     .option('--start <iso>', 'Fixed start with explicit UTC offset or Z')

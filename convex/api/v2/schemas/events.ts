@@ -79,6 +79,8 @@ export const EventDetailSchema = z
 // Create event request body
 export const CreateEventRequestSchema = z
   .object({
+    category: z.enum(['INDEPENDENT', 'GROUP']).optional(),
+    groupId: z.string().min(1).optional(),
     title: z.string().min(1).max(200).openapi({
       example: 'Team Offsite 2024',
       description: 'Event title',
@@ -124,6 +126,17 @@ export const CreateEventRequestSchema = z
     }),
   })
   .strict()
+  .refine(value => value.category !== 'GROUP' || value.groupId !== undefined, {
+    message: 'A Group Event requires an owning Group.',
+    path: ['groupId'],
+  })
+  .refine(
+    value => value.groupId === undefined || value.category !== undefined,
+    {
+      message: 'Select an explicit Event category when providing a Group.',
+      path: ['category'],
+    }
+  )
   .openapi('CreateEventRequest');
 
 // Update event request body

@@ -325,6 +325,7 @@ All errors return a consistent JSON format with an appropriate HTTP status code:
         groupQuestionnaire: { version: 2 },
         discussion: { version: 1 },
         eventWrites: { version: 1 },
+        groupEventCreation: { version: 1 },
         imageWrites: { version: 1 },
         eventManagement: { version: 1, pendingRsvpJoin: true },
         eventTransfers: { version: 1 },

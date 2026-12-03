@@ -40,7 +40,7 @@
     },
     {
       "path": "groupi events create",
-      "help": "Usage: groupi events create [options]\n\nCreate an event with replay-safe request identification\n\nOptions:\n  --title <title>        Event title\n  --description <text>   Event description\n  --location <text>      Event location\n  --start <iso>          Fixed start with explicit UTC offset or Z\n  --end <iso>            Fixed end with explicit UTC offset or Z\n  --date-options <json>  Proposed dates as [{start,end?,note?}] with explicit offsets\n  --request-id <id>      Reuse the identifier from a previous attempt with the same inputs\n  -h, --help             display help for command\n"
+      "help": "Usage: groupi events create [options]\n\nCreate an event with replay-safe request identification\n\nOptions:\n  --title <title>        Event title\n  --category <category>  Event category: independent or group\n  --group <id>           Owning Group for group, or audience for independent; requires --category\n  --description <text>   Event description\n  --location <text>      Event location\n  --start <iso>          Fixed start with explicit UTC offset or Z\n  --end <iso>            Fixed end with explicit UTC offset or Z\n  --date-options <json>  Proposed dates as [{start,end?,note?}] with explicit offsets\n  --request-id <id>      Reuse the identifier from a previous attempt with the same inputs\n  -h, --help             display help for command\n"
     },
     {
       "path": "groupi events edit",

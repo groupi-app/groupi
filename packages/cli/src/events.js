@@ -58,7 +58,7 @@ export async function createEvent(
 ) {
   validateEventInput(body, true);
   validateRequestId(requestId);
-  await requireEventWrites(profile, key, true);
+  await requireEventWrites(profile, key, true, body.category !== undefined);
   const recovery = `Inspect events list on profile ${profile.name}, or retry the same inputs with --request-id ${requestId} within 24 hours. Do not generate a new identifier for an uncertain write.`;
   const result = await mutateApi(profile, key, '/events', {
     method: 'POST',
@@ -125,8 +125,13 @@ export async function editEvent(profile, key, id, body, options = {}) {
   }
 }
 
-/** @param {{apiUrl:string}} profile @param {string} key @param {boolean} creating */
-async function requireEventWrites(profile, key, creating) {
+/** @param {{apiUrl:string}} profile @param {string} key @param {boolean} creating @param {boolean} [explicitCategory] */
+async function requireEventWrites(
+  profile,
+  key,
+  creating,
+  explicitCategory = false
+) {
   const health = await readApi(profile, key, '/health');
   const capabilities =
     health &&
@@ -136,6 +141,22 @@ async function requireEventWrites(profile, key, creating) {
     typeof health.capabilities === 'object'
       ? health.capabilities
       : {};
+  const groupCreation =
+    'groupEventCreation' in capabilities
+      ? capabilities.groupEventCreation
+      : null;
+  if (
+    explicitCategory &&
+    (!groupCreation ||
+      typeof groupCreation !== 'object' ||
+      !('version' in groupCreation) ||
+      groupCreation.version !== 1)
+  )
+    throw new CliError(
+      'UNSUPPORTED_SERVER',
+      'This server does not advertise explicit Event category creation. Update the server before creating with --category or --group; no write was sent.',
+      5
+    );
   const writes =
     'eventWrites' in capabilities ? capabilities.eventWrites : null;
   const replay =
