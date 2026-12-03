@@ -1,3 +1,4 @@
+import { getOrComputeMemberCount } from '../lib/memberCount';
 import { isEventExcludedForPerson } from '../groups/exclusions';
 import { groupEventAccessForPerson } from '../groupEvents/access';
 import type { QueryCtx } from '../_generated/server';
@@ -40,14 +41,15 @@ export const eventSummaryValidator = v.object({
 });
 
 /** Keep source order/cursors while checking Group lifetimes serially across components. */
-async function currentGroupRegistrations(
+async function currentEventSummaryInputs(
   ctx: QueryCtx,
   memberships: Doc<'memberships'>[]
 ) {
   const visible = [];
   for (const membership of memberships) {
     const event = await ctx.db.get(membership.eventId);
-    if (event?.category === 'GROUP') {
+    if (!event) continue;
+    if (event.category === 'GROUP') {
       const current = await getEventMembershipForPerson(
         ctx,
         event._id,
@@ -55,7 +57,11 @@ async function currentGroupRegistrations(
       );
       if (current?._id !== membership._id) continue;
     }
-    visible.push(membership);
+    const memberCount =
+      event.category === 'GROUP'
+        ? await getOrComputeMemberCount(ctx, event._id, event)
+        : (event.memberCount ?? 0);
+    visible.push({ membership, event, memberCount });
   }
   return visible;
 }
@@ -72,19 +78,11 @@ export const listUserEvents = internalQuery({
       .withIndex('by_person', q => q.eq('personId', personId))
       .collect();
 
-    const visibleMemberships = await currentGroupRegistrations(
-      ctx,
-      memberships
-    );
+    const summaryInputs = await currentEventSummaryInputs(ctx, memberships);
 
     // Get event data for each membership
     const events = await Promise.all(
-      visibleMemberships.map(async membership => {
-        const event = await ctx.db.get(membership.eventId);
-        if (!event) return null;
-
-        const memberCount = event.memberCount ?? 0;
-
+      summaryInputs.map(async ({ membership, event, memberCount }) => {
         // Get image URL
         const imageUrl = event.imageStorageId
           ? await ctx.storage.getUrl(event.imageStorageId)
@@ -158,11 +156,9 @@ export const listUserEventsPage = internalQuery({
       if (nativeCursor !== null) return { error: 'INVALID_CURSOR' as const };
       throw error;
     }
-    const visibleMemberships = await currentGroupRegistrations(ctx, page.page);
+    const summaryInputs = await currentEventSummaryInputs(ctx, page.page);
     const items = await Promise.all(
-      visibleMemberships.map(async membership => {
-        const event = await ctx.db.get(membership.eventId);
-        if (!event) return null;
+      summaryInputs.map(async ({ membership, event, memberCount }) => {
         if (
           event.category !== 'GROUP' &&
           (await isEventExcludedForPerson(ctx, membership.eventId, personId))
@@ -180,7 +176,7 @@ export const listUserEventsPage = internalQuery({
           chosenEndDateTime: event.chosenEndDateTime ?? null,
           createdAt: event._creationTime,
           updatedAt: event.updatedAt,
-          memberCount: event.memberCount ?? 0,
+          memberCount,
           userRole: membership.role,
           userRsvpStatus: membership.rsvpStatus,
         };

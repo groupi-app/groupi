@@ -78,6 +78,7 @@ async function fixture() {
     member,
     independent,
     departedGroup: groupIds[0],
+    currentGroup: groupIds[1],
     stale: events[0],
     current: events[1],
   };
@@ -167,5 +168,41 @@ it('preserves raw membership cursor progress across an empty stale Group registr
     ).json();
     expect(terminal.items).toEqual([]);
     expect(terminal.nextCursor).toBeNull();
+  }
+});
+
+it('counts only current Group participants in both REST list variants before physical cleanup', async () => {
+  const { t, owner, member, independent, currentGroup, current } =
+    await fixture();
+  const departing = await createAuthAccount(t, 'count-departing-member');
+  const invitation = await owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId: currentGroup, inviteePersonId: departing.personId }
+  );
+  await departing.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invitation.inviteId,
+  });
+  const joined = await departing.auth.mutation(
+    api.events.mutations.joinDiscoverableEvent,
+    { eventId: current.eventId }
+  );
+  await departing.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: currentGroup,
+  });
+  expect(await t.run(ctx => ctx.db.get(joined.membershipId))).not.toBeNull();
+  expect((await t.run(ctx => ctx.db.get(current.eventId)))?.memberCount).toBe(
+    2
+  );
+  const legacy = await (await member.list()).json();
+  const paginated = await (
+    await member.list('?pagination=cursor&limit=20')
+  ).json();
+  for (const events of [legacy, paginated.items]) {
+    expect(
+      events.find((event: { id: string }) => event.id === current.eventId)
+    ).toMatchObject({ memberCount: 1 });
+    expect(
+      events.find((event: { id: string }) => event.id === independent.eventId)
+    ).toMatchObject({ memberCount: 1 });
   }
 });
