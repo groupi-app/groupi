@@ -79,74 +79,76 @@ function Review({
             ) : queue.page.length === 0 ? (
               <Text>No applications on this page.</Text>
             ) : (
-              queue.page.map(a => (
-                <View
-                  key={a._id}
-                  className='gap-2 rounded-card border border-border p-3'
-                >
-                  <Text>
-                    {a.applicant.name ?? a.applicant.username ?? 'Applicant'}
-                  </Text>
-                  <Text>{a.status}</Text>
-                  {a.decisionDelivery && (
-                    <Text>
-                      Decision email: {a.decisionDelivery}. Delivery does not
-                      change admission.
-                    </Text>
-                  )}
-                  {(a.decisionDelivery === 'failed' ||
-                    a.decisionDelivery === 'queued' ||
-                    a.decisionDelivery === 'sending') && (
-                    <Button
-                      disabled={busy}
-                      accessibilityLabel='Retry decision email'
-                      onPress={async () => {
-                        setBusy(true);
-                        try {
-                          await retryDelivery({ applicationId: a._id });
-                          setMessage('Decision email queued.');
-                        } catch (error) {
-                          setMessage(
-                            error instanceof Error
-                              ? error.message
-                              : 'Delivery retry unavailable.'
-                          );
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      Retry decision email
-                    </Button>
-                  )}
-                  {a.questions.map(q => (
-                    <Text key={q.id}>
-                      {q.label}: {String(a.answers[q.id] ?? '')}
-                    </Text>
-                  ))}
-                  {a.status === 'PENDING' ? (
-                    <>
+              queue.page.map(a => {
+                const applicantName =
+                  a.applicant.name ?? a.applicant.username ?? 'Applicant';
+                return (
+                  <View
+                    key={a._id}
+                    className='gap-2 rounded-card border border-border p-3'
+                  >
+                    <Text>{applicantName}</Text>
+                    <Text>{a.status}</Text>
+                    {a.decisionDelivery && (
+                      <Text>
+                        Decision email: {a.decisionDelivery}. Delivery does not
+                        change admission.
+                      </Text>
+                    )}
+                    {(a.decisionDelivery === 'failed' ||
+                      a.decisionDelivery === 'queued' ||
+                      a.decisionDelivery === 'sending') && (
                       <Button
-                        accessibilityLabel={`Approve Group application ${a._id}`}
                         disabled={busy}
-                        onPress={() => decide(a._id, 'APPROVED', a.updatedAt)}
+                        accessibilityLabel={`Retry decision email for ${applicantName}`}
+                        onPress={async () => {
+                          setBusy(true);
+                          try {
+                            await retryDelivery({ applicationId: a._id });
+                            setMessage('Decision email queued.');
+                          } catch (error) {
+                            setMessage(
+                              error instanceof Error
+                                ? error.message
+                                : 'Delivery retry unavailable.'
+                            );
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
                       >
-                        Approve and admit
+                        Retry decision email
                       </Button>
-                      <Button
-                        accessibilityLabel={`Decline Group application ${a._id}`}
-                        variant='outline'
-                        disabled={busy}
-                        onPress={() => decide(a._id, 'DECLINED', a.updatedAt)}
-                      >
-                        Decline
-                      </Button>
-                    </>
-                  ) : (
-                    a.decisions.map((d, i) => <Text key={i}>{d.status}</Text>)
-                  )}
-                </View>
-              ))
+                    )}
+                    {a.questions.map(q => (
+                      <Text key={q.id}>
+                        {q.label}: {String(a.answers[q.id] ?? '')}
+                      </Text>
+                    ))}
+                    {a.status === 'PENDING' ? (
+                      <>
+                        <Button
+                          accessibilityLabel={`Approve and admit ${applicantName}`}
+                          disabled={busy}
+                          onPress={() => decide(a._id, 'APPROVED', a.updatedAt)}
+                        >
+                          Approve and admit
+                        </Button>
+                        <Button
+                          accessibilityLabel={`Decline application for ${applicantName}`}
+                          variant='outline'
+                          disabled={busy}
+                          onPress={() => decide(a._id, 'DECLINED', a.updatedAt)}
+                        >
+                          Decline
+                        </Button>
+                      </>
+                    ) : (
+                      a.decisions.map((d, i) => <Text key={i}>{d.status}</Text>)
+                    )}
+                  </View>
+                );
+              })
             )}
             {queue && !queue.isDone ? (
               <Button
