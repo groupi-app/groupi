@@ -71,7 +71,7 @@ vi.mock('../../src/components/ui/safe-area-view', () => ({
   SafeAreaView: 'SafeAreaView',
 }));
 
-import EventDetailScreen from '../../app/event/[eventId]/index';
+import { EventDetailScreen } from '../../app/event/[eventId]/index';
 
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (!isValidElement<Record<string, unknown>>(node)) {

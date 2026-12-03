@@ -51,16 +51,19 @@ function createEventCardTree({
   role = 'ATTENDEE',
   rsvpStatus = 'YES',
   isMuted = false,
+  historyOnly = false,
 }: {
   role?: string;
   rsvpStatus?: string;
   isMuted?: boolean;
+  historyOnly?: boolean;
 } = {}) {
   return EventCard({
     event,
     membership: { role, rsvpStatus },
     organizer: { user: { name: 'Avery' } },
     isMuted,
+    historyOnly,
   });
 }
 
@@ -218,4 +221,15 @@ describe('EventCard', () => {
     deleteConfirmation.onConfirm();
     expect(mocks.deleteEvent).toHaveBeenCalledWith('event-123');
   });
+});
+
+it('opens historical Event cards without offering current participation actions', () => {
+  mocks.showActionMenu.mockClear();
+  const card = createEventCardTree({ role: 'ORGANIZER', historyOnly: true });
+  expect(card.props.onLongPress).toBeUndefined();
+  expect(card.props.accessibilityHint).toBe('Opens read-only Event history.');
+  expect(collectText(card)).toContain('Read-only history');
+  card.props.onPress();
+  expect(router.push).toHaveBeenCalledWith('/event/event-123');
+  expect(mocks.showActionMenu).not.toHaveBeenCalled();
 });

@@ -1,6 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { GroupEventHistoryBoundary } from '@/features/group-events/history';
+import { useSession } from '@/lib/auth-client';
 import { useEffect, use } from 'react';
 import { Id } from '@/convex/_generated/dataModel';
 import { EventDataProvider, useEventData } from './context';
@@ -22,11 +24,17 @@ interface EventLayoutProps {
  */
 export default function EventIdLayout({ children, params }: EventLayoutProps) {
   const { eventId } = use(params);
+  const { data: session } = useSession();
 
   return (
-    <EventDataProvider eventId={eventId}>
-      <EventLayoutContent eventId={eventId}>{children}</EventLayoutContent>
-    </EventDataProvider>
+    <GroupEventHistoryBoundary
+      key={`${eventId}:${session?.user.id ?? ''}`}
+      eventId={eventId}
+    >
+      <EventDataProvider eventId={eventId}>
+        <EventLayoutContent eventId={eventId}>{children}</EventLayoutContent>
+      </EventDataProvider>
+    </GroupEventHistoryBoundary>
   );
 }
 

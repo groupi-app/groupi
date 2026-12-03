@@ -58,6 +58,7 @@ vi.mock('@/lib/auth-client', () => ({
   }),
 }));
 vi.mock('convex/react', () => ({
+  useQuery: vi.fn(),
   useConvexAuth: () => ({
     isLoading: fixture.convexPending,
     isAuthenticated: fixture.authenticated,

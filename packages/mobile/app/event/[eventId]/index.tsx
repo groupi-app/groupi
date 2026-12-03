@@ -1,4 +1,6 @@
 import { View } from 'react-native';
+import { useGlobalUser } from '@/context/global-user-context';
+import { GroupEventHistoryBoundary } from '@/components/events/group-event-history-boundary';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery } from 'convex/react';
@@ -22,7 +24,20 @@ import {
 import { BackButton } from '@/components/ui/back-button';
 import { EmptyState } from '@/components/ui/empty-state';
 
-export default function EventDetailScreen() {
+export default function EventDetailRoute() {
+  const { eventId } = useLocalSearchParams<{ eventId: string }>();
+  const { session } = useGlobalUser();
+  return (
+    <GroupEventHistoryBoundary
+      key={`${eventId}:${session?.user.id ?? ''}`}
+      eventId={eventId}
+    >
+      <EventDetailScreen />
+    </GroupEventHistoryBoundary>
+  );
+}
+
+export function EventDetailScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const typedEventId = eventId as Id<'events'>;
 

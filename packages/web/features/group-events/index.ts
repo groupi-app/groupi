@@ -4,3 +4,4 @@ export { GroupEventOrganizerInvitation } from './group-event-organizer-invitatio
 export { GroupEventAssociation } from './group-event-association';
 export { GroupEventOrganizerOfferAction } from './group-event-organizer-offer-action';
 export { GroupEventOrganizerRemoval } from './group-event-organizer-removal';
+export { GroupEventHistoryBoundary } from './group-event-history-boundary';

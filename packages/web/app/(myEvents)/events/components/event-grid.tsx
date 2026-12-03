@@ -24,6 +24,7 @@ type OrganizerData = {
 } | null;
 
 export type EventMembershipData = {
+  historyOnly?: boolean;
   event: Doc<'events'> & {
     imageUrl?: string | null;
     memberCount?: number;
@@ -88,6 +89,7 @@ export function EventGrid({
                 userRole={m.membership.role || 'ATTENDEE'}
                 eventId={m.event._id}
                 organizer={m.organizer}
+                historyOnly={m.historyOnly}
               />
             </motion.div>
           ))}
