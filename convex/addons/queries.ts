@@ -1,6 +1,12 @@
+import { getEffectiveAddonEntries } from './participationAccess';
+import { eventAuthorityViewer } from '../events/attendance';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
-import { requireAuth, requireEventMembership } from '../auth';
+import {
+  requireAuth,
+  getEventMembershipForPerson,
+  hasEventRoleForPerson,
+} from '../auth';
 import { getAddonHandler } from './registry';
 
 /**
@@ -12,7 +18,11 @@ export const getEventAddons = query({
     eventId: v.id('events'),
   },
   handler: async (ctx, { eventId }) => {
-    await requireEventMembership(ctx, eventId);
+    await eventAuthorityViewer(
+      ctx,
+      eventId,
+      (await requireAuth(ctx)).person._id
+    );
 
     return await ctx.db
       .query('eventAddonConfigs')
@@ -31,7 +41,11 @@ export const getAddonConfig = query({
     addonType: v.string(),
   },
   handler: async (ctx, { eventId, addonType }) => {
-    await requireEventMembership(ctx, eventId);
+    await eventAuthorityViewer(
+      ctx,
+      eventId,
+      (await requireAuth(ctx)).person._id
+    );
 
     return await ctx.db
       .query('eventAddonConfigs')
@@ -80,14 +94,19 @@ export const getAddonData = query({
     addonType: v.string(),
   },
   handler: async (ctx, { eventId, addonType }) => {
-    await requireEventMembership(ctx, eventId);
+    const { event } = await eventAuthorityViewer(
+      ctx,
+      eventId,
+      (await requireAuth(ctx)).person._id
+    );
 
-    return await ctx.db
+    const entries = await ctx.db
       .query('addonData')
       .withIndex('by_event_addon', q =>
         q.eq('eventId', eventId).eq('addonType', addonType)
       )
       .collect();
+    return getEffectiveAddonEntries(ctx, event, entries);
   },
 });
 
@@ -102,14 +121,21 @@ export const getAddonDataByKey = query({
     key: v.string(),
   },
   handler: async (ctx, { eventId, addonType, key }) => {
-    await requireEventMembership(ctx, eventId);
+    const { event } = await eventAuthorityViewer(
+      ctx,
+      eventId,
+      (await requireAuth(ctx)).person._id
+    );
 
-    return await ctx.db
+    const entry = await ctx.db
       .query('addonData')
       .withIndex('by_event_addon_key', q =>
         q.eq('eventId', eventId).eq('addonType', addonType).eq('key', key)
       )
       .first();
+    return entry
+      ? ((await getEffectiveAddonEntries(ctx, event, [entry]))[0] ?? null)
+      : null;
   },
 });
 
@@ -124,9 +150,13 @@ export const getMyAddonData = query({
   },
   handler: async (ctx, { eventId, addonType }) => {
     const { person } = await requireAuth(ctx);
-    await requireEventMembership(ctx, eventId);
+    const { event } = await eventAuthorityViewer(
+      ctx,
+      eventId,
+      (await requireAuth(ctx)).person._id
+    );
 
-    return await ctx.db
+    const entries = await ctx.db
       .query('addonData')
       .withIndex('by_event_addon_creator', q =>
         q
@@ -135,6 +165,7 @@ export const getMyAddonData = query({
           .eq('createdBy', person._id)
       )
       .collect();
+    return getEffectiveAddonEntries(ctx, event, entries);
   },
 });
 
@@ -153,18 +184,22 @@ export const getAddonCompletionStatus = query({
     const { person } = await requireAuth(ctx);
 
     // Get user's membership and role
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', person._id).eq('eventId', eventId)
-      )
-      .first();
+    const membership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      person._id
+    );
 
     if (!membership) {
       return null;
     }
 
-    const isOrganizer = membership.role === 'ORGANIZER';
+    const isOrganizer = await hasEventRoleForPerson(
+      ctx,
+      eventId,
+      person._id,
+      'ORGANIZER'
+    );
 
     // Check availability completion
     const event = await ctx.db.get(eventId);
