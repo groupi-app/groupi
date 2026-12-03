@@ -34,7 +34,8 @@ export const getRepliesByPost = query({
       ctx,
       eventPost.eventId,
       currentPerson._id,
-      'ATTENDEE'
+      'ATTENDEE',
+      'Access denied to this post'
     );
 
     // Get all replies for this post

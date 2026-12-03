@@ -55,7 +55,7 @@ export const AvailabilityGridResponseSchema = z
   .object({
     eventId: z.string(),
     potentialDates: z.array(AvailabilityGridEntrySchema),
-    userMembershipId: z.string(),
+    userMembershipId: z.string().nullable(),
   })
   .openapi('AvailabilityGridResponse');
 

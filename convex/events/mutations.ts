@@ -1,3 +1,4 @@
+import { groupEventAccessForPerson } from '../groupEvents/access';
 import {
   settingsSnapshot,
   settingsPatch,
@@ -227,6 +228,18 @@ export const banMember = mutation({
       membership.eventId,
       'MODERATOR'
     );
+
+    const event = await ctx.db.get(membership.eventId);
+    if (
+      event &&
+      (await groupEventAccessForPerson(ctx, event, membership.personId))
+        ?.isManager
+    )
+      throw new ConvexError({
+        code: 'PROTECTED_GROUP_MANAGER',
+        message:
+          'Resolve the Group manager role before banning this participant.',
+      });
 
     // Prevent banning yourself
     if (membership.personId === currentPerson._id) {

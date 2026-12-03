@@ -45,6 +45,7 @@ export const bindForPerson = internalMutation({
       !event.allowExternalGuests ||
       isEventComplete(event, Date.now()) ||
       invitation.policyEpoch !== (event.guestPolicyEpoch ?? 0) ||
+      (invitation.invitationEpoch ?? 0) !== (event.guestInvitationEpoch ?? 0) ||
       invitation.revokedAt !== undefined ||
       (invitation.expiresAt !== undefined && invitation.expiresAt <= Date.now())
     )

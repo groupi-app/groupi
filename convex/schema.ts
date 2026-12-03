@@ -564,6 +564,8 @@ export default defineSchema({
     .index('by_person', ['personId'])
     .index('by_actor', ['actorId']),
   communityExclusions: defineTable({
+    ownedEventCursor: v.optional(v.string()),
+    ownedEventScanComplete: v.optional(v.boolean()),
     groupId: v.id('groups'),
     personId: v.id('persons'),
     actorId: v.optional(v.id('persons')),
@@ -937,6 +939,7 @@ export default defineSchema({
     groupId: v.optional(v.id('groups')),
     allowExternalGuests: v.optional(v.boolean()),
     guestPolicyEpoch: v.optional(v.number()),
+    guestInvitationEpoch: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     friendsAudienceEnabled: v.optional(v.boolean()),
     title: v.string(),
@@ -1134,6 +1137,7 @@ export default defineSchema({
     payloadHash: v.optional(v.string()),
     token: v.string(),
     policyEpoch: v.number(),
+    invitationEpoch: v.optional(v.number()),
     recipientEmail: v.string(),
     recipientPersonId: v.optional(v.id('persons')),
     departureId: v.optional(v.id('groupMembershipDepartures')),
