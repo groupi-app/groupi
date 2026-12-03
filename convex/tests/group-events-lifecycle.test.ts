@@ -3,9 +3,13 @@ import { api } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { createTestInstance } from './test_helpers';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
 
 async function fixture() {
+  vi.useFakeTimers();
   const t = createTestInstance();
   registerBetterAuth(t);
   const owner = await createAuthAccount(t, 'group-lifecycle-owner');

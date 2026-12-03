@@ -295,6 +295,7 @@ import type * as groupEventAudiences_queries from "../groupEventAudiences/querie
 import type * as groupEventAudiences_rest from "../groupEventAudiences/rest.js";
 import type * as groupEvents_access from "../groupEvents/access.js";
 import type * as groupEvents_contracts from "../groupEvents/contracts.js";
+import type * as groupEvents_creation from "../groupEvents/creation.js";
 import type * as groupEvents_departures from "../groupEvents/departures.js";
 import type * as groupEvents_model from "../groupEvents/model.js";
 import type * as groupEvents_mutations from "../groupEvents/mutations.js";
@@ -303,6 +304,7 @@ import type * as groupEvents_organizerMutations from "../groupEvents/organizerMu
 import type * as groupEvents_organizerQueries from "../groupEvents/organizerQueries.js";
 import type * as groupEvents_organizers from "../groupEvents/organizers.js";
 import type * as groupEvents_queries from "../groupEvents/queries.js";
+import type * as groupEvents_retirement from "../groupEvents/retirement.js";
 import type * as groupForms_contracts from "../groupForms/contracts.js";
 import type * as groupForms_model from "../groupForms/model.js";
 import type * as groupForms_mutations from "../groupForms/mutations.js";
@@ -387,6 +389,7 @@ import type * as inviteLists_rest from "../inviteLists/rest.js";
 import type * as inviteLists_sending from "../inviteLists/sending.js";
 import type * as invites_actions from "../invites/actions.js";
 import type * as invites_contracts from "../invites/contracts.js";
+import type * as invites_groupGuestInvitations from "../invites/groupGuestInvitations.js";
 import type * as invites_groupGuestRecipients from "../invites/groupGuestRecipients.js";
 import type * as invites_mutations from "../invites/mutations.js";
 import type * as invites_permissions from "../invites/permissions.js";
@@ -760,6 +763,7 @@ declare const fullApi: ApiFromModules<{
   "groupEventAudiences/rest": typeof groupEventAudiences_rest;
   "groupEvents/access": typeof groupEvents_access;
   "groupEvents/contracts": typeof groupEvents_contracts;
+  "groupEvents/creation": typeof groupEvents_creation;
   "groupEvents/departures": typeof groupEvents_departures;
   "groupEvents/model": typeof groupEvents_model;
   "groupEvents/mutations": typeof groupEvents_mutations;
@@ -768,6 +772,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/organizerQueries": typeof groupEvents_organizerQueries;
   "groupEvents/organizers": typeof groupEvents_organizers;
   "groupEvents/queries": typeof groupEvents_queries;
+  "groupEvents/retirement": typeof groupEvents_retirement;
   "groupForms/contracts": typeof groupForms_contracts;
   "groupForms/model": typeof groupForms_model;
   "groupForms/mutations": typeof groupForms_mutations;
@@ -852,6 +857,7 @@ declare const fullApi: ApiFromModules<{
   "inviteLists/sending": typeof inviteLists_sending;
   "invites/actions": typeof invites_actions;
   "invites/contracts": typeof invites_contracts;
+  "invites/groupGuestInvitations": typeof invites_groupGuestInvitations;
   "invites/groupGuestRecipients": typeof invites_groupGuestRecipients;
   "invites/mutations": typeof invites_mutations;
   "invites/permissions": typeof invites_permissions;

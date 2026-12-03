@@ -15,9 +15,9 @@ export async function groupEventAccessForPerson(
   personId: Id<'persons'>
 ) {
   if (event.category !== 'GROUP' || !event.groupId) return null;
-  const [group, person, groupMembership, banned, eventBan] = await Promise.all([
+  const person = await livePerson(ctx, personId);
+  const [group, groupMembership, banned, eventBan] = await Promise.all([
     ctx.db.get(event.groupId),
-    livePerson(ctx, personId),
     membershipFor(ctx, event.groupId, personId),
     isGroupBanned(ctx, event.groupId, personId),
     ctx.db

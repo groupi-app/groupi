@@ -686,9 +686,36 @@ export default defineSchema({
     personId: v.id('persons'),
     groupMembershipId: v.id('groupMemberships'),
     endedAt: v.number(),
+    cleanup: v.optional(v.union(v.literal('PENDING'), v.literal('COMPLETE'))),
+    cleanupCursor: v.optional(v.id('events')),
+    cleanupCompletedAt: v.optional(v.number()),
   })
     .index('by_groupMembershipId', ['groupMembershipId'])
     .index('by_groupId_and_personId', ['groupId', 'personId']),
+  groupEventParticipationHistory: defineTable({
+    membershipId: v.id('memberships'),
+    departureId: v.id('groupMembershipDepartures'),
+    groupId: v.id('groups'),
+    groupMembershipId: v.id('groupMemberships'),
+    eventId: v.id('events'),
+    personId: v.id('persons'),
+    role: v.union(
+      v.literal('ORGANIZER'),
+      v.literal('MODERATOR'),
+      v.literal('ATTENDEE')
+    ),
+    rsvpStatus: v.union(
+      v.literal('YES'),
+      v.literal('MAYBE'),
+      v.literal('NO'),
+      v.literal('PENDING')
+    ),
+    joinedAt: v.number(),
+    retiredAt: v.number(),
+  })
+    .index('by_membershipId', ['membershipId'])
+    .index('by_eventId', ['eventId'])
+    .index('by_eventId_and_personId', ['eventId', 'personId']),
   // Private saved selections contain stable identities, never profile snapshots.
   inviteLists: defineTable({
     creatorId: v.id('persons'),
@@ -1040,6 +1067,7 @@ export default defineSchema({
     rsvpNote: v.optional(v.string()), // Optional RSVP note (max 200 chars, visible to author + organizers/moderators)
     updatedAt: v.optional(v.number()), // Unix timestamp
   })
+    .index('by_groupMembershipId_and_eventId', ['groupMembershipId', 'eventId'])
     .index('by_person', ['personId'])
     .index('by_event', ['eventId'])
     .index('by_event_role', ['eventId', 'role'])
