@@ -29,6 +29,7 @@ export const getEventContext = query({
     v.object({
       groupId: v.id('groups'),
       eligible: v.boolean(),
+      isManager: v.boolean(),
       effectiveRole: v.union(
         v.literal('ORGANIZER'),
         v.literal('MODERATOR'),
@@ -60,6 +61,7 @@ export const getEventContext = query({
     return {
       groupId: event.groupId,
       eligible: access.eligible,
+      isManager: access.isManager,
       effectiveRole: access.isManager
         ? ('ORGANIZER' as const)
         : (membership?.role ?? null),
