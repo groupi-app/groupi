@@ -11,10 +11,12 @@ verified Save, Save and use, dirty Back, and absence of invitation writes.
 TalkBack spoke editor and discard transitions, restored focus to the retained
 draft after Keep Editing, and returned to From list after Discard and Save.
 
-The #261 applicant-label patch is local at `1e47f64c`. All 732 native tests
-passed. An exact Android build on the test backend spoke the applicant's name
-in the Approve and Decline controls. Release-note approval and integration are
-pending for this patch.
+The #261 applicant-label patch merged through #478 as `58e2b329` on `test`,
+and #261 is closed. All 732 native tests passed. The Android build spoke the
+applicant's name in Approve and Decline and exercised approval, required
+onboarding, private application history, and pending ownership navigation.
+The exact PR head passed the local macOS Node 24 workflow; the optional hosted
+macOS Node 24 job did not start before the merge.
 
 The #404 implementation at `c763b6d2` passed 204 focused Convex, SDK, web and
 native tests. Independent standards and spec reviews found no additional
@@ -23,12 +25,16 @@ records the remaining controlled Discord checks. They require an ordinary
 consenting Discord account, which is currently unavailable.
 
 The #401 local branch `codex/groups-spec-integration` starts at `c763b6d2` on
-`test`. It contains the accepted ADR, category and creation policy foundation,
-current participation authority, explicit Join, discussion and legacy
-invitation boundaries, and the first deletion and reopen guards. The category
-remains gated while the rest of guest and historical participation, authority
-projections, cross-client integration, and authenticated release checks are
-completed.
+`test` and includes #478. It contains the accepted ADR, internal creation,
+explicit Join, derived management, named Organizer offers, lifecycle and
+history guards, bounded departure retirement, and private notification
+barriers. Group Upcoming events can show owned and shared Events in one
+section on web and native. The local checkpoint `e79bde2d` passed all 1,507
+Convex tests and `pnpm check`, with 860 generated and source contracts.
+
+The published app's creation entry stays on its existing path. The explicit
+Group Event adapter and wizard work are isolated until guest participation,
+cross-client authority and authenticated release checks pass.
 
 ## Cover photo upload candidate — 2026-12-02
 
