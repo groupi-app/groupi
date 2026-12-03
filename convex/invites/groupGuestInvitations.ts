@@ -15,7 +15,10 @@ import {
   hasGuestRecipientRestriction,
   guestRecipientExclusionGeneration,
 } from '../groupEvents/guestPolicy';
-import { admitAttendeeForPerson } from '../events/management';
+import {
+  acceptGuestInvitationForPerson,
+  guestAcceptanceResult,
+} from '../groupEvents/guestAcceptance';
 import { hash } from '../lib/requestId';
 import { z } from '@hono/zod-openapi';
 
@@ -235,46 +238,7 @@ export const revoke = internalMutation({
 /** Internal acceptance until the complete Group Event release gates are satisfied. */
 export const accept = internalMutation({
   args: { personId: v.id('persons'), token: v.string() },
-  returns: v.object({
-    eventId: v.id('events'),
-    membershipId: v.id('memberships'),
-    role: v.union(
-      v.literal('ATTENDEE'),
-      v.literal('MODERATOR'),
-      v.literal('ORGANIZER')
-    ),
-    rsvpStatus: v.union(
-      v.literal('PENDING'),
-      v.literal('YES'),
-      v.literal('NO'),
-      v.literal('MAYBE')
-    ),
-  }),
-  handler: async (ctx, { personId, token }) => {
-    const invitation = await ctx.db
-      .query('groupEventGuestInvites')
-      .withIndex('by_token', q => q.eq('token', token))
-      .unique();
-    if (!invitation)
-      throw new ConvexError({
-        code: 'INVITE_UNAVAILABLE',
-        message: 'Invitation is unavailable.',
-      });
-    const result = await admitAttendeeForPerson(
-      ctx,
-      personId,
-      invitation.eventId,
-      undefined,
-      invitation._id
-    );
-    const membership = await ctx.db.get(result.membershipId);
-    if (!membership)
-      throw new Error('Accepted guest registration was not found.');
-    return {
-      eventId: membership.eventId,
-      membershipId: membership._id,
-      role: membership.role,
-      rsvpStatus: membership.rsvpStatus,
-    };
-  },
+  returns: guestAcceptanceResult,
+  handler: async (ctx, { personId, token }) =>
+    acceptGuestInvitationForPerson(ctx, personId, token),
 });
