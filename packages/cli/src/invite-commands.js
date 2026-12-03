@@ -12,6 +12,7 @@ import {
   listInvites,
   getInvite,
   manageLink,
+  respondToGroupGuestInvite,
 } from './invites.js';
 
 /** @param {unknown} value */
@@ -23,9 +24,7 @@ function plain(value) {
 export function registerInviteCommands(program, json) {
   const invites = program
     .command('invites')
-    .description(
-      'Manage bearer link/email and recipient-bound username invitations'
-    );
+    .description('Manage bearer invitations and recipient-bound invitations');
   const links = invites
     .command('links')
     .description('Create, inspect and manage link/email bearer invitations');
@@ -102,6 +101,35 @@ export function registerInviteCommands(program, json) {
           ),
           action === 'accept' ? 'Invitation accepted' : 'Invitation revoked'
         );
+      });
+  }
+  const guest = invites
+    .command('group-guest')
+    .description('Verify or accept a named invitation to a Group Event');
+  for (const action of /** @type {const} */ (['verify', 'accept'])) {
+    guest
+      .command(`${action} <token>`)
+      .description(
+        action === 'verify'
+          ? 'Show Event details if this profile is the intended recipient'
+          : 'Join the Event using a verified recipient invitation'
+      )
+      .action(async token => {
+        const opts = program.opts();
+        const profile = await getProfile(opts.profile);
+        const result = await respondToGroupGuestInvite(
+          profile,
+          await credential(profile, !!opts.apiKeyStdin),
+          token,
+          action
+        );
+        const label =
+          action === 'accept'
+            ? 'Group guest invitation accepted'
+            : result.state === 'UNAVAILABLE'
+              ? 'Invitation unavailable for this profile'
+              : 'Group guest invitation';
+        output(result, label);
       });
   }
   const email = invites
