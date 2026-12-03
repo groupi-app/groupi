@@ -293,6 +293,7 @@ import type * as groupEventAudiences_model from "../groupEventAudiences/model.js
 import type * as groupEventAudiences_mutations from "../groupEventAudiences/mutations.js";
 import type * as groupEventAudiences_queries from "../groupEventAudiences/queries.js";
 import type * as groupEventAudiences_rest from "../groupEventAudiences/rest.js";
+import type * as groupEvents_access from "../groupEvents/access.js";
 import type * as groupEvents_contracts from "../groupEvents/contracts.js";
 import type * as groupEvents_departures from "../groupEvents/departures.js";
 import type * as groupEvents_model from "../groupEvents/model.js";
@@ -382,6 +383,7 @@ import type * as inviteLists_rest from "../inviteLists/rest.js";
 import type * as inviteLists_sending from "../inviteLists/sending.js";
 import type * as invites_actions from "../invites/actions.js";
 import type * as invites_contracts from "../invites/contracts.js";
+import type * as invites_groupGuestRecipients from "../invites/groupGuestRecipients.js";
 import type * as invites_mutations from "../invites/mutations.js";
 import type * as invites_permissions from "../invites/permissions.js";
 import type * as invites_queries from "../invites/queries.js";
@@ -752,6 +754,7 @@ declare const fullApi: ApiFromModules<{
   "groupEventAudiences/mutations": typeof groupEventAudiences_mutations;
   "groupEventAudiences/queries": typeof groupEventAudiences_queries;
   "groupEventAudiences/rest": typeof groupEventAudiences_rest;
+  "groupEvents/access": typeof groupEvents_access;
   "groupEvents/contracts": typeof groupEvents_contracts;
   "groupEvents/departures": typeof groupEvents_departures;
   "groupEvents/model": typeof groupEvents_model;
@@ -841,6 +844,7 @@ declare const fullApi: ApiFromModules<{
   "inviteLists/sending": typeof inviteLists_sending;
   "invites/actions": typeof invites_actions;
   "invites/contracts": typeof invites_contracts;
+  "invites/groupGuestRecipients": typeof invites_groupGuestRecipients;
   "invites/mutations": typeof invites_mutations;
   "invites/permissions": typeof invites_permissions;
   "invites/queries": typeof invites_queries;

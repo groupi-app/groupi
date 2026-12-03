@@ -14,9 +14,19 @@ async function fixture() {
     title: 'Reading night',
   });
   // Group creation is not exposed until all category access guards are ready.
-  await t.run(ctx =>
-    ctx.db.patch(event.eventId, { category: 'GROUP', groupId })
-  );
+  await t.run(async ctx => {
+    const groupMembership = await ctx.db
+      .query('groupMemberships')
+      .withIndex('by_groupId_and_personId', q =>
+        q.eq('groupId', groupId).eq('personId', owner.personId)
+      )
+      .unique();
+    if (!groupMembership) throw new Error('Missing fixture Group owner');
+    await ctx.db.patch(event.membershipId, {
+      groupMembershipId: groupMembership._id,
+    });
+    await ctx.db.patch(event.eventId, { category: 'GROUP', groupId });
+  });
   return { t, owner, groupId, event };
 }
 

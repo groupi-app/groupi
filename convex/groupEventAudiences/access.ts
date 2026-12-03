@@ -9,7 +9,7 @@ export async function hasGroupAudience(
   event: Doc<'events'>,
   personId?: Id<'persons'>
 ) {
-  if (!personId) return false;
+  if (event.category === 'GROUP' || !personId) return false;
   for await (const grant of ctx.db
     .query('groupEventAudiences')
     .withIndex('by_eventId', q => q.eq('eventId', event._id)))
@@ -23,6 +23,7 @@ export async function eventDiscoveryReasons(
   event: Doc<'events'>,
   personId: Id<'persons'>
 ) {
+  if (event.category === 'GROUP') return { friends: false, groups: [] };
   const friends = Boolean(
     (event.friendsAudienceEnabled ?? event.visibility === 'FRIENDS') &&
       (await checkIfFriends(ctx, personId, event.creatorId)) &&

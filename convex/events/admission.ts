@@ -1,3 +1,7 @@
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from '../groupEvents/access';
 import { isEventExcludedForPerson } from '../groups/exclusions';
 import { guardEventReactivation } from './lifecycle';
 import { hasGroupAudience } from '../groupEventAudiences/access';
@@ -12,6 +16,7 @@ type ReadCtx = QueryCtx | MutationCtx;
 
 /** Missing policy preserves the historical visibility-based entry behavior. */
 export function resolveAdmissionPolicy(event: Doc<'events'>) {
+  if (event.category === 'GROUP') return 'DIRECT' as const;
   return (
     event.admissionPolicy ??
     (event.visibility === 'FRIENDS' ? 'DIRECT' : 'INVITATION_ONLY')
@@ -23,6 +28,11 @@ export async function hasEventAudience(
   event: Doc<'events'>,
   personId?: Id<'persons'>
 ) {
+  if (event.category === 'GROUP')
+    return Boolean(
+      personId &&
+        (await groupEventAccessForPerson(ctx, event, personId))?.eligible
+    );
   if (event.visibility === 'PUBLIC') return true;
   return Boolean(
     personId &&
@@ -37,6 +47,40 @@ export async function eventAdmissionAccess(
   event: Doc<'events'>,
   personId?: Id<'persons'>
 ) {
+  if (event.category === 'GROUP') {
+    const access = personId
+      ? await groupEventAccessForPerson(ctx, event, personId)
+      : null;
+    const candidate = personId
+      ? await ctx.db
+          .query('memberships')
+          .withIndex('by_person_event', q =>
+            q.eq('personId', personId).eq('eventId', event._id)
+          )
+          .unique()
+      : null;
+    const membership =
+      candidate &&
+      (await hasCurrentGroupEventParticipation(ctx, event, candidate))
+        ? candidate
+        : null;
+    const ban = personId
+      ? await ctx.db
+          .query('eventBans')
+          .withIndex('by_person_event', q =>
+            q.eq('personId', personId).eq('eventId', event._id)
+          )
+          .unique()
+      : null;
+    const permitted = Boolean(access?.eligible && (access.isManager || !ban));
+    return {
+      membership: permitted ? membership : null,
+      hasApplicationAudience: false,
+      canRead: permitted,
+      canApply: false,
+      canJoin: permitted && !membership,
+    };
+  }
   const excluded = personId
     ? await isEventExcludedForPerson(ctx, event._id, personId)
     : false;
@@ -192,6 +236,12 @@ export async function updateAdmissionPolicyForPerson(
   admissionPolicy: 'INVITATION_ONLY' | 'DIRECT' | 'APPLY'
 ) {
   await requireWriteRole(ctx, eventId, personId, 'ORGANIZER');
+  const event = await ctx.db.get(eventId);
+  if (event?.category === 'GROUP' && admissionPolicy !== 'DIRECT')
+    throw new ConvexError({
+      code: 'VALIDATION_ERROR',
+      message: 'Group Events use direct joining for eligible members.',
+    });
   if (admissionPolicy !== 'INVITATION_ONLY')
     await guardEventReactivation(ctx, eventId);
   await ctx.db.patch(eventId, { admissionPolicy, updatedAt: Date.now() });
