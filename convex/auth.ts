@@ -1,3 +1,7 @@
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from './groupEvents/access';
 import { createAuthMiddleware, APIError } from 'better-auth/api';
 import {
   discordEnrollmentConsent,
@@ -651,12 +655,20 @@ export async function getEventMembershipForPerson(
   personId: Id<'persons'>
 ) {
   if (await isEventExcludedForPerson(ctx, eventId, personId)) return null;
-  return ctx.db
+  const event = await ctx.db.get(eventId);
+  const membership = await ctx.db
     .query('memberships')
     .withIndex('by_person_event', q =>
       q.eq('personId', personId).eq('eventId', eventId)
     )
     .first();
+  if (
+    !event ||
+    !membership ||
+    !(await hasCurrentGroupEventParticipation(ctx, event, membership))
+  )
+    return null;
+  return membership;
 }
 
 export async function hasEventRoleForPerson(
@@ -665,6 +677,13 @@ export async function hasEventRoleForPerson(
   personId: Id<'persons'>,
   role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE'
 ) {
+  const event = await ctx.db.get(eventId);
+  if (
+    event &&
+    role !== 'ATTENDEE' &&
+    (await groupEventAccessForPerson(ctx, event, personId))?.isManager
+  )
+    return true;
   const membership = await getEventMembershipForPerson(ctx, eventId, personId);
   if (!membership) return false;
   if (role === 'ATTENDEE') return true;
@@ -711,28 +730,24 @@ export async function requireEventRole(
 ) {
   const { user, person } = await requireAuth(ctx);
 
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', person._id).eq('eventId', eventId as Id<'events'>)
-    )
-    .first();
-
-  if (!membership) {
+  const event = await ctx.db.get(eventId as Id<'events'>);
+  const manager =
+    event &&
+    (await groupEventAccessForPerson(ctx, event, person._id))?.isManager;
+  const membership = await getEventMembershipForPerson(
+    ctx,
+    eventId as Id<'events'>,
+    person._id
+  );
+  if (!membership && !(manager && role !== 'ATTENDEE'))
     throw new ConvexError('Event membership required');
-  }
+  const effectiveRole = manager ? 'ORGANIZER' : membership?.role;
+  if (role === 'MODERATOR' && effectiveRole === 'ATTENDEE')
+    throw new ConvexError(`${role} role required for this event`);
+  if (role === 'ORGANIZER' && effectiveRole !== 'ORGANIZER')
+    throw new ConvexError(`${role} role required for this event`);
 
-  if (role === 'MODERATOR') {
-    if (membership.role !== 'ORGANIZER' && membership.role !== 'MODERATOR') {
-      throw new ConvexError(`${role} role required for this event`);
-    }
-  } else if (role === 'ORGANIZER') {
-    if (membership.role !== 'ORGANIZER') {
-      throw new ConvexError(`${role} role required for this event`);
-    }
-  }
-
-  return { user, person, membership };
+  return { user, person, membership, effectiveRole };
 }
 
 const ROLE_HIERARCHY: Record<string, number> = {
@@ -788,27 +803,30 @@ export async function requireEventPermissionForPerson(
   personId: Id<'persons'>,
   permission: EventPermissionKey
 ) {
+  const event = await ctx.db.get(eventId);
+  if (!event)
+    throw new ConvexError({ code: 'NOT_FOUND', message: 'Event not found' });
+  const groupAccess = await groupEventAccessForPerson(ctx, event, personId);
   const membership = await getEventMembershipForPerson(ctx, eventId, personId);
-  if (!membership) {
+  const role = groupAccess?.isManager
+    ? ('ORGANIZER' as const)
+    : membership?.role;
+  if (!role)
     throw new ConvexError({
       code: 'FORBIDDEN',
       message: 'Event membership required',
     });
-  }
-  const event = await ctx.db.get(eventId);
-  if (!event) {
-    throw new ConvexError({ code: 'NOT_FOUND', message: 'Event not found' });
-  }
+
   const level = resolveEventPermissions(event)[permission];
   const requiredLevel =
     ROLE_HIERARCHY[level === 'EVERYONE' ? 'ATTENDEE' : level] ?? 1;
-  if ((ROLE_HIERARCHY[membership.role] ?? 0) < requiredLevel) {
+  if ((ROLE_HIERARCHY[role] ?? 0) < requiredLevel) {
     throw new ConvexError({
       code: 'FORBIDDEN',
       message: `Permission denied: this action requires ${level === 'EVERYONE' ? 'event membership' : `${level} role`}`,
     });
   }
-  return membership;
+  return { role, membership };
 }
 
 /**
