@@ -420,7 +420,7 @@ it('starts account linking directly and keeps server and channel controls hidden
   expect(accountState.linkSocial).toHaveBeenCalledWith({
     provider: 'discord',
     scopes: ['identify', 'guilds'],
-    callbackURL: '/groups/group-one/settings/addons#group-discord-heading',
+    callbackURL: `${window.location.origin}/groups/group-one/settings/addons#group-discord-heading`,
   });
   expect(action).not.toHaveBeenCalled();
   mounted.unmount();

@@ -6,7 +6,7 @@ import {
   useContext,
   type ReactNode,
 } from 'react';
-import { View, Pressable } from 'react-native';
+import { Platform, View, Pressable } from 'react-native';
 import {
   BottomSheetModal,
   BottomSheetView,
@@ -94,6 +94,8 @@ export function ActionMenuProvider({ children }: { children: ReactNode }) {
       <BottomSheetModal
         ref={bottomSheetRef}
         enableDynamicSizing
+        // iOS groups the entire sheet into one element when this is enabled.
+        accessible={Platform.OS !== 'ios'}
         backdropComponent={renderBackdrop}
         backgroundStyle={{ backgroundColor: bgColor }}
         handleIndicatorStyle={{ backgroundColor: borderColor }}

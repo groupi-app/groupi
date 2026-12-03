@@ -229,7 +229,11 @@ function GroupDiscordAccountLink({ groupId }: { groupId: Id<'groups'> }) {
       const result = await authClient.linkSocial({
         provider: 'discord',
         scopes: ['identify', 'guilds'],
-        callbackURL: `/groups/${encodeURIComponent(groupId)}/settings/addons#group-discord-heading`,
+        // Better Auth accepts fragments on trusted absolute callbacks.
+        callbackURL: new URL(
+          `/groups/${encodeURIComponent(groupId)}/settings/addons#group-discord-heading`,
+          window.location.origin
+        ).href,
       });
       if (result.error)
         throw new Error(result.error.message || 'Discord was not linked.');
