@@ -1053,6 +1053,7 @@ export default defineSchema({
 
   memberships: defineTable({
     groupMembershipId: v.optional(v.id('groupMemberships')),
+    groupGuestInviteId: v.optional(v.id('groupEventGuestInvites')),
     participationRevision: v.optional(v.number()),
     personId: v.id('persons'),
     eventId: v.id('events'),
@@ -1167,6 +1168,8 @@ export default defineSchema({
     policyEpoch: v.number(),
     invitationEpoch: v.optional(v.number()),
     exclusionGeneration: v.optional(v.number()),
+    acceptedAt: v.optional(v.number()),
+    acceptedMembershipId: v.optional(v.id('memberships')),
     recipientEmail: v.string(),
     recipientPersonId: v.optional(v.id('persons')),
     departureId: v.optional(v.id('groupMembershipDepartures')),
