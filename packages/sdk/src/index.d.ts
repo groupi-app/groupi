@@ -48,6 +48,7 @@ export type CreateEventRequest = {
     | '4_WEEKS';
 };
 export type EventDetail = {
+  groupGuestPolicy?: { enabled: boolean };
   category?: 'GROUP';
   groupId?: string;
   viewerAuthority?: {
@@ -1593,9 +1594,7 @@ export class Groupi {
     size: number;
   }>;
   discardUpload(storageId: string, options?: RequestOptions): Promise<void>;
-  health(
-    options?: RequestOptions
-  ): Promise<{
+  health(options?: RequestOptions): Promise<{
     status: string;
     version: string;
     capabilities: Record<string, { version: number }>;

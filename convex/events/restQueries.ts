@@ -192,6 +192,7 @@ export const listUserEventsPage = internalQuery({
 });
 
 export const eventDetailValidator = v.object({
+  groupGuestPolicy: v.optional(v.object({ enabled: v.boolean() })),
   category: v.optional(v.literal('GROUP')),
   groupId: v.optional(v.id('groups')),
   viewerAuthority: v.optional(
@@ -258,6 +259,9 @@ async function groupEventMetadata(
   const access = await groupEventAccessForPerson(ctx, event, personId);
   return {
     ...association,
+    ...(access?.isManager || membership?.role === 'ORGANIZER'
+      ? { groupGuestPolicy: { enabled: event.allowExternalGuests ?? false } }
+      : {}),
     viewerAuthority: {
       effectiveRole: access?.isManager
         ? ('ORGANIZER' as const)

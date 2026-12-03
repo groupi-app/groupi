@@ -86,6 +86,7 @@ from .types import (
     TokenProvider,
     Object3f70f6db216f,
     Object044ce32ee4b4,
+    Object919d2d423820,
     Objectd0afb52d1c08,
     Objectce98b1903941,
     Object0775184639f6,

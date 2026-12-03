@@ -70,6 +70,7 @@ it('shows derived manager authority separately from personal participation on au
   expect(managed.status, await managed.clone().text()).toBe(200);
   const managerDetail = await managed.json();
   expect(managerDetail).toMatchObject({
+    groupGuestPolicy: { enabled: false },
     category: 'GROUP',
     groupId,
     viewerAuthority: {
@@ -83,6 +84,7 @@ it('shows derived manager authority separately from personal participation on au
   const participant = await creator.read(eventId);
   expect(participant.status, await participant.clone().text()).toBe(200);
   expect(await participant.json()).toMatchObject({
+    groupGuestPolicy: { enabled: false },
     category: 'GROUP',
     groupId,
     viewerAuthority: {
@@ -105,6 +107,7 @@ it('omits Group-only metadata from Independent detail and denies departed partic
   const response = await owner.read(independent.eventId);
   expect(response.status).toBe(200);
   const detail = await response.json();
+  expect(detail).not.toHaveProperty('groupGuestPolicy');
   expect(detail).not.toHaveProperty('category');
   expect(detail).not.toHaveProperty('groupId');
   expect(detail).not.toHaveProperty('viewerAuthority');
@@ -144,7 +147,24 @@ it('projects human authority only after selected Event scope and never gives an 
         derivedFromGroup: false,
         participation: { membershipId },
       });
-    else expect(detail).not.toHaveProperty('viewerAuthority');
+    else {
+      expect(detail).not.toHaveProperty('viewerAuthority');
+      expect(detail).not.toHaveProperty('groupGuestPolicy');
+    }
     expect((await read(other.eventId)).status).toBe(403);
   }
+});
+
+it('shows live guest policy only to an effective Organizer, not an ordinary attendee', async () => {
+  const { t, owner, creator, eventId, membershipId } = await fixture();
+  await t.run(async ctx => {
+    await ctx.db.patch(eventId, { allowExternalGuests: true });
+    await ctx.db.patch(membershipId, { role: 'ATTENDEE' });
+  });
+  expect(await (await owner.read(eventId)).json()).toMatchObject({
+    groupGuestPolicy: { enabled: true },
+  });
+  const attendee = await creator.read(eventId);
+  expect(attendee.status).toBe(200);
+  expect(await attendee.json()).not.toHaveProperty('groupGuestPolicy');
 });

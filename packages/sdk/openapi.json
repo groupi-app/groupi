@@ -338,6 +338,15 @@
       "EventDetail": {
         "type": "object",
         "properties": {
+          "groupGuestPolicy": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["enabled"]
+          },
           "category": {
             "type": "string",
             "enum": ["GROUP"]
