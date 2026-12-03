@@ -1,6 +1,31 @@
 import { v } from 'convex/values';
 import { internalMutation } from '../_generated/server';
 import { authComponent, type AuthUserId } from '../auth';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { isGroupBanned } from '../groups/policy';
+import { isGroupExcludedForPerson } from '../groups/exclusions';
+import { latestDepartureForPerson } from '../groupEvents/departures';
+import { isEventComplete } from '../events/lifecycle';
+
+export async function hasGuestRecipientRestriction(
+  ctx: QueryCtx | MutationCtx,
+  event: Doc<'events'>,
+  personId: Id<'persons'>
+) {
+  if (!event.groupId) return true;
+  const [groupBan, exclusion, eventBan] = await Promise.all([
+    isGroupBanned(ctx, event.groupId, personId),
+    isGroupExcludedForPerson(ctx, event.groupId, personId),
+    ctx.db
+      .query('eventBans')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', personId).eq('eventId', event._id)
+      )
+      .unique(),
+  ]);
+  return Boolean(groupBan || exclusion || eventBan);
+}
 
 /** Identity binding only. This operation grants no Event access or participation. */
 export const bindForPerson = internalMutation({
@@ -18,12 +43,21 @@ export const bindForPerson = internalMutation({
       event.category !== 'GROUP' ||
       !event.groupId ||
       !event.allowExternalGuests ||
+      isEventComplete(event, Date.now()) ||
       invitation.policyEpoch !== (event.guestPolicyEpoch ?? 0) ||
       invitation.revokedAt !== undefined ||
       (invitation.expiresAt !== undefined && invitation.expiresAt <= Date.now())
     )
       return { bound: false };
     if (!(await ctx.db.get(event.groupId))) return { bound: false };
+    if (await hasGuestRecipientRestriction(ctx, event, personId))
+      return { bound: false };
+    const departure = await latestDepartureForPerson(
+      ctx,
+      event.groupId,
+      personId
+    );
+    if (invitation.departureId !== departure?._id) return { bound: false };
     const person = await ctx.db.get(personId);
     if (!person) return { bound: false };
     const user = await authComponent.getAnyUserById(

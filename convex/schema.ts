@@ -1111,16 +1111,25 @@ export default defineSchema({
 
   groupEventGuestInvites: defineTable({
     eventId: v.id('events'),
+    issuerPersonId: v.optional(v.id('persons')),
+    operationId: v.optional(v.string()),
+    payloadHash: v.optional(v.string()),
     token: v.string(),
     policyEpoch: v.number(),
     recipientEmail: v.string(),
     recipientPersonId: v.optional(v.id('persons')),
+    departureId: v.optional(v.id('groupMembershipDepartures')),
     expiresAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index('by_token', ['token'])
+    .index('by_event_issuer_operation', [
+      'eventId',
+      'issuerPersonId',
+      'operationId',
+    ])
     .index('by_event', ['eventId']),
 
   notifications: defineTable({

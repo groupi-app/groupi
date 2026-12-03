@@ -1,0 +1,209 @@
+import { ConvexError, v } from 'convex/values';
+import { internalMutation, type MutationCtx } from '../_generated/server';
+import type { Id } from '../_generated/dataModel';
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from '../groupEvents/access';
+import { requireNoEventExclusion } from '../groups/exclusions';
+import { components } from '../_generated/api';
+import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
+import { livePerson } from '../groups/model';
+import { isEventComplete } from '../events/lifecycle';
+import { latestDepartureForPerson } from '../groupEvents/departures';
+import { hasGuestRecipientRestriction } from './groupGuestRecipients';
+import { hash } from '../lib/requestId';
+import { z } from '@hono/zod-openapi';
+
+async function requireGuestManager(
+  ctx: MutationCtx,
+  eventId: Id<'events'>,
+  personId: Id<'persons'>
+) {
+  const event = await ctx.db.get(eventId);
+  if (!event || event.category !== 'GROUP' || !event.groupId)
+    throw new ConvexError({
+      code: 'NOT_FOUND',
+      message: 'Group Event not found.',
+    });
+  const owningEvent = { ...event, groupId: event.groupId };
+  const access = await groupEventAccessForPerson(ctx, event, personId);
+  if (access?.isManager) return owningEvent;
+  await requireNoEventExclusion(ctx, eventId, personId);
+  const membership = await ctx.db
+    .query('memberships')
+    .withIndex('by_person_event', q =>
+      q.eq('personId', personId).eq('eventId', eventId)
+    )
+    .unique();
+  if (
+    !membership ||
+    membership.role !== 'ORGANIZER' ||
+    !(await hasCurrentGroupEventParticipation(ctx, event, membership))
+  )
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message: 'Current Group manager or named Organizer authority required.',
+    });
+  return owningEvent;
+}
+
+/** Internal policy boundary. No guest participation is granted by this operation. */
+export const setPolicy = internalMutation({
+  args: {
+    eventId: v.id('events'),
+    personId: v.id('persons'),
+    enabled: v.boolean(),
+    confirmGuestRemoval: v.optional(v.boolean()),
+  },
+  returns: v.object({ enabled: v.boolean(), epoch: v.number() }),
+  handler: async (ctx, { eventId, personId, enabled, confirmGuestRemoval }) => {
+    const event = await requireGuestManager(ctx, eventId, personId);
+    const current = event.allowExternalGuests ?? false;
+    const epoch = event.guestPolicyEpoch ?? 0;
+    if (enabled === current) return { enabled, epoch };
+    if (!enabled && !confirmGuestRemoval)
+      throw new ConvexError({
+        code: 'CONFIRMATION_REQUIRED',
+        message:
+          'Confirm ending access for outside guests before disabling guests.',
+      });
+    await ctx.db.patch(eventId, {
+      allowExternalGuests: enabled,
+      guestPolicyEpoch: epoch + 1,
+      updatedAt: Date.now(),
+    });
+    return { enabled, epoch: epoch + 1 };
+  },
+});
+
+/** Creates only an invitation record. Delivery and acceptance are separate actions. */
+export const issue = internalMutation({
+  args: {
+    eventId: v.id('events'),
+    personId: v.id('persons'),
+    email: v.string(),
+    operationId: v.string(),
+    expiresAt: v.optional(v.number()),
+  },
+  returns: v.object({
+    inviteId: v.id('groupEventGuestInvites'),
+    token: v.string(),
+    expiresAt: v.union(v.number(), v.null()),
+  }),
+  handler: async (
+    ctx,
+    { eventId, personId, email, operationId, expiresAt }
+  ) => {
+    const event = await requireGuestManager(ctx, eventId, personId);
+    const now = Date.now();
+    if (!event.allowExternalGuests || isEventComplete(event, now))
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Guest invitations are unavailable for this Event.',
+      });
+    const normalizedEmail = email.trim().toLowerCase();
+    if (
+      !z.string().email().safeParse(normalizedEmail).success ||
+      !operationId.trim() ||
+      operationId.length > 200 ||
+      (expiresAt !== undefined && !Number.isFinite(expiresAt))
+    )
+      throw new ConvexError({
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid guest invitation.',
+      });
+    const payloadHash = await hash({
+      email: normalizedEmail,
+      expiresAt: expiresAt ?? null,
+    });
+    const previous = await ctx.db
+      .query('groupEventGuestInvites')
+      .withIndex('by_event_issuer_operation', q =>
+        q
+          .eq('eventId', eventId)
+          .eq('issuerPersonId', personId)
+          .eq('operationId', operationId)
+      )
+      .unique();
+    if (previous) {
+      if (previous.payloadHash !== payloadHash)
+        throw new ConvexError({
+          code: 'IDEMPOTENCY_CONFLICT',
+          message: 'Operation identifier has different invitation input.',
+        });
+      return {
+        inviteId: previous._id,
+        token: previous.token,
+        expiresAt: previous.expiresAt ?? null,
+      };
+    }
+    if (expiresAt !== undefined && expiresAt <= now)
+      throw new ConvexError({
+        code: 'VALIDATION_ERROR',
+        message: 'Guest invitation expiry must be in the future.',
+      });
+    const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: 'user',
+      where: [{ field: 'email', operator: 'eq', value: normalizedEmail }],
+    })) as AuthDoc<'user'> | null;
+    const recipient = user
+      ? await ctx.db
+          .query('persons')
+          .withIndex('by_user_id', q => q.eq('userId', user._id))
+          .unique()
+      : null;
+    if (
+      recipient &&
+      (!(await livePerson(ctx, recipient._id)) ||
+        (await hasGuestRecipientRestriction(ctx, event, recipient._id)))
+    )
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Recipient is unavailable.',
+      });
+    const departure = recipient
+      ? await latestDepartureForPerson(ctx, event.groupId, recipient._id)
+      : null;
+    const token = crypto.randomUUID();
+    const inviteId = await ctx.db.insert('groupEventGuestInvites', {
+      eventId,
+      issuerPersonId: personId,
+      operationId,
+      payloadHash,
+      token,
+      policyEpoch: event.guestPolicyEpoch ?? 0,
+      recipientEmail: normalizedEmail,
+      recipientPersonId: user?.emailVerified ? recipient?._id : undefined,
+      departureId: departure?._id,
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { inviteId, token, expiresAt: expiresAt ?? null };
+  },
+});
+
+export const revoke = internalMutation({
+  args: {
+    eventId: v.id('events'),
+    personId: v.id('persons'),
+    inviteId: v.id('groupEventGuestInvites'),
+  },
+  returns: v.object({ revoked: v.literal(true) }),
+  handler: async (ctx, { eventId, personId, inviteId }) => {
+    await requireGuestManager(ctx, eventId, personId);
+    const invitation = await ctx.db.get(inviteId);
+    if (!invitation || invitation.eventId !== eventId)
+      throw new ConvexError({
+        code: 'NOT_FOUND',
+        message: 'Invitation not found.',
+      });
+    if (invitation.revokedAt === undefined)
+      await ctx.db.patch(inviteId, {
+        revokedAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    return { revoked: true as const };
+  },
+});
