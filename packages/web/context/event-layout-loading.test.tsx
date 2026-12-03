@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   reset: vi.fn(),
   missing: false,
   member: true,
+  manager: false,
   authenticated: true,
   authPending: false,
   convexPending: false,
@@ -34,6 +35,8 @@ vi.mock('@/app/(event)/event/[eventId]/context', () => ({
         : fixture.loading
           ? undefined
           : {
+              effectiveRole: fixture.manager ? 'ORGANIZER' : undefined,
+              viewerPersonId: fixture.manager ? 'fixture-person' : undefined,
               userMembership: fixture.member
                 ? { role: 'ATTENDEE', person: { _id: 'fixture-person' } }
                 : null,
@@ -89,6 +92,7 @@ beforeEach(() => {
   fixture.queryFailure = false;
   fixture.missing = false;
   fixture.member = true;
+  fixture.manager = false;
   fixture.authenticated = true;
   fixture.authPending = false;
   fixture.convexPending = false;
@@ -118,6 +122,16 @@ async function mountEventLayout() {
 }
 
 describe('Event query and route boundaries', () => {
+  it('allows an authoritative Group manager to enter without a participation row', async () => {
+    fixture.loading = false;
+    fixture.member = false;
+    fixture.manager = true;
+    await mountEventLayout();
+    expect(
+      screen.getByRole('heading', { name: 'Private event title' })
+    ).toBeVisible();
+    expect(fixture.push).not.toHaveBeenCalled();
+  });
   it('uses one inert page skeleton, then reveals the authorized route', async () => {
     const { view, tree } = await mountEventLayout();
     expect(screen.getAllByRole('status')).toHaveLength(1);

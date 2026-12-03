@@ -44,6 +44,7 @@ export function createEventHooks(api: ConvexApi) {
 
 export { createGroupHooks } from './useGroups';
 export { createEventTransferHooks } from './useEventTransfers';
+export { createGroupEventOrganizerHooks } from './useGroupEventOrganizers';
 export { createEventAdmissionHooks } from './useEventAdmission';
 export { createGroupInvitationHooks } from './useGroupInvitations';
 

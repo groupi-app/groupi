@@ -51,6 +51,7 @@ vi.mock('@/components/skeletons', () => ({
 
 let role = 'ATTENDEE';
 let headerLoading = false;
+let derivedManager = false;
 function State() {
   const { isMembersLoading, membersData } = useEventData();
   return (
@@ -66,14 +67,22 @@ function State() {
 beforeEach(() => {
   role = 'ATTENDEE';
   headerLoading = false;
+  derivedManager = false;
   vi.mocked(useQuery).mockImplementation((query, args = undefined) => {
     if (args === 'skip') return undefined;
     if (String(query) === 'header')
       return headerLoading
         ? undefined
         : {
-            event: { _id: 'event-1' },
-            userMembership: { role, person: { _id: 'person-1' } },
+            event: {
+              _id: 'event-1',
+              category: derivedManager ? 'GROUP' : undefined,
+            },
+            effectiveRole: derivedManager ? 'ORGANIZER' : role,
+            viewerPersonId: 'person-1',
+            userMembership: derivedManager
+              ? null
+              : { role, person: { _id: 'person-1' } },
             permissions: {
               viewAttendeeList: 'ORGANIZER',
               createPosts: 'EVERYONE',
@@ -81,13 +90,27 @@ beforeEach(() => {
             },
           };
     if (String(query) === 'attendees') {
-      if (headerLoading || role !== 'ORGANIZER')
+      if (headerLoading || (role !== 'ORGANIZER' && !derivedManager))
         throw new Error('You do not have permission to view the attendee list');
       return { event: { memberships: [] } };
     }
   });
 });
 afterEach(cleanup);
+it('renders the authorized Group manager detail and roster without personal participation controls', () => {
+  derivedManager = true;
+  render(
+    <EventDataProvider eventId='event-1'>
+      <EventPage />
+      <State />
+    </EventDataProvider>
+  );
+  expect(screen.getByText('Event content')).toBeInTheDocument();
+  expect(screen.getByText('Roster')).toBeInTheDocument();
+  expect(screen.getByText('Discussion')).toBeInTheDocument();
+  expect(screen.queryByText('Your details')).not.toBeInTheDocument();
+  expect(screen.getByText('Roster ready')).toBeInTheDocument();
+});
 it('renders joined event participant features without querying a restricted roster or loading forever', () => {
   render(
     <EventDataProvider eventId='event-1'>

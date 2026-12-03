@@ -10,6 +10,7 @@ import { canRoleViewAttendeeList } from '@/lib/event-access-policy';
 import { canInviteMembers } from '@groupi/shared/utils';
 
 import { EventOwnershipTransfer } from '@/components/events/event-ownership-transfer';
+import { GroupEventOrganizerInvitation } from '@/components/events/group-event-organizer-invitation';
 import { EventHeader } from '@/components/events/event-header';
 import { MemberList } from '@/components/events/member-list';
 import { EventContentFeed } from '@/components/events/event-content-feed';
@@ -87,8 +88,15 @@ export default function EventDetailScreen() {
               permissions={permissions}
               eventId={eventId}
             />
+            {headerData.event.category === 'GROUP' &&
+            headerData.userMembership ? (
+              <GroupEventOrganizerInvitation
+                eventId={typedEventId}
+                personId={headerData.viewerPersonId}
+              />
+            ) : null}
 
-            {addons ? (
+            {headerData.userMembership && addons ? (
               <EventPlanningFeatures addons={addons} eventId={eventId} />
             ) : null}
 

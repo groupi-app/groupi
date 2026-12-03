@@ -6,9 +6,10 @@ import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useCSSVariable } from 'uniwind';
-import { useQuery } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
+import { createGroupEventOrganizerHooks } from '@groupi/shared/hooks';
 
 import {
   useUpdateMemberRole,
@@ -35,6 +36,10 @@ const RSVP_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   NO: 'close-circle',
   PENDING: 'time',
 };
+const { useGroupEventOrganizerOfferAction } = createGroupEventOrganizerHooks(
+  api,
+  { useMutation, useQuery }
+);
 
 export default function AttendeesScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -70,6 +75,9 @@ export default function AttendeesScreen() {
   const removeMember = useRemoveMember();
   const banMember = useBanMember();
   const { showActionMenu } = useActionMenu();
+  const organizerOffer = useGroupEventOrganizerOfferAction({
+    eventId: typedEventId,
+  });
 
   const members = membersData?.event.memberships;
   const isLoading =
@@ -108,6 +116,12 @@ export default function AttendeesScreen() {
     if (isCurrentUser || isOrganizer) return;
 
     const sheetOptions: ActionMenuOption[] = [];
+    if (organizerOffer.context?.isManager && member.groupMembershipId)
+      sheetOptions.push({
+        label: 'Offer Organizer role',
+        icon: 'ribbon-outline',
+        onPress: () => organizerOffer.createOffer(personId),
+      });
 
     if (role === 'ATTENDEE') {
       sheetOptions.push({
@@ -222,6 +236,12 @@ export default function AttendeesScreen() {
       </View>
 
       <View className='px-4 pb-3'>
+        {organizerOffer.message ? (
+          <Text accessibilityLiveRegion='polite'>{organizerOffer.message}</Text>
+        ) : null}
+        {organizerOffer.error ? (
+          <Text accessibilityRole='alert'>{organizerOffer.error}</Text>
+        ) : null}
         <Input
           value={searchTerm}
           onChangeText={setSearchTerm}

@@ -143,6 +143,8 @@ it('keeps Group eligibility and derived manager authority distinct from particip
   ).toMatchObject({
     groupId,
     eligible: true,
+    isManager: true,
+    canOpenGroup: true,
     effectiveRole: 'ORGANIZER',
     membershipId: null,
   });
@@ -150,7 +152,13 @@ it('keeps Group eligibility and derived manager authority distinct from particip
     await member.auth.query(api.groupEvents.queries.getEventContext, {
       eventId,
     })
-  ).toMatchObject({ eligible: true, effectiveRole: null, membershipId: null });
+  ).toMatchObject({
+    eligible: true,
+    isManager: false,
+    canOpenGroup: true,
+    effectiveRole: null,
+    membershipId: null,
+  });
   expect(
     await outsider.auth.query(api.groupEvents.queries.getEventContext, {
       eventId,
