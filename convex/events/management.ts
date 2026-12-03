@@ -20,7 +20,6 @@ import { checkIsBlocked } from '../lib/privacy';
 import { getOrComputeMemberCount } from '../lib/memberCount';
 import { cascadeDeleteEventData } from '../lib/cascade';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
-import { groupEventAccessForPerson } from '../groupEvents/access';
 import { getEventMembershipForPerson } from '../auth';
 export async function deleteEventForPerson(
   ctx: MutationCtx,

@@ -153,6 +153,24 @@ export async function getOrganizerOfferForPerson(
   return project(offer);
 }
 
+export async function getOwnOrganizerOfferForPerson(
+  ctx: QueryCtx,
+  actorId: Id<'persons'>,
+  eventId: Id<'events'>
+) {
+  await requirePerson(ctx, actorId);
+  const event = await ctx.db.get(eventId);
+  if (event?.category !== 'GROUP') return null;
+  const offer = await ctx.db
+    .query('groupEventOrganizerOffers')
+    .withIndex('by_eventId_and_recipientId', q =>
+      q.eq('eventId', eventId).eq('recipientId', actorId)
+    )
+    .order('desc')
+    .first();
+  return offer ? project(offer) : null;
+}
+
 export const organizerResignationResult = v.object({
   membershipId: v.id('memberships'),
   role: v.literal('ATTENDEE'),
@@ -176,7 +194,7 @@ export async function removeNamedOrganizerForPerson(
       q.eq('personId', personId).eq('eventId', eventId)
     )
     .unique();
-  if (!membership || membership.role !== 'ORGANIZER')
+  if (!membership || membership.role === 'MODERATOR')
     forbidden('A named Organizer role is required.');
   const latestOffer = await ctx.db
     .query('groupEventOrganizerOffers')

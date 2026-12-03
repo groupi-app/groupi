@@ -73,6 +73,11 @@ it('adds a named Organizer only after participant consent and preserves attendan
   });
   expect(pending.status).toBe('PENDING');
   expect(
+    await participant.auth.query(api.groupEvents.organizerQueries.getMyOffer, {
+      eventId,
+    })
+  ).toEqual(pending);
+  expect(
     await owner.auth.mutation(offer, {
       eventId,
       recipientId: participant.personId,
@@ -116,6 +121,12 @@ it('lets managers revoke and named Organizers resign without removing attendance
     offerId: pending.offerId,
     decision: 'ACCEPTED',
   });
+  expect(
+    await owner.auth.mutation(revoke, {
+      eventId,
+      personId: participant.personId,
+    })
+  ).toEqual({ membershipId, role: 'ATTENDEE' });
   expect(
     await owner.auth.mutation(revoke, {
       eventId,
