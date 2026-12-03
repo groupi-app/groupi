@@ -31,7 +31,7 @@ const external = vi.hoisted(() => ({
     params: {
       cookie: 'better-auth.session_token=test-token; Path=/; HttpOnly',
       returnTo: '/g/group-123',
-    } as { cookie?: string; returnTo?: string; tab?: string },
+    } as { cookie?: string; returnTo?: string; tab?: string; kind?: string },
   },
   session: {
     isAuthenticated: false,
@@ -272,6 +272,25 @@ describe('production Group auth return screens', () => {
       data: { user: { id: 'user-123' }, session: { id: 'session-123' } },
     });
     external.completeOnboarding.mockResolvedValue(null);
+  });
+
+  it('preserves the exact guest marker when a signed-in recipient still needs onboarding', async () => {
+    external.route = {
+      pathname: '/invite/guest-token',
+      segments: ['invite'],
+      params: { kind: 'group-guest' },
+    };
+    external.session.isAuthenticated = true;
+    external.session.needsOnboarding = true;
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(RootNavigator));
+    });
+    expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+      pathname: '/onboarding',
+      params: { returnTo: '/invite/guest-token?kind=group-guest' },
+    });
+    await act(async () => mounted!.unmount());
   });
 
   it('completes callback then the actual session guard allows an existing member back to the Group landing', async () => {

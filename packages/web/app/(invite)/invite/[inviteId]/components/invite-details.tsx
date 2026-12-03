@@ -2,20 +2,10 @@
 
 import { useEffect } from 'react';
 import { useQuery } from 'convex/react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { GroupGuestInvitation } from '@/features/group-events';
 import { Icons } from '@/components/icons';
-
-// Dynamic require to avoid deep type instantiation
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let inviteQueries: any;
-function initApi() {
-  if (!inviteQueries) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { api } = require('@/convex/_generated/api');
-    inviteQueries = api.invites?.queries ?? {};
-  }
-}
-initApi();
+import { api } from '@/convex/_generated/api';
 import {
   Card,
   CardContent,
@@ -36,8 +26,17 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
 export function InviteDetails({ inviteId }: { inviteId: string }) {
+  const search = useSearchParams();
+  return search.get('kind') === 'group-guest' ? (
+    <GroupGuestInvitation token={inviteId} />
+  ) : (
+    <LegacyInviteDetails inviteId={inviteId} />
+  );
+}
+
+function LegacyInviteDetails({ inviteId }: { inviteId: string }) {
   const router = useRouter();
-  const inviteData = useQuery(inviteQueries.getInviteByToken, {
+  const inviteData = useQuery(api.invites.queries.getInviteByToken, {
     token: inviteId,
   });
 
@@ -143,45 +142,40 @@ export function InviteDetails({ inviteId }: { inviteId: string }) {
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <ul className='ml-6 mt-2 divide-y divide-border'>
-                  {event.potentialDateTimes.map(
-                    (
-                      date: { dateTime: number; endDateTime?: number },
-                      i: number
-                    ) => {
-                      const start = new Date(date.dateTime);
-                      const dateStr = start.toLocaleDateString(undefined, {
-                        weekday: 'short',
-                        month: 'numeric',
-                        day: 'numeric',
-                        year: 'numeric',
-                      });
-                      const startTime = start.toLocaleTimeString(undefined, {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      });
-                      const endTime =
-                        date.endDateTime != null
-                          ? new Date(date.endDateTime).toLocaleTimeString(
-                              undefined,
-                              { hour: 'numeric', minute: '2-digit' }
-                            )
-                          : null;
-                      const sameDay =
-                        date.endDateTime != null &&
-                        isSameDay(date.dateTime, date.endDateTime);
+                  {event.potentialDateTimes.map((date, i) => {
+                    const start = new Date(date.dateTime);
+                    const dateStr = start.toLocaleDateString(undefined, {
+                      weekday: 'short',
+                      month: 'numeric',
+                      day: 'numeric',
+                      year: 'numeric',
+                    });
+                    const startTime = start.toLocaleTimeString(undefined, {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    });
+                    const endTime =
+                      date.endDateTime != null
+                        ? new Date(date.endDateTime).toLocaleTimeString(
+                            undefined,
+                            { hour: 'numeric', minute: '2-digit' }
+                          )
+                        : null;
+                    const sameDay =
+                      date.endDateTime != null &&
+                      isSameDay(date.dateTime, date.endDateTime);
 
-                      return (
-                        <li key={i} className='py-1.5 text-sm'>
-                          <span className='text-foreground'>{dateStr}</span>
-                          <span className='text-muted-foreground'>
-                            {', '}
-                            {startTime}
-                            {endTime && sameDay && ` - ${endTime}`}
-                          </span>
-                        </li>
-                      );
-                    }
-                  )}
+                    return (
+                      <li key={i} className='py-1.5 text-sm'>
+                        <span className='text-foreground'>{dateStr}</span>
+                        <span className='text-muted-foreground'>
+                          {', '}
+                          {startTime}
+                          {endTime && sameDay && ` - ${endTime}`}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
               </CollapsibleContent>
             </Collapsible>

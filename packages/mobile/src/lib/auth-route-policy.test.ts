@@ -8,6 +8,7 @@ import {
 describe('getSafeAuthReturnPath', () => {
   it.each([
     '/invite/invite-token',
+    '/invite/invite-token?kind=group-guest',
     '/event/event-123/post/post-456',
     '/settings/privacy',
     '/profile/person-123',
@@ -40,6 +41,9 @@ describe('getSafeAuthReturnPath', () => {
     'https://evil.test',
     '//evil.test/path',
     '/invite/token?redirect=https://evil.test',
+    '/invite/token?kind=group-guest&redirect=https://evil.test',
+    '/invite/token?kind=group-guest&kind=group-guest',
+    '/invite/token?kind=unknown',
     '/groups?tab=invited&redirect=https://evil.test',
     '/groups?tab=unknown',
     '/groups/group-123/settings/unknown',
