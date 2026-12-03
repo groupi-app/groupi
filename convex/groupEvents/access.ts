@@ -3,6 +3,8 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { canAccessGroupMemberContent } from '../groups/contentAccess';
 import { livePerson } from '../groups/model';
 import { isGroupBanned, membershipFor } from '../groups/policy';
+import { isEventComplete } from '../events/lifecycle';
+import { departureForMembership } from './departures';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -62,4 +64,40 @@ export async function hasCurrentGroupEventParticipation(
       access.groupMembership &&
       membership.groupMembershipId === access.groupMembership._id
   );
+}
+
+/** Historical reading never supplies participation or management authority. */
+export async function canReadGroupEventHistory(
+  ctx: ReadCtx,
+  event: Doc<'events'>,
+  personId: Id<'persons'>
+) {
+  if (event.category !== 'GROUP' || !event.groupId) return false;
+  const now = Date.now();
+  if (!isEventComplete(event, now) || !(await livePerson(ctx, personId)))
+    return false;
+  const membership = await ctx.db
+    .query('memberships')
+    .withIndex('by_person_event', q =>
+      q.eq('personId', personId).eq('eventId', event._id)
+    )
+    .unique();
+  if (!membership?.groupMembershipId) return false;
+  const eventBan = await ctx.db
+    .query('eventBans')
+    .withIndex('by_person_event', q =>
+      q.eq('personId', personId).eq('eventId', event._id)
+    )
+    .unique();
+  if (eventBan) return false;
+  const ended = await departureForMembership(ctx, membership.groupMembershipId);
+  if (ended) {
+    if (ended.groupId !== event.groupId || ended.personId !== personId)
+      return false;
+    return (
+      (event.completedAt !== undefined && event.completedAt <= ended.endedAt) ||
+      isEventComplete({ ...event, completedAt: undefined }, ended.endedAt)
+    );
+  }
+  return hasCurrentGroupEventParticipation(ctx, event, membership);
 }
