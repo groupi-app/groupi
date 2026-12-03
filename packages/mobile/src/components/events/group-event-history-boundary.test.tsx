@@ -82,6 +82,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   state.history = {
     readOnly: true,
+    formerGroupName: 'Reading Circle',
     event: {
       title: 'Completed gathering',
       location: 'Library',
@@ -104,6 +105,8 @@ it('renders completed logistics without interactive private Event content', asyn
   const snapshot = JSON.stringify(view.toJSON());
   expect(snapshot).toContain('Completed gathering');
   expect(snapshot).toContain('Library');
+  expect(snapshot).toContain('Reading Circle');
+  expect(snapshot).toContain('Former Group');
   expect(snapshot).toContain('Read-only history');
   expect(snapshot).not.toContain('EventContentFeed');
   expect(snapshot).not.toContain('MemberList');

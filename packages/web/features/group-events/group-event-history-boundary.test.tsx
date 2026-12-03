@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   state.history = {
     readOnly: true,
+    formerGroupName: 'Reading Circle',
     event: {
       title: 'Completed gathering',
       location: 'Library',
@@ -71,6 +72,8 @@ it('shows only canonical completed logistics when active Event access is denied'
     screen.getByRole('heading', { name: 'Completed gathering' })
   ).toBeVisible();
   expect(screen.getByText('Library')).toBeVisible();
+  expect(screen.getByText('Former Group · Reading Circle')).toBeVisible();
+  expect(screen.getAllByRole('link')).toHaveLength(1);
   expect(screen.getByText('Historical description')).toBeVisible();
   expect(screen.getByText('Completed Event · Read-only history')).toBeVisible();
   expect(screen.queryByRole('button')).toBeNull();

@@ -161,7 +161,7 @@ export async function remove(
   groupId: Id<'groups'>,
   acknowledgeDiscordHandback = false
 ) {
-  await requireOwner(ctx, groupId, personId);
+  const group = await requireOwner(ctx, groupId, personId);
   const now = Date.now();
   for await (const event of ctx.db
     .query('events')
@@ -171,6 +171,8 @@ export async function remove(
         'CONFLICT',
         'Resolve active Group Events before deleting this Group.'
       );
+    if (event.category === 'GROUP')
+      await ctx.db.patch(event._id, { formerGroupName: group.name });
   }
   await handBackConnection(
     ctx,

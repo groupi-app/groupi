@@ -997,6 +997,7 @@ export default defineSchema({
     .index('by_groupId_and_eventId', ['groupId', 'eventId'])
     .index('by_sharedById', ['sharedById']),
   events: defineTable({
+    formerGroupName: v.optional(v.string()),
     category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
     groupId: v.optional(v.id('groups')),
     allowExternalGuests: v.optional(v.boolean()),

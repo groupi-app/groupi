@@ -84,7 +84,11 @@ export const getEventContext = query({
 export const getEventHistory = query({
   args: { eventId: v.id('events') },
   returns: v.union(
-    v.object({ event: logisticsEventValidator, readOnly: v.literal(true) }),
+    v.object({
+      event: logisticsEventValidator,
+      readOnly: v.literal(true),
+      formerGroupName: v.optional(v.string()),
+    }),
     v.null()
   ),
   handler: async (ctx, { eventId }) => {
@@ -99,6 +103,9 @@ export const getEventHistory = query({
     return {
       event: (await projectEventLogistics(ctx, event)).event,
       readOnly: true as const,
+      ...(event.formerGroupName
+        ? { formerGroupName: event.formerGroupName }
+        : {}),
     };
   },
 });

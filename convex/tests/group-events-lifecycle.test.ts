@@ -70,6 +70,9 @@ it.each(['undated', 'upcoming', 'ongoing'] as const)(
       })
     ).rejects.toThrow('Resolve active Group Events');
     expect(
+      (await f.t.run(ctx => ctx.db.get(f.event.eventId)))?.formerGroupName
+    ).toBeUndefined();
+    expect(
       await f.owner.auth.query(api.groups.queries.getGroup, {
         groupId: f.groupId,
       })
@@ -79,6 +82,7 @@ it.each(['undated', 'upcoming', 'ongoing'] as const)(
 
 it('retains a completed Group Event on Group deletion and rejects reopening it', async () => {
   const f = await fixture();
+  const outsider = await createAuthAccount(f.t, 'history-attribution-outsider');
   const before = await f.owner.auth.query(
     api.events.lifecycleOperations.getLifecycle,
     { eventId: f.event.eventId }
@@ -102,7 +106,13 @@ it('retains a completed Group Event on Group deletion and rejects reopening it',
   ).toMatchObject({
     event: { _id: f.event.eventId, title: 'Reading night' },
     readOnly: true,
+    formerGroupName: 'Reading Circle',
   });
+  expect(
+    await outsider.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
   expect(
     await f.owner.auth.query(api.groupEvents.queries.getEventContext, {
       eventId: f.event.eventId,

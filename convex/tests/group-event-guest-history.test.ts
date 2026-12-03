@@ -228,3 +228,35 @@ it('requires the archived receipt to identify this exact guest and completed ret
   );
   expect(await history()).toBeNull();
 });
+
+it.each([false, true])(
+  'keeps existing guest deletion authority with archived=%s',
+  async archived => {
+    const f = await fixture();
+    await complete(f);
+    expect(
+      await f.guest.auth.query(api.groupEvents.queries.getEventHistory, {
+        eventId: f.event.eventId,
+      })
+    ).toMatchObject({ readOnly: true });
+    if (archived) {
+      await f.revoke();
+      await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    }
+    await f.owner.auth.mutation(api.groups.mutations.deleteGroup, {
+      groupId: f.groupId,
+    });
+    const result = await f.guest.auth.query(
+      api.groupEvents.queries.getEventHistory,
+      {
+        eventId: f.event.eventId,
+      }
+    );
+    if (archived)
+      expect(result).toMatchObject({
+        readOnly: true,
+        formerGroupName: 'Readers',
+      });
+    else expect(result).toBeNull();
+  }
+);

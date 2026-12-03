@@ -30,6 +30,11 @@ function EventHistory({ eventId, error }: { eventId: string; error: Error }) {
             {history.event.title}
           </Text>
           <Text variant='muted'>Completed Event · Read-only history</Text>
+          {history.formerGroupName && (
+            <Text variant='muted'>
+              Former Group · {history.formerGroupName}
+            </Text>
+          )}
           {history.event.chosenDateTime !== null && (
             <Text>
               {new Date(history.event.chosenDateTime).toLocaleString(
