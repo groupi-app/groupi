@@ -1,3 +1,4 @@
+import { ConvexError } from 'convex/values';
 import { hasEventRoleForPerson } from '../auth';
 import { TemplateSchema } from '../addonTemplates/definition';
 import { AddonConfigSchema } from './schemas';
@@ -285,9 +286,10 @@ export async function requireConfigurationRole(
   personId: Id<'persons'>
 ) {
   if (!(await hasEventRoleForPerson(ctx, eventId, personId, 'MODERATOR')))
-    throw new Error(
-      'Only organizers and moderators may configure event add-ons'
-    );
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message: 'Only organizers and moderators may configure event add-ons',
+    });
 }
 
 /** Redacted template shape shared by event snapshots and the published picker. */

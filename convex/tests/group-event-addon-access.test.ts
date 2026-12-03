@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, internal } from '../_generated/api';
+import { api, components, internal } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { createTestInstance } from './test_helpers';
 
@@ -299,4 +299,132 @@ it('releases Bring capacity from a departed membership before its claim record i
       key: `claims:${f.departed.personId}`,
     })
   ).toBeNull();
+});
+
+it.each(['v1', 'v2'])(
+  'enforces %s add-on access with derived configuration authority and actual participation',
+  async version => {
+    const f = await fixture();
+    const requestFor = async (actor: typeof f.owner) => {
+      const rawKey = `grp_group_addons_${version}_${actor.user._id}`;
+      const digest = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(rawKey)
+      );
+      await f.t.mutation(components.betterAuth.adapter.create, {
+        input: {
+          model: 'apikey',
+          data: {
+            userId: actor.user._id,
+            key: btoa(String.fromCharCode(...new Uint8Array(digest)))
+              .replace(/\+/g, '-')
+              .replace(/\//g, '_')
+              .replace(/=+$/, ''),
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            enabled: true,
+          },
+        },
+      });
+      return (path: string, method = 'GET', body?: unknown) =>
+        f.t.fetch(`/api/${version}/events/${f.eventId}/addons${path}`, {
+          method,
+          headers: { 'x-api-key': rawKey, 'content-type': 'application/json' },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+    };
+    const owner = await requestFor(f.owner);
+    const member = await requestFor(f.member);
+    const departed = await requestFor(f.departed);
+    await f.t.run(ctx => ctx.db.delete(f.ownerMembershipId));
+    for (const query of [
+      '',
+      '?pagination=cursor&limit=1',
+      '/questionnaire/data',
+      '/questionnaire/data?pagination=cursor&limit=1',
+    ]) {
+      const managerRead = await owner(query);
+      expect(managerRead.status, await managerRead.clone().text()).toBe(200);
+      expect((await departed(query)).status).toBe(403);
+      expect((await member(query)).status).toBe(200);
+    }
+    expect(
+      (await owner('/questionnaire/enable', 'POST', { config })).status
+    ).toBe(200);
+    const participantPath = `/questionnaire/data/${encodeURIComponent(`response:${f.owner.personId}`)}`;
+    expect(
+      (
+        await owner(participantPath, 'PUT', {
+          data: { answer: 'No attendance' },
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await departed(
+          `/questionnaire/data/${encodeURIComponent(`response:${f.departed.personId}`)}`,
+          'PUT',
+          { data: { answer: 'Retired attendance' } }
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await member(
+          `/questionnaire/data/${encodeURIComponent(`response:${f.member.personId}`)}`,
+          'PUT',
+          { data: { answer: 'Current response' } }
+        )
+      ).status
+    ).toBe(200);
+  }
+);
+
+it('rechecks add-on reads and participation when membership ends after transport preflight', async () => {
+  const f = await fixture();
+  const actor = { eventId: f.eventId, personId: f.member.personId };
+  expect(await f.t.query(internal.addons.rest.getAccess, actor)).toMatchObject({
+    canRead: true,
+    canParticipate: true,
+  });
+  const groupId = (
+    await f.member.auth.query(api.events.queries.getEventHeader, {
+      eventId: f.eventId,
+    })
+  ).event.groupId!;
+  await f.member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId,
+  });
+  await expect(
+    f.t.query(internal.addons.rest.listEventAddons, actor)
+  ).rejects.toThrow();
+  await expect(
+    f.t.query(internal.addons.rest.listEventAddonsPage, {
+      ...actor,
+      limit: 1,
+      cursor: null,
+    })
+  ).rejects.toThrow();
+  await expect(
+    f.t.query(internal.addons.rest.getAddonData, {
+      ...actor,
+      addonType: 'questionnaire',
+    })
+  ).rejects.toThrow();
+  await expect(
+    f.t.query(internal.addons.rest.participantDataPage, {
+      ...actor,
+      addonType: 'questionnaire',
+      limit: 1,
+      cursor: null,
+    })
+  ).rejects.toThrow();
+  await expect(
+    f.t.mutation(internal.addons.rest.participate, {
+      ...actor,
+      addonType: 'questionnaire',
+      action: 'respond',
+      data: { answer: 'Stale preflight' },
+    })
+  ).rejects.toThrow();
 });
