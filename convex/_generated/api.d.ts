@@ -295,6 +295,7 @@ import type * as groupEventAudiences_queries from "../groupEventAudiences/querie
 import type * as groupEventAudiences_rest from "../groupEventAudiences/rest.js";
 import type * as groupEvents_access from "../groupEvents/access.js";
 import type * as groupEvents_contracts from "../groupEvents/contracts.js";
+import type * as groupEvents_departures from "../groupEvents/departures.js";
 import type * as groupEvents_model from "../groupEvents/model.js";
 import type * as groupEvents_mutations from "../groupEvents/mutations.js";
 import type * as groupEvents_queries from "../groupEvents/queries.js";
@@ -755,6 +756,7 @@ declare const fullApi: ApiFromModules<{
   "groupEventAudiences/rest": typeof groupEventAudiences_rest;
   "groupEvents/access": typeof groupEvents_access;
   "groupEvents/contracts": typeof groupEvents_contracts;
+  "groupEvents/departures": typeof groupEvents_departures;
   "groupEvents/model": typeof groupEvents_model;
   "groupEvents/mutations": typeof groupEvents_mutations;
   "groupEvents/queries": typeof groupEvents_queries;

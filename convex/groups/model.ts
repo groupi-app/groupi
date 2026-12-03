@@ -1,5 +1,6 @@
 import { handBackConnection } from '../groupDiscord/teardown';
 import { isEventComplete } from '../events/lifecycle';
+import { recordGroupMembershipDeparture } from '../groupEvents/departures';
 import { isGroupExcludedForPerson } from './exclusions';
 import { anonymizeAudienceActor } from '../groupEventAudiences/cleanup';
 import { canShare } from '../groupEventAudiences/model';
@@ -273,6 +274,7 @@ export async function removeGroupMembershipsForPerson(
         memberCount: group.memberCount - 1,
         updatedAt: Date.now(),
       });
+    await recordGroupMembershipDeparture(ctx, membership);
     await ctx.db.delete(membership._id);
   }
 }

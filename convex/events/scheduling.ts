@@ -3,6 +3,7 @@ import {
   participationRevision,
 } from './participationRevision';
 import { requireNoEventExclusion } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 import { rsvpStatus } from '../availability/contracts';
 import { guardEventReactivation } from './lifecycle';
 import { v, type Infer } from 'convex/values';
@@ -33,12 +34,7 @@ export async function updateRSVPForPerson(
   await requireNoEventExclusion(ctx, eventId, personId);
   const person = { _id: personId };
 
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', person._id).eq('eventId', eventId)
-    )
-    .first();
+  const membership = await getEventMembershipForPerson(ctx, eventId, personId);
 
   if (!membership) {
     attendanceError('FORBIDDEN', 'You are not a member of this event');
