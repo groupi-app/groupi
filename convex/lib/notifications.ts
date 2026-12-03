@@ -1,10 +1,15 @@
+import { getEffectiveEventMemberships } from './memberCount';
 import { canAccessGroupMemberContent } from '../groups/contentAccess';
 import { safeDiscussionContent } from '../../packages/shared/src/utils/discussion-content';
 import { checkIsBlocked } from './privacy';
 import { Id } from '../_generated/dataModel';
 import { MutationCtx, QueryCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { authComponent, AuthUserId } from '../auth';
+import {
+  authComponent,
+  AuthUserId,
+  getEventMembershipForPerson,
+} from '../auth';
 import { makeFunctionReference } from 'convex/server';
 import { MAX_ACTIVE_PUSH_DEVICES } from '../pushNotifications/constants';
 
@@ -320,6 +325,15 @@ export async function notifyMentionedUsers(
     .map(id => ctx.db.normalizeId('persons', id))
     .filter((id): id is Id<'persons'> => id !== null);
 
+  const event = await ctx.db.get(eventId);
+  const currentEventMemberships = [];
+  if (event?.category === 'GROUP') {
+    for (const id of personIds)
+      currentEventMemberships.push(
+        await getEventMembershipForPerson(ctx, eventId, id)
+      );
+  }
+
   const [
     persons,
     memberships,
@@ -328,16 +342,18 @@ export async function notifyMentionedUsers(
     messageCtx,
   ] = await Promise.all([
     Promise.all(personIds.map(id => ctx.db.get(id))),
-    Promise.all(
-      personIds.map(id =>
-        ctx.db
-          .query('memberships')
-          .withIndex('by_person_event', q =>
-            q.eq('personId', id).eq('eventId', eventId)
+    event?.category === 'GROUP'
+      ? Promise.resolve(currentEventMemberships)
+      : Promise.all(
+          personIds.map(id =>
+            ctx.db
+              .query('memberships')
+              .withIndex('by_person_event', q =>
+                q.eq('personId', id).eq('eventId', eventId)
+              )
+              .first()
           )
-          .first()
-      )
-    ),
+        ),
     batchGetMutedEventPersonIds(ctx, eventId),
     batchGetMutedPostPersonIds(ctx, data.postId),
     fetchMessageContext(ctx, {
@@ -1893,10 +1909,14 @@ export async function notifyEventMembers(
     excludePersonIds?: Id<'persons'>[];
   }
 ): Promise<{ sent: Id<'notifications'>[]; skippedMuted: number }> {
-  const memberships = await ctx.db
-    .query('memberships')
-    .withIndex('by_event', q => q.eq('eventId', data.eventId))
-    .collect();
+  const event = await ctx.db.get(data.eventId);
+  const memberships =
+    event?.category === 'GROUP'
+      ? await getEffectiveEventMemberships(ctx, event)
+      : await ctx.db
+          .query('memberships')
+          .withIndex('by_event', q => q.eq('eventId', data.eventId))
+          .collect();
 
   const excludeIds = new Set([
     ...(data.authorId ? [data.authorId as string] : []),
@@ -1977,10 +1997,14 @@ export async function notifyEventModerators(
     rsvp?: RsvpStatus;
   }
 ): Promise<{ sent: Id<'notifications'>[]; skippedMuted: number }> {
-  const memberships = await ctx.db
-    .query('memberships')
-    .withIndex('by_event', q => q.eq('eventId', data.eventId))
-    .collect();
+  const event = await ctx.db.get(data.eventId);
+  const memberships =
+    event?.category === 'GROUP'
+      ? await getEffectiveEventMemberships(ctx, event)
+      : await ctx.db
+          .query('memberships')
+          .withIndex('by_event', q => q.eq('eventId', data.eventId))
+          .collect();
 
   const moderators = memberships.filter(
     m =>
@@ -2212,7 +2236,17 @@ export async function notifyThreadParticipants(
       }),
     ]);
 
+  const isGroupEvent = (await ctx.db.get(eventId))?.category === 'GROUP';
   for (const pidStr of participantIds) {
+    if (
+      isGroupEvent &&
+      !(await getEventMembershipForPerson(
+        ctx,
+        eventId,
+        pidStr as Id<'persons'>
+      ))
+    )
+      continue;
     if (presentUserSet.has(pidStr)) {
       skippedPresent++;
       continue;
