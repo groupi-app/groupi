@@ -132,6 +132,12 @@ export const issue = internalMutation({
           code: 'IDEMPOTENCY_CONFLICT',
           message: 'Operation identifier has different invitation input.',
         });
+      if ((previous.invitationEpoch ?? 0) !== (event.guestInvitationEpoch ?? 0))
+        throw new ConvexError({
+          code: 'INVITE_UNAVAILABLE',
+          message:
+            'This invitation ended with the previous Event. Issue a fresh invitation.',
+        });
       return {
         inviteId: previous._id,
         token: previous.token,
@@ -173,6 +179,7 @@ export const issue = internalMutation({
       payloadHash,
       token,
       policyEpoch: event.guestPolicyEpoch ?? 0,
+      invitationEpoch: event.guestInvitationEpoch ?? 0,
       recipientEmail: normalizedEmail,
       recipientPersonId: user?.emailVerified ? recipient?._id : undefined,
       departureId: departure?._id,

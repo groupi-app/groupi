@@ -21,6 +21,10 @@ type ReadCtx = QueryCtx | MutationCtx;
 function fail(code: string, message: string): never {
   throw new ConvexError({ code, message });
 }
+async function requireIndependentAudience(ctx: ReadCtx, eventId: Id<'events'>) {
+  if ((await ctx.db.get(eventId))?.category === 'GROUP')
+    fail('FORBIDDEN', 'Group Event access is governed by its owning Group.');
+}
 async function eventMember(
   ctx: ReadCtx,
   eventId: Id<'events'>,
@@ -72,6 +76,7 @@ export async function share(
 ) {
   await requirePerson(ctx, personId);
   await requireWriteRole(ctx, eventId, personId, 'ORGANIZER');
+  await requireIndependentAudience(ctx, eventId);
   await guardEventReactivation(ctx, eventId);
   if (!(await canShare(ctx, groupId, personId)))
     fail('FORBIDDEN', 'Current Group sharing permission is required.');
@@ -116,6 +121,7 @@ export async function withdraw(
     if (await isGroupBanned(ctx, groupId, personId))
       fail('FORBIDDEN', 'Group management unavailable.');
   }
+  await requireIndependentAudience(ctx, eventId);
   const existing = await ctx.db
     .query('groupEventAudiences')
     .withIndex('by_groupId_and_eventId', q =>
@@ -133,6 +139,7 @@ export async function friends(
 ) {
   await requirePerson(ctx, personId);
   await requireWriteRole(ctx, eventId, personId, 'ORGANIZER');
+  await requireIndependentAudience(ctx, eventId);
   if (enabled) await guardEventReactivation(ctx, eventId);
   await ctx.db.patch(eventId, {
     friendsAudienceEnabled: enabled,

@@ -71,8 +71,6 @@ export function createMemberRoutes() {
     const personId = c.get('personId');
     const { eventId } = c.req.valid('param');
 
-    await requireEventMembership(ctx, eventId, personId);
-
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)
     const listFn = internal.events.membersRest.listEventMembers;

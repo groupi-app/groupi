@@ -4,6 +4,7 @@ import { internalMutation, internalQuery } from '../_generated/server';
 import {
   attendanceError,
   eventViewer,
+  eventAuthorityViewer,
   requireAttendanceVisibility,
 } from '../events/attendance';
 import {
@@ -19,6 +20,7 @@ import {
   clearAllAvailabilityForPerson,
 } from './writes';
 import * as contract from './contracts';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import {
   dateSummary,
   readOwnResponse,
@@ -148,7 +150,7 @@ export const members = internalQuery({
     })
   ),
   handler: async (ctx, { eventId, personId, limit, cursor }) => {
-    const viewer = await eventViewer(ctx, eventId, personId);
+    const viewer = await eventAuthorityViewer(ctx, eventId, personId);
     requireAttendanceVisibility(viewer);
     const query = ctx.db
       .query('memberships')
@@ -157,8 +159,8 @@ export const members = internalQuery({
     if (limit === undefined)
       return (
         await Promise.all(
-          (await query.collect()).map(m =>
-            attendeeSummary(ctx, m, viewer.membership)
+          (await getEffectiveEventMemberships(ctx, viewer.event)).map(m =>
+            attendeeSummary(ctx, m, viewer)
           )
         )
       ).filter(m => m.user !== null);
@@ -178,7 +180,9 @@ export const members = internalQuery({
     return {
       items: (
         await Promise.all(
-          page.page.map(m => attendeeSummary(ctx, m, viewer.membership))
+          (
+            await getEffectiveEventMemberships(ctx, viewer.event, page.page)
+          ).map(m => attendeeSummary(ctx, m, viewer))
         )
       ).filter(m => m.user !== null),
       nextCursor: page.isDone ? null : nextCursor(page.continueCursor, binding),
@@ -195,7 +199,7 @@ export const dates = internalQuery({
     })
   ),
   handler: async (ctx, { eventId, personId, limit, cursor }) => {
-    await eventViewer(ctx, eventId, personId);
+    await eventAuthorityViewer(ctx, eventId, personId);
     const query = ctx.db
       .query('potentialDateTimes')
       .withIndex('by_event', q => q.eq('eventId', eventId))
@@ -278,7 +282,7 @@ export const responses = internalQuery({
     ctx,
     { eventId, personId, potentialDateTimeId, limit, cursor }
   ) => {
-    const viewer = await eventViewer(ctx, eventId, personId);
+    const viewer = await eventAuthorityViewer(ctx, eventId, personId);
     requireAttendanceVisibility(viewer);
     const option = await ctx.db.get(potentialDateTimeId);
     if (!option || option.eventId !== eventId)
@@ -308,13 +312,10 @@ export const responses = internalQuery({
     return {
       items: (
         await Promise.all(
-          page.page.map(member =>
-            availabilitySummary(
-              ctx,
-              member,
-              viewer.membership,
-              potentialDateTimeId
-            )
+          (
+            await getEffectiveEventMemberships(ctx, viewer.event, page.page)
+          ).map(member =>
+            availabilitySummary(ctx, member, viewer, potentialDateTimeId)
           )
         )
       ).filter(m => m.user !== null),
@@ -327,7 +328,7 @@ export const grid = internalQuery({
   returns: v.object({
     eventId: v.id('events'),
     potentialDates: v.array(contract.gridEntry),
-    userMembershipId: v.id('memberships'),
+    userMembershipId: v.union(v.id('memberships'), v.null()),
   }),
   handler: async (ctx, { eventId, personId }) =>
     readGrid(ctx, eventId, personId),
@@ -337,7 +338,7 @@ export const getAvailabilityGrid = internalQuery({
   args: { eventId: v.string(), personId: v.id('persons') },
   returns: v.object({
     eventId: v.id('events'),
-    userMembershipId: v.id('memberships'),
+    userMembershipId: v.union(v.id('memberships'), v.null()),
     potentialDates: v.array(contract.gridEntry),
   }),
   handler: async (ctx, { eventId, personId }) =>

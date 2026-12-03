@@ -150,7 +150,7 @@ export type UpdateRsvpRequest = {
 export type AvailabilityGridResponse = {
   eventId: string;
   potentialDates: Array<AvailabilityGridEntry>;
-  userMembershipId: string;
+  userMembershipId: string | null;
 };
 export type AvailabilityGridEntry = {
   potentialDateTime: PotentialDateTime;

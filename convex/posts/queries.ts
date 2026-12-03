@@ -67,7 +67,8 @@ export const getPostDetail = query({
       ctx,
       post.eventId,
       currentPerson._id,
-      'ATTENDEE'
+      'ATTENDEE',
+      'You are not a member of this event'
     );
 
     // Fetch replies and post attachments in parallel
@@ -195,7 +196,8 @@ export const getEventPostFeed = query({
       ctx,
       eventId,
       currentPerson._id,
-      'ATTENDEE'
+      'ATTENDEE',
+      'You are not a member of this event'
     );
 
     // Get event
@@ -428,7 +430,8 @@ export const getEventPostFeedPage = query({
       ctx,
       eventId,
       currentPerson._id,
-      'ATTENDEE'
+      'ATTENDEE',
+      'You are not a member of this event'
     );
 
     const source = excludePinned
@@ -497,7 +500,8 @@ export const getPost = query({
       ctx,
       post.eventId,
       currentPerson._id,
-      'ATTENDEE'
+      'ATTENDEE',
+      'Access denied to this post'
     );
 
     return {
@@ -529,7 +533,8 @@ export const getPostReplies = query({
       ctx,
       post.eventId,
       currentPerson._id,
-      'ATTENDEE'
+      'ATTENDEE',
+      'Access denied to this post'
     );
 
     // Get all replies
