@@ -44,7 +44,7 @@ export default function AttendeesScreen() {
     eventId: typedEventId,
   });
   const canViewMembers = canRoleViewAttendeeList(
-    headerData?.userMembership.role,
+    headerData?.effectiveRole ?? headerData?.userMembership?.role,
     headerData?.permissions.viewAttendeeList
   );
   const membersData = useQuery(
@@ -75,8 +75,10 @@ export default function AttendeesScreen() {
   const isLoading =
     headerData === undefined || (canViewMembers && membersData === undefined);
   const canManage =
-    membersData?.userMembership.role === 'ORGANIZER' ||
-    membersData?.userMembership.role === 'MODERATOR';
+    (membersData?.effectiveRole ?? membersData?.userMembership?.role) ===
+      'ORGANIZER' ||
+    (membersData?.effectiveRole ?? membersData?.userMembership?.role) ===
+      'MODERATOR';
   const sorted = useMemo(() => {
     const roleOrder = { ORGANIZER: 0, MODERATOR: 1, ATTENDEE: 2 } as const;
     const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -266,7 +268,9 @@ export default function AttendeesScreen() {
                   role,
                   rsvpStatus,
                   rsvpNote: item.rsvpNote,
-                  viewerRole: membersData?.userMembership.role,
+                  viewerRole:
+                    membersData?.effectiveRole ??
+                    membersData?.userMembership?.role,
                   canManage,
                 }}
               />

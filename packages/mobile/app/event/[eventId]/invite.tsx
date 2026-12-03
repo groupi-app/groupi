@@ -479,15 +479,13 @@ function InviteAccessLoader({
 }) {
   const header = useQuery(api.events.queries.getEventHeader, { eventId });
   useEffect(() => {
-    const allowed =
-      !!header &&
-      canInviteMembers(header.userMembership.role, header.permissions);
+    const role = header?.effectiveRole ?? header?.userMembership?.role;
+    const allowed = !!header && canInviteMembers(role, header.permissions);
     onChange({
       access:
         header === undefined ? 'loading' : allowed ? 'allowed' : 'unavailable',
       eventTitle: header?.event.title ?? 'this event',
-      canInviteModerator:
-        allowed && header?.userMembership.role === 'ORGANIZER',
+      canInviteModerator: allowed && role === 'ORGANIZER',
     });
   }, [header, onChange]);
   return null;

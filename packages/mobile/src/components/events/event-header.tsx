@@ -72,7 +72,9 @@ export function EventHeader({
   const deleteEvent = useDeleteEvent();
   const leaveEvent = useLeaveEvent();
   const toggleMute = useToggleEventMute();
-  const isMuted = useIsEventMuted(eventId);
+  const isMuted = useIsEventMuted(
+    headerData?.userMembership ? eventId : undefined
+  );
   const createReport = useCreateReport();
   const { showActionMenu } = useActionMenu();
   const primaryColor = String(useCSSVariable('--color-primary') ?? '');
@@ -115,12 +117,13 @@ export function EventHeader({
     }
 
     // Common options for all users
-    options.push({
-      label: isMuted ? 'Unmute Event' : 'Mute Event',
-      icon: isMuted ? 'notifications-outline' : 'notifications-off-outline',
-      showChevron: false,
-      onPress: () => toggleMute(eventId),
-    });
+    if (userMembership)
+      options.push({
+        label: isMuted ? 'Unmute Event' : 'Mute Event',
+        icon: isMuted ? 'notifications-outline' : 'notifications-off-outline',
+        showChevron: false,
+        onPress: () => toggleMute(eventId),
+      });
 
     if (!isOrganizer) {
       options.push({
@@ -161,7 +164,7 @@ export function EventHeader({
           });
         },
       });
-    } else {
+    } else if (userMembership) {
       options.push({
         label: 'Leave Event',
         icon: 'exit-outline',
@@ -316,7 +319,7 @@ export function EventHeader({
             eventId={eventId}
             currentStatus={userMembership.rsvpStatus}
             currentNote={userMembership.rsvpNote}
-            isOrganizer={isOrganizer}
+            isOrganizer={event?.category !== 'GROUP' && isOrganizer}
           />
         ) : null}
       </View>
