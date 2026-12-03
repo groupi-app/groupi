@@ -652,6 +652,7 @@ export default defineSchema({
     .index('by_offeredBy', ['offeredById'])
     .index('by_recipient', ['recipientId']),
   groups: defineTable({
+    admissionRevision: v.optional(v.number()),
     eventCreationPolicy: v.optional(
       v.union(v.literal('MANAGERS'), v.literal('MEMBERS'))
     ),
@@ -670,6 +671,8 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_ownerId', ['ownerId']),
   groupMemberships: defineTable({
+    joinedAfterDepartureId: v.optional(v.id('groupMembershipDepartures')),
+    admissionRevision: v.optional(v.number()),
     groupId: v.id('groups'),
     personId: v.id('persons'),
     role: v.union(
@@ -684,6 +687,9 @@ export default defineSchema({
     .index('by_groupId_and_personId', ['groupId', 'personId'])
     .index('by_groupId_and_role', ['groupId', 'role']),
   groupMembershipDepartures: defineTable({
+    admissionRevision: v.optional(v.number()),
+    joinedAt: v.optional(v.number()),
+    joinedAfterDepartureId: v.optional(v.id('groupMembershipDepartures')),
     groupId: v.id('groups'),
     personId: v.id('persons'),
     groupMembershipId: v.id('groupMemberships'),
@@ -730,6 +736,7 @@ export default defineSchema({
     kind: v.union(v.literal('DISABLED'), v.literal('REVOKED')),
     policyEpoch: v.number(),
     invitationEpoch: v.number(),
+    admissionRevision: v.optional(v.number()),
     inviteId: v.optional(v.id('groupEventGuestInvites')),
     endedAt: v.number(),
     completedAtInvalidation: v.boolean(),

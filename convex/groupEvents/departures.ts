@@ -53,6 +53,9 @@ export async function recordGroupMembershipDeparture(
         groupId: membership.groupId,
         personId: membership.personId,
         groupMembershipId: membership._id,
+        admissionRevision: membership.admissionRevision,
+        joinedAt: membership.joinedAt,
+        joinedAfterDepartureId: membership.joinedAfterDepartureId,
         endedAt: Date.now(),
         cleanup: 'PENDING',
       });

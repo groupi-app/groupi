@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { canReadGroupEventHistory } from '../groupEvents/access';
 import { api, internal } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { createTestInstance } from './test_helpers';
@@ -478,3 +479,147 @@ it('defers to the Group departure history after Group-backed guest participation
     await f.t.run(ctx => ctx.db.get(f.accepted.membershipId))
   ).not.toBeNull();
 });
+
+async function joinOwningGroup(f: Awaited<ReturnType<typeof fixture>>) {
+  const invite = await f.owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    {
+      groupId: f.groupId,
+      inviteePersonId: f.guest.personId,
+    }
+  );
+  await f.guest.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invite.inviteId,
+  });
+}
+
+it.each(['disable', 'revoke'] as const)(
+  'preserves accepted guest RSVP when Group admission precedes %s in the same clock tick',
+  async operation => {
+    const f = await fixture();
+    await joinOwningGroup(f);
+    await f[operation]();
+    const header = await f.guest.auth.query(api.events.queries.getEventHeader, {
+      eventId: f.event.eventId,
+    });
+    expect(header).toBeTruthy();
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const registration = await f.t.run(ctx =>
+      ctx.db.get(f.accepted.membershipId)
+    );
+    expect(registration?.rsvpStatus).toBe('YES');
+    expect(registration?.groupMembershipId).toBeDefined();
+  }
+);
+
+it.each(['disable', 'revoke'] as const)(
+  'does not revive a guest RSVP when Group admission follows %s in the same clock tick',
+  async operation => {
+    const f = await fixture();
+    await f[operation]();
+    await joinOwningGroup(f);
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(
+      await f.t.run(ctx => ctx.db.get(f.accepted.membershipId))
+    ).toBeNull();
+  }
+);
+
+it('retires a guest who joins and leaves the Group before bridge stamping, and never revives RSVP on rejoin', async () => {
+  const f = await fixture();
+  await joinOwningGroup(f);
+  await f.guest.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  await joinOwningGroup(f);
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await f.t.run(ctx => ctx.db.get(f.accepted.membershipId))).toBeNull();
+});
+
+it('keeps the prior RSVP while required Group onboarding pauses a newly admitted guest', async () => {
+  const f = await fixture();
+  await f.owner.auth.mutation(
+    api.groupQuestionnaires.mutations.configureJoiningQuestionnaire,
+    {
+      groupId: f.groupId,
+      enabled: true,
+      requiredCompletion: true,
+      questions: [
+        { id: 'why', label: 'Why?', type: 'SHORT_ANSWER', required: true },
+      ],
+    }
+  );
+  await joinOwningGroup(f);
+  await f.disable();
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(
+    (await f.t.run(ctx => ctx.db.get(f.accepted.membershipId)))?.rsvpStatus
+  ).toBe('YES');
+  await expect(
+    f.guest.auth.query(api.events.queries.getEventHeader, {
+      eventId: f.event.eventId,
+    })
+  ).rejects.toThrow();
+  await f.owner.auth.mutation(
+    api.groupQuestionnaires.mutations.configureJoiningQuestionnaire,
+    {
+      groupId: f.groupId,
+      enabled: false,
+      questions: [],
+    }
+  );
+  expect(
+    await f.guest.auth.query(api.events.queries.getEventHeader, {
+      eventId: f.event.eventId,
+    })
+  ).toBeTruthy();
+  expect(
+    (await f.t.run(ctx => ctx.db.get(f.accepted.membershipId)))?.rsvpStatus
+  ).toBe('YES');
+});
+
+it('preserves completed history when an admitted guest departs before bridge stamping', async () => {
+  const f = await fixture();
+  await joinOwningGroup(f);
+  await f.t.run(ctx =>
+    ctx.db.patch(f.event.eventId, { completedAt: Date.now() - 1 })
+  );
+  await f.guest.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const registration = await f.t.run(ctx =>
+    ctx.db.get(f.accepted.membershipId)
+  );
+  expect(registration?.rsvpStatus).toBe('YES');
+  expect(registration?.groupMembershipId).toBeDefined();
+  expect(
+    await f.t.run(async ctx => {
+      const event = await ctx.db.get(f.event.eventId);
+      if (!event) throw new Error('Fixture Event missing.');
+      return canReadGroupEventHistory(ctx, event, f.guest.personId);
+    })
+  ).toBe(true);
+});
+
+it.each(['remove', 'ban'] as const)(
+  'prevents guest RSVP resurrection after Group %s before bridge stamping',
+  async operation => {
+    const f = await fixture();
+    await joinOwningGroup(f);
+    if (operation === 'remove')
+      await f.owner.auth.mutation(
+        api.groupModeration.mutations.removeGroupMember,
+        { groupId: f.groupId, personId: f.guest.personId }
+      );
+    else
+      await f.owner.auth.mutation(
+        api.groupModeration.mutations.banGroupPerson,
+        { groupId: f.groupId, personId: f.guest.personId }
+      );
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(
+      await f.t.run(ctx => ctx.db.get(f.accepted.membershipId))
+    ).toBeNull();
+  }
+);

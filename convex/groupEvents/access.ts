@@ -5,6 +5,7 @@ import { livePerson } from '../groups/model';
 import { isGroupBanned, membershipFor } from '../groups/policy';
 import { isEventComplete } from '../events/lifecycle';
 import { departureForMembership } from './departures';
+import { groupMembershipBridgesGuest } from './guestBridge';
 import { hasCurrentGroupGuestParticipation } from './guestAccess';
 
 type ReadCtx = QueryCtx | MutationCtx;
@@ -80,7 +81,12 @@ export async function hasCurrentGroupEventParticipation(
   return Boolean(
     access?.eligible &&
       access.groupMembership &&
-      membership.groupMembershipId === access.groupMembership._id
+      (membership.groupMembershipId === access.groupMembership._id ||
+        (await groupMembershipBridgesGuest(
+          ctx,
+          membership,
+          access.groupMembership
+        )))
   );
 }
 

@@ -19,6 +19,7 @@ export const updateInput = {
   image: v.optional(v.union(v.string(), v.null())),
 };
 export const group = v.object({
+  admissionRevision: v.optional(v.number()),
   joiningQuestionnaire: questionnaireStatus,
   _id: v.id('groups'),
   _creationTime: v.number(),

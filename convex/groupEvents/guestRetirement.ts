@@ -5,7 +5,9 @@ import type { Doc } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { isEventComplete } from '../events/lifecycle';
 import { retireMembershipData } from './retirement';
-import { departureForMembership } from './departures';
+import { groupMembershipBridgesGuest } from './guestBridge';
+import { membershipFor } from '../groups/policy';
+import { departureForMembership, latestDepartureForPerson } from './departures';
 
 const batchSize = 10;
 
@@ -32,6 +34,8 @@ export async function queueDisabledGuestRetirement(
     kind: 'DISABLED',
     policyEpoch,
     invitationEpoch: event.guestInvitationEpoch ?? 0,
+    admissionRevision:
+      (await ctx.db.get(event.groupId))?.admissionRevision ?? 0,
     endedAt: now,
     completedAtInvalidation: isEventComplete(event, now),
     cleanup: 'PENDING',
@@ -66,6 +70,8 @@ export async function queueRevokedGuestRetirement(
     inviteId: invitation._id,
     policyEpoch: invitation.policyEpoch,
     invitationEpoch: event.guestInvitationEpoch ?? 0,
+    admissionRevision:
+      (await ctx.db.get(event.groupId))?.admissionRevision ?? 0,
     endedAt: now,
     completedAtInvalidation: isEventComplete(event, now),
     cleanup: 'PENDING',
@@ -112,6 +118,48 @@ async function retireGuestRegistration(
       departure.personId === membership.personId
     )
       return true;
+  }
+  const currentGroupMembership = await membershipFor(
+    ctx,
+    job.groupId,
+    membership.personId
+  );
+  if (
+    currentGroupMembership &&
+    (await groupMembershipBridgesGuest(ctx, membership, currentGroupMembership))
+  ) {
+    await ctx.db.patch(membership._id, {
+      groupMembershipId: currentGroupMembership._id,
+    });
+    return true;
+  }
+  const departure = await latestDepartureForPerson(
+    ctx,
+    job.groupId,
+    membership.personId
+  );
+  if (
+    departure?.joinedAt !== undefined &&
+    (await groupMembershipBridgesGuest(ctx, membership, {
+      _id: departure.groupMembershipId,
+      groupId: departure.groupId,
+      personId: departure.personId,
+      joinedAt: departure.joinedAt,
+      admissionRevision: departure.admissionRevision,
+      joinedAfterDepartureId: departure.joinedAfterDepartureId,
+    }))
+  ) {
+    await ctx.db.patch(membership._id, {
+      groupMembershipId: departure.groupMembershipId,
+    });
+    await ctx.db.patch(departure._id, {
+      cleanup: 'PENDING',
+      cleanupCursor: undefined,
+    });
+    await ctx.scheduler.runAfter(0, internal.groupEvents.retirement.run, {
+      departureId: departure._id,
+    });
+    return true;
   }
   const source = invitation.retirementId
     ? await ctx.db.get(invitation.retirementId)
