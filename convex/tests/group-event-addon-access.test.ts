@@ -428,3 +428,176 @@ it('rechecks add-on reads and participation when membership ends after transport
     })
   ).rejects.toThrow();
 });
+
+it('a fresh Event join does not restore earlier responses, claims, votes or completion', async () => {
+  const f = await fixture();
+  const key = `response:${f.departed.personId}`;
+  const original = await f.t.run(ctx =>
+    ctx.db
+      .query('addonData')
+      .withIndex('by_event_addon_key', q =>
+        q
+          .eq('eventId', f.eventId)
+          .eq('addonType', 'questionnaire')
+          .eq('key', key)
+      )
+      .unique()
+  );
+  await f.t.run(async ctx => {
+    for (const participantKey of [
+      `claims:${f.departed.personId}`,
+      `vote:choice:${f.departed.personId}`,
+      `toggle:ready:${f.departed.personId}`,
+    ])
+      await ctx.db.insert('addonData', {
+        eventId: f.eventId,
+        addonType: 'questionnaire',
+        key: participantKey,
+        data: { ready: true },
+        createdBy: f.departed.personId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+  });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  vi.setSystemTime(Date.now() + 100);
+  await f.departed.auth.mutation(api.events.mutations.joinDiscoverableEvent, {
+    eventId: f.eventId,
+  });
+  expect(
+    await f.departed.auth.query(api.addons.queries.getMyAddonData, {
+      eventId: f.eventId,
+      addonType: 'questionnaire',
+    })
+  ).toEqual([]);
+  expect(
+    await f.departed.auth.query(api.addons.queries.getAddonDataByKey, {
+      eventId: f.eventId,
+      addonType: 'questionnaire',
+      key,
+    })
+  ).toBeNull();
+  expect(
+    (
+      await f.departed.auth.query(api.addons.queries.getAddonCompletionStatus, {
+        eventId: f.eventId,
+      })
+    )?.addons
+  ).toContainEqual({ addonType: 'questionnaire', completed: false });
+  expect(await f.t.run(ctx => ctx.db.get(original!._id))).not.toBeNull();
+  await f.departed.auth.mutation(api.addons.mutations.setAddonData, {
+    eventId: f.eventId,
+    addonType: 'questionnaire',
+    key,
+    data: { answer: 'Fresh answer' },
+  });
+  expect(
+    await f.departed.auth.query(api.addons.queries.getMyAddonData, {
+      eventId: f.eventId,
+      addonType: 'questionnaire',
+    })
+  ).toMatchObject([{ data: { answer: 'Fresh answer' } }]);
+  expect(
+    (
+      await f.departed.auth.query(api.addons.queries.getAddonCompletionStatus, {
+        eventId: f.eventId,
+      })
+    )?.addons
+  ).toContainEqual({ addonType: 'questionnaire', completed: true });
+});
+
+it('fresh registration leaves old claims out of capacity and permits a new explicit claim', async () => {
+  const f = await fixture();
+  await f.owner.auth.mutation(api.addons.mutations.enableAddon, {
+    eventId: f.eventId,
+    addonType: 'bring-list',
+    config: { items: [{ id: 'snacks', name: 'Snacks', quantity: 1 }] },
+  });
+  await f.t.run(ctx =>
+    ctx.db.insert('addonData', {
+      eventId: f.eventId,
+      addonType: 'bring-list',
+      key: `claims:${f.departed.personId}`,
+      data: { snacks: 1 },
+      createdBy: f.departed.personId,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+  );
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  vi.setSystemTime(Date.now() + 100);
+  await f.departed.auth.mutation(api.events.mutations.joinDiscoverableEvent, {
+    eventId: f.eventId,
+  });
+  const args = {
+    eventId: f.eventId,
+    addonType: 'bring-list',
+    key: `claims:${f.member.personId}`,
+  };
+  await f.member.auth.mutation(api.addons.mutations.setAddonData, {
+    ...args,
+    data: { snacks: 1 },
+  });
+  await expect(
+    f.departed.auth.mutation(api.addons.mutations.setAddonData, {
+      ...args,
+      key: `claims:${f.departed.personId}`,
+      data: { snacks: 1 },
+    })
+  ).rejects.toThrow('Not enough');
+  await f.member.auth.mutation(api.addons.mutations.deleteAddonData, args);
+  await f.departed.auth.mutation(api.addons.mutations.setAddonData, {
+    ...args,
+    key: `claims:${f.departed.personId}`,
+    data: { snacks: 1 },
+  });
+  expect(
+    await f.owner.auth.query(api.addons.queries.getAddonData, {
+      eventId: f.eventId,
+      addonType: 'bring-list',
+    })
+  ).toMatchObject([
+    { key: `claims:${f.departed.personId}`, data: { snacks: 1 } },
+  ]);
+});
+
+it('keeps current legacy responses and preserves stored completed history', async () => {
+  const f = await fixture();
+  const key = `response:${f.member.personId}`;
+  const row = await f.t.run(async ctx => {
+    const membership = await ctx.db
+      .query('memberships')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', f.member.personId).eq('eventId', f.eventId)
+      )
+      .unique();
+    return ctx.db.insert('addonData', {
+      eventId: f.eventId,
+      addonType: 'questionnaire',
+      key,
+      data: { answer: 'Legacy answer' },
+      createdBy: f.member.personId,
+      createdAt: Date.now(),
+      updatedAt: Math.max(Date.now(), membership!._creationTime),
+    });
+  });
+  expect(
+    await f.member.auth.query(api.addons.queries.getAddonDataByKey, {
+      eventId: f.eventId,
+      addonType: 'questionnaire',
+      key,
+    })
+  ).toMatchObject({ _id: row });
+  await f.t.run(ctx => ctx.db.patch(f.eventId, { completedAt: Date.now() }));
+  const groupId = await f.t.run(
+    async ctx => (await ctx.db.get(f.eventId))!.groupId!
+  );
+  await f.member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId,
+  });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await f.t.run(ctx => ctx.db.get(row))).toMatchObject({
+    _id: row,
+    data: { answer: 'Legacy answer' },
+  });
+});

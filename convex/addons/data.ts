@@ -105,6 +105,11 @@ export async function setAddonDataForPerson(
     }
   }
 
+  const event = await ctx.db.get(eventId);
+  const participation =
+    event?.category === 'GROUP' && isOwnedReservedKey
+      ? { membershipId: membership._id }
+      : {};
   const now = Date.now();
 
   // Check for existing entry
@@ -129,6 +134,7 @@ export async function setAddonDataForPerson(
     }
 
     await ctx.db.patch(existing._id, {
+      ...participation,
       data: AddonDataSchema.parse(data),
       ...(isOwnedReservedKey && { createdBy: personId }),
       updatedAt: now,
@@ -140,6 +146,7 @@ export async function setAddonDataForPerson(
       eventId,
       addonType,
       key,
+      ...participation,
       data: AddonDataSchema.parse(data),
       createdBy: personId,
       createdAt: now,

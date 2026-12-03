@@ -1517,6 +1517,7 @@ export default defineSchema({
 
   addonData: defineTable({
     eventId: v.id('events'),
+    membershipId: v.optional(v.id('memberships')),
     addonType: v.string(),
     key: v.string(), // addon-defined key (e.g. 'vote:option1', 'expense:123')
     data: addonData, // Answers, claims, votes, toggles and service metadata

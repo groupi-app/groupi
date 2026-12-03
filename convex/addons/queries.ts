@@ -246,9 +246,12 @@ export const getAddonCompletionStatus = query({
         )
         .collect();
 
+      const effectiveResponses = event
+        ? await getEffectiveAddonEntries(ctx, event, responseEntries)
+        : [];
       addons.push({
         addonType: config.addonType,
-        completed: responseEntries.some(
+        completed: effectiveResponses.some(
           entry => entry.createdBy === person._id
         ),
       });
