@@ -230,3 +230,52 @@ it('removes retired participation history when its Event is deleted', async () =
     )
   ).toEqual([]);
 });
+
+it('cannot retire a fresh registration while an older departure still has later cursor pages', async () => {
+  const f = await fixture();
+  for (let index = 0; index < 10; index++) {
+    const event = await f.t.mutation(internal.groupEvents.creation.create, {
+      personId: f.owner.personId,
+      userId: f.owner.user._id,
+      groupId: f.groupId,
+      event: { title: `Other gathering ${index}` },
+    });
+    await f.member.auth.mutation(api.events.mutations.joinDiscoverableEvent, {
+      eventId: event.eventId,
+    });
+  }
+  await f.member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  const departure = await f.t.run(ctx =>
+    ctx.db
+      .query('groupMembershipDepartures')
+      .withIndex('by_groupId_and_personId', q =>
+        q.eq('groupId', f.groupId).eq('personId', f.member.personId)
+      )
+      .unique()
+  );
+  if (!departure) throw new Error('Missing committed departure');
+  await f.t.mutation(internal.groupEvents.retirement.run, {
+    departureId: departure._id,
+  });
+  expect(await f.t.run(ctx => ctx.db.get(departure._id))).toMatchObject({
+    cleanup: 'PENDING',
+  });
+  expect(await f.t.run(ctx => ctx.db.get(f.joined.membershipId))).toBeNull();
+  await f.joinGroup();
+  const fresh = await f.member.auth.mutation(
+    api.events.mutations.joinDiscoverableEvent,
+    { eventId: f.event.eventId }
+  );
+  await f.member.auth.mutation(api.events.mutations.updateRSVP, {
+    eventId: f.event.eventId,
+    rsvpStatus: 'MAYBE',
+  });
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(
+    await f.member.auth.mutation(api.events.mutations.joinDiscoverableEvent, {
+      eventId: f.event.eventId,
+    })
+  ).toMatchObject({ membershipId: fresh.membershipId, rsvpStatus: 'MAYBE' });
+});
