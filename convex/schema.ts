@@ -650,6 +650,9 @@ export default defineSchema({
     .index('by_offeredBy', ['offeredById'])
     .index('by_recipient', ['recipientId']),
   groups: defineTable({
+    eventCreationPolicy: v.optional(
+      v.union(v.literal('MANAGERS'), v.literal('MEMBERS'))
+    ),
     eventSharingPolicy: v.optional(
       v.union(v.literal('MANAGERS'), v.literal('MEMBERS'))
     ),
@@ -904,6 +907,9 @@ export default defineSchema({
     .index('by_groupId_and_eventId', ['groupId', 'eventId'])
     .index('by_sharedById', ['sharedById']),
   events: defineTable({
+    category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+    groupId: v.optional(v.id('groups')),
+    allowExternalGuests: v.optional(v.boolean()),
     completedAt: v.optional(v.number()),
     friendsAudienceEnabled: v.optional(v.boolean()),
     title: v.string(),
@@ -976,6 +982,7 @@ export default defineSchema({
       })
     ),
   })
+    .index('by_groupId', ['groupId'])
     .index('by_creator', ['creatorId'])
     .index('by_creator_visibility', ['creatorId', 'visibility']),
 
