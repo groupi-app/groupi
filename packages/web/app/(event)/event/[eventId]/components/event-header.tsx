@@ -402,6 +402,7 @@ export function EventHeader({ data }: EventHeaderProps) {
               <Button
                 variant='ghost'
                 size='icon'
+                aria-label='Event actions'
                 className='size-12 hover:bg-accent/80 transition-all rounded-md'
                 onClick={handleMoreClick}
                 onContextMenu={handleContextMenu}
@@ -437,7 +438,10 @@ export function EventHeader({ data }: EventHeaderProps) {
             </>
           ) : (
             <DropdownMenu>
-              <DropdownMenuTrigger className='size-12 hover:bg-accent/80 transition-all rounded-md flex items-center justify-center'>
+              <DropdownMenuTrigger
+                aria-label='Event actions'
+                className='size-12 hover:bg-accent/80 transition-all rounded-md flex items-center justify-center'
+              >
                 <Icons.more className='size-8' />
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end'>
