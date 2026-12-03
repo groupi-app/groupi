@@ -100,7 +100,6 @@ export async function canReadGroupEventHistory(
       q.eq('personId', personId).eq('eventId', event._id)
     )
     .unique();
-  if (!membership?.groupMembershipId) return false;
   const eventBan = await ctx.db
     .query('eventBans')
     .withIndex('by_person_event', q =>
@@ -108,6 +107,9 @@ export async function canReadGroupEventHistory(
     )
     .unique();
   if (eventBan) return false;
+  if (await canReadCompletedGuestHistory(ctx, event, personId, membership))
+    return true;
+  if (!membership?.groupMembershipId) return false;
   const ended = await departureForMembership(ctx, membership.groupMembershipId);
   if (ended) {
     if (ended.groupId !== event.groupId || ended.personId !== personId)
@@ -118,4 +120,74 @@ export async function canReadGroupEventHistory(
     );
   }
   return hasCurrentGroupEventParticipation(ctx, event, membership);
+}
+
+/** Retained guest history remains separate from live participation authority. */
+async function canReadCompletedGuestHistory(
+  ctx: ReadCtx,
+  event: Doc<'events'>,
+  personId: Id<'persons'>,
+  membership: Doc<'memberships'> | null
+) {
+  if (membership?.groupGuestInviteId) {
+    if (await hasCurrentGroupGuestParticipation(ctx, event, membership))
+      return true;
+    const invitation = await ctx.db.get(membership.groupGuestInviteId);
+    if (
+      invitation?.eventId === event._id &&
+      invitation.recipientPersonId === personId &&
+      invitation.acceptedMembershipId === membership._id &&
+      invitation.acceptedAt !== undefined
+    ) {
+      const retirement = invitation.retirementId
+        ? await ctx.db.get(invitation.retirementId)
+        : await ctx.db
+            .query('groupEventGuestRetirements')
+            .withIndex('by_eventId_and_kind_and_policyEpoch', q =>
+              q
+                .eq('eventId', event._id)
+                .eq('kind', 'DISABLED')
+                .eq('policyEpoch', invitation.policyEpoch)
+            )
+            .unique();
+      if (
+        retirement?.eventId === event._id &&
+        retirement.groupId === event.groupId &&
+        retirement.policyEpoch === invitation.policyEpoch &&
+        (!retirement.inviteId || retirement.inviteId === invitation._id) &&
+        retirement.completedAtInvalidation
+      )
+        return true;
+    }
+  }
+  for await (const history of ctx.db
+    .query('groupEventParticipationHistory')
+    .withIndex('by_eventId_and_personId', q =>
+      q.eq('eventId', event._id).eq('personId', personId)
+    )) {
+    if (
+      history.groupId !== event.groupId ||
+      history.disposition !== 'COMPLETED' ||
+      !history.guestInviteId ||
+      !history.guestRetirementId
+    )
+      continue;
+    const [invitation, retirement] = await Promise.all([
+      ctx.db.get(history.guestInviteId),
+      ctx.db.get(history.guestRetirementId),
+    ]);
+    if (
+      invitation?.eventId === event._id &&
+      invitation.recipientPersonId === personId &&
+      invitation.acceptedMembershipId === history.membershipId &&
+      invitation.acceptedAt !== undefined &&
+      retirement?.eventId === event._id &&
+      retirement.groupId === event.groupId &&
+      retirement.policyEpoch === invitation.policyEpoch &&
+      (!retirement.inviteId || retirement.inviteId === invitation._id) &&
+      retirement.completedAtInvalidation
+    )
+      return true;
+  }
+  return false;
 }
