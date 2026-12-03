@@ -310,16 +310,21 @@ describe('native Group application production provider screens', () => {
         answers: { why: 'Retained' },
         decisions: [],
         applicant: { name: 'Alex' },
+        updatedAt: 10,
       },
     ];
     let m: Mounted;
     await act(async () => {
       m = renderer.create(screen(GroupApplicationReviewScreen));
     });
-    await press(m!, 'Approve Group application application-1');
+    await press(m!, 'Approve and admit Alex');
     expect(external.mutation).toHaveBeenCalledWith(
       'groupApplications/mutations:reviewGroupApplication',
-      { applicationId: 'application-1', decision: 'APPROVED' }
+      {
+        applicationId: 'application-1',
+        decision: 'APPROVED',
+        expectedRevision: 10,
+      }
     );
     expect(texts(m!)).toContain(
       'Applicant admitted to the Group. No Event participation was added.'
@@ -340,7 +345,7 @@ describe('native Group application production provider screens', () => {
         questions: [],
         answers: {},
         decisions: [],
-        applicant: { name: 'Alex' },
+        applicant: { username: 'alex-reads' },
       },
     ];
     external.mutation.mockRejectedValue(new Error('Private ban reason'));
@@ -348,7 +353,7 @@ describe('native Group application production provider screens', () => {
     await act(async () => {
       m = renderer.create(screen(GroupApplicationReviewScreen));
     });
-    await press(m!, 'Decline Group application application-1');
+    await press(m!, 'Decline application for alex-reads');
     expect(texts(m!)).toContain(
       'Review unavailable. Your authority or the application status may have changed.'
     );
@@ -414,10 +419,8 @@ describe('native Group application production provider screens', () => {
         Array.isArray(value) ? value.join('') : value
       )
     ).toContain('Decision email: failed. Delivery does not change admission.');
-    expect(
-      control(mounted!, 'Approve Group application application-1')
-    ).toBeUndefined();
-    await press(mounted!, 'Retry decision email');
+    expect(control(mounted!, 'Approve and admit Alex')).toBeUndefined();
+    await press(mounted!, 'Retry decision email for Alex');
     expect(external.mutation).toHaveBeenCalledWith(
       'groupApplications/decisionDelivery:retry',
       { applicationId: 'application-1' }
