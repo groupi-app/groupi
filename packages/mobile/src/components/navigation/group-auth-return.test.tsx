@@ -192,6 +192,14 @@ describe('Android public links at startup', () => {
       await act(async () => mounted!.update(screen(RootNavigator)));
       expect(mounted!.root.findByType('Stack')).toBeDefined();
 
+      external.session.isLoading = true;
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+      external.session.isLoading = false;
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Stack')).toBeDefined();
+
       external.route = { pathname: '/', segments: [], params: {} };
       await act(async () => mounted!.update(screen(RootNavigator)));
       expect(mounted!.root.findByType('Redirect').props.href).toEqual({

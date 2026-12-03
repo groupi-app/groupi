@@ -60,17 +60,19 @@ export function getAuthRouteDecision({
   const isEventPreview =
     rootSegment === 'event' && /^\/event\/[^/?#]+\/preview$/.test(pathname);
 
-  // A signed-out session refresh can run when the user returns from email.
-  // Keep sign-in mounted so the in-progress code entry survives the refresh.
-  if (!isAuthenticated && isAuthRoute && pathname === '/sign-in') {
+  // Keep the current public route mounted when a signed-out session refreshes.
+  // Replacing the navigator would lose the link or the in-progress sign-in.
+  if (
+    !isAuthenticated &&
+    (isInviteRoute || (isAuthRoute && pathname === '/sign-in'))
+  ) {
     return { kind: 'allow' };
   }
 
   if (isLoading) return { kind: 'loading' };
 
   if (!isAuthenticated) {
-    if (isAuthRoute || isInviteRoute || isEventPreview)
-      return { kind: 'allow' };
+    if (isAuthRoute || isEventPreview) return { kind: 'allow' };
     return {
       kind: 'sign-in',
       returnTo: getSafeAuthReturnPath(pathname),
