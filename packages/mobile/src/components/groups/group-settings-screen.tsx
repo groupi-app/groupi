@@ -21,7 +21,7 @@ import { GroupOwnershipTransfer } from './group-ownership-transfer';
 
 type Group = NonNullable<ReturnType<typeof useGroup>>;
 
-function useGroupId() {
+export function useGroupId() {
   return useLocalSearchParams<{ groupId: Id<'groups'> }>().groupId;
 }
 
@@ -75,8 +75,15 @@ function settingsLinks(group: Group) {
       show: group.canManageMembers,
     },
     {
+      label: 'Content',
+      description: 'Manage forms, lists, and polls',
+      path: 'settings/content',
+      icon: 'document-text-outline',
+      show: group.canManageMembers,
+    },
+    {
       label: 'Add-ons',
-      description: 'Manage Discord, forms, polls, and lists',
+      description: 'Manage Discord',
       path: 'settings/addons',
       icon: 'extension-puzzle-outline',
       show: group.canManageMembers,
@@ -140,7 +147,7 @@ export function GroupSettingsScreen() {
   );
 }
 
-function SettingsState({ loading }: { loading: boolean }) {
+export function SettingsState({ loading }: { loading: boolean }) {
   return loading ? (
     <Text
       className='mt-4 text-muted-foreground'
@@ -153,7 +160,7 @@ function SettingsState({ loading }: { loading: boolean }) {
   );
 }
 
-function GroupSettingsSection({
+export function GroupSettingsSection({
   title,
   canOpen,
   children,
@@ -216,22 +223,6 @@ export function GroupAddonsSettingsScreen() {
             Discord
           </Text>
           <GroupDiscordSettings groupId={groupId} />
-          <Text accessibilityRole='header' className='text-lg font-semibold'>
-            Content settings
-          </Text>
-          {(['forms', 'polls', 'lists'] as const).map(kind => (
-            <Button
-              key={kind}
-              variant='outline'
-              onPress={() => router.push(`/groups/${groupId}/${kind}`)}
-            >
-              {kind === 'forms'
-                ? 'Forms'
-                : kind === 'polls'
-                  ? 'Polls'
-                  : 'Lists'}
-            </Button>
-          ))}
         </>
       )}
     </GroupSettingsSection>

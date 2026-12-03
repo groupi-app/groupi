@@ -112,6 +112,7 @@ function result(name: string, _args: Record<string, unknown>) {
     return {
       _id: 'group-123',
       canManageMembers: network.manager,
+      canManageRoles: network.manager,
       joiningQuestionnaire: {
         canAccessMemberContent: !network.requiredOnboarding,
       },
@@ -192,13 +193,12 @@ import ResultsScreen, {
 import CreateScreen, {
   ErrorBoundary as CreateError,
 } from '../../../app/groups/[groupId]/polls/create';
-import HubScreen, {
-  ErrorBoundary as HubError,
-} from '../../../app/groups/[groupId]/polls';
+import ContentScreen, {
+  ErrorBoundary as ContentError,
+} from '../../../app/groups/[groupId]/settings/content';
 import ManageScreen, {
   ErrorBoundary as ManageError,
 } from '../../../app/groups/[groupId]/polls/[toolId]/manage';
-import { ErrorBoundary as PolicyError } from '../../../app/groups/[groupId]/polls/policy';
 function screen(component: () => ReactNode) {
   return createElement(
     ConvexClientProvider,
@@ -301,13 +301,20 @@ it('required onboarding hides poll controls and skips protected query for manage
   );
   await act(async () => m.unmount());
 });
-it('disabled hub keeps manager settings separate and hides new poll', async () => {
-  network.enabled = false;
-  const m = await mount(HubScreen);
-  expect(control(m, 'Manage poll Topic choice')).toBeDefined();
-  expect(control(m, 'Create poll')).toBeUndefined();
-  await act(async () => m.unmount());
-});
+it.each([true, false])(
+  'Content shows direct manager access for available and preserved polls (enabled: %s)',
+  async enabled => {
+    network.enabled = enabled;
+    const m = await mount(ContentScreen);
+    expect(Boolean(control(m, 'Open poll Topic choice'))).toBe(enabled);
+    expect(Boolean(control(m, 'Create poll'))).toBe(enabled);
+    await press(m, 'Manage poll Topic choice');
+    expect(network.push).toHaveBeenCalledWith(
+      '/groups/group-123/polls/tool-123/manage'
+    );
+    await act(async () => m.unmount());
+  }
+);
 it('disabled management still configures stable options without visibility changes', async () => {
   network.enabled = false;
   const m = await mount(ManageScreen);
@@ -449,13 +456,11 @@ it.each(['MANAGERS', 'MEMBERS'] as const)(
 );
 
 it.each([
-  ['hub', HubError],
   ['poll', PollError],
   ['history', HistoryError],
   ['results', ResultsError],
   ['create', CreateError],
   ['manage', ManageError],
-  ['policy', PolicyError],
 ] as const)(
   'native %s route boundary retains current retry, policy and private-history recovery',
   async (_route, Boundary) => {
@@ -490,3 +495,24 @@ it.each([
     await act(async () => m.unmount());
   }
 );
+
+it('Content provides a retry action when a tool query fails', async () => {
+  const retry = vi.fn(async () => {});
+  const m = await mount(() =>
+    createElement(ContentError, {
+      error: new Error('Private query details'),
+      retry,
+    })
+  );
+  expect(
+    m.root
+      .findAll(n => n.type === 'Text' && n.props.accessibilityRole === 'alert')
+      .map(n => n.props.children)
+  ).toContain('Could not load Group content settings.');
+  const button = m.root.findAll(
+    n => n.type === 'Pressable' && n.props.onPress === retry
+  )[0];
+  await act(async () => (button.props.onPress as () => Promise<void>)());
+  expect(retry).toHaveBeenCalledOnce();
+  await act(async () => m.unmount());
+});

@@ -3,7 +3,6 @@ import { View, TextInput } from 'react-native';
 import {
   useToolRouter,
   useToolCommunity as useGroup,
-  useEventToolScope,
   belongsToOwner,
   type ContentOwnerId,
 } from '../content/event-tool-scope';
@@ -15,6 +14,7 @@ import { showConfirmDialog } from '@/components/ui/confirm-dialog';
 import * as hooks from '@/hooks/use-group-polls';
 
 import { GroupPageControls } from './group-page-controls';
+import { GroupToolListItem } from './group-tool-list-item';
 type Poll = NonNullable<ReturnType<typeof hooks.usePoll>>;
 type GroupId = ContentOwnerId;
 type ToolId = Id<'groupTools'>;
@@ -55,18 +55,8 @@ export function OrdinaryPollGate({
   return <>{children}</>;
 }
 export function GroupPollsHub({ groupId }: { groupId: GroupId }) {
-  const router = useToolRouter();
-  const eventId = useEventToolScope();
   return (
     <View className='gap-3'>
-      {!eventId && (
-        <Button
-          accessibilityLabel='Group poll policy'
-          onPress={() => router.push(`/groups/${groupId}/polls/policy`)}
-        >
-          Polls policy
-        </Button>
-      )}
       <OrdinaryPollGate groupId={groupId} management>
         <PollsList groupId={groupId} />
       </OrdinaryPollGate>
@@ -106,20 +96,14 @@ function PollsList({ groupId }: { groupId: GroupId }) {
         <Text>No polls on this page.</Text>
       ) : (
         page.page.map(poll => (
-          <Button
+          <GroupToolListItem
             key={poll._id}
-            variant='outline'
-            accessibilityLabel={`${policy?.enabled ? 'Open' : 'Manage'} poll ${poll.title}`}
-            onPress={() =>
-              router.push(
-                policy?.enabled
-                  ? `/groups/${groupId}/polls/${poll._id}`
-                  : `/groups/${groupId}/polls/${poll._id}/manage`
-              )
-            }
-          >
-            {poll.title}
-          </Button>
+            kind='poll'
+            href={`/groups/${groupId}/polls/${poll._id}`}
+            title={poll.title}
+            enabled={policy?.enabled === true}
+            canManage={group?.canManageMembers === true}
+          />
         ))
       )}
       <GroupPageControls

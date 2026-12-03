@@ -29,7 +29,13 @@ function failure(error: unknown) {
     ? error.message
     : 'Unable to save. Inspect current state before retrying.';
 }
-export function GroupLists({ groupId }: { groupId: ContentOwnerId }) {
+export function GroupLists({
+  groupId,
+  settings = false,
+}: {
+  groupId: ContentOwnerId;
+  settings?: boolean;
+}) {
   const base = useContentBase(groupId);
   const group = useGroup(groupId);
   const policy = hooks.useListPolicy({ groupId });
@@ -47,13 +53,15 @@ export function GroupLists({ groupId }: { groupId: ContentOwnerId }) {
   );
   if (!group || !policy) return <p role='status'>Loading lists…</p>;
   return (
-    <ContentPage>
-      <h1 className='font-heading'>
-        {base.startsWith('/event/') ? 'Event lists' : 'Community lists'}
-      </h1>
+    <ContentPage embedded={settings}>
+      {!settings && (
+        <h1 className='font-heading'>
+          {base.startsWith('/event/') ? 'Event lists' : 'Community lists'}
+        </h1>
+      )}
       {policy.canConfigure && (
         <section className='space-y-3' aria-label='List owner policy'>
-          <h2 className='font-heading'>Owner policy</h2>
+          {!settings && <h2 className='font-heading'>Owner policy</h2>}
           <Button
             onClick={async () => {
               try {

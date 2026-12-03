@@ -88,6 +88,10 @@ submission.
 - Follow the Event settings pattern on web. Desktop uses section navigation
   alongside the selected settings page. Mobile starts with a category list and
   uses a back link on section pages.
+- Put **Content** in its own Group settings category. Show Forms, Lists, and
+  Polls as sections on one page, with the existing permissions for changing
+  policies and managing items. Members continue to use the Feed and individual
+  item links to participate.
 - Put Discord inside **Add-ons**. Preserve the legacy Discord settings URL and
   notification links by routing them to the Discord section inside Add-ons.
 - Start Discord setup with **Link Discord** when the account is unlinked.

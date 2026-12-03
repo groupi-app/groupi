@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ChevronRight,
   ClipboardList,
+  Layers,
   Pencil,
   Puzzle,
   Shield,
@@ -60,6 +61,12 @@ function settingsLinks(groupId: Id<'groups'>, group: Group) {
       href: `${href}/questionnaire`,
       icon: ClipboardList,
       show: group.canManageMembers || group.canManageRoles,
+    },
+    {
+      title: 'Content',
+      href: `${href}/content`,
+      icon: Layers,
+      show: group.canManageMembers,
     },
     {
       title: 'Add-ons',

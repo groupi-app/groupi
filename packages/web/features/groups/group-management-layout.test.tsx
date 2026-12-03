@@ -1,7 +1,11 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupManagementLayout } from './group-management-layout';
 import { GroupAddonsSettings } from './group-addons-settings';
+import {
+  GroupContentSettings,
+  LegacyGroupContentIndex,
+} from './group-content-settings';
 import { GroupSettingsHome } from './group-settings-navigation';
 import LegacyDiscordSettings from '@/app/(groups)/groups/[groupId]/settings/discord/page';
 import type { Id } from '@/convex/_generated/dataModel';
@@ -27,6 +31,18 @@ vi.mock('convex/react', () => ({
 }));
 vi.mock('@/components/organisms/group-discord-settings', () => ({
   GroupDiscordSettings: () => <p>Discord controls</p>,
+}));
+vi.mock('@/components/organisms/group-forms', () => ({
+  GroupForms: ({ settings }: { settings?: boolean }) =>
+    settings && <p>Forms controls</p>,
+}));
+vi.mock('@/components/organisms/group-lists', () => ({
+  GroupLists: ({ settings }: { settings?: boolean }) =>
+    settings && <p>Lists controls</p>,
+}));
+vi.mock('@/components/organisms/group-polls', () => ({
+  GroupPolls: ({ settings }: { settings?: boolean }) =>
+    settings && <p>Polls controls</p>,
 }));
 vi.mock('@/hooks/convex/use-groups', () => ({
   useGroup: vi.fn(() => ({
@@ -161,6 +177,7 @@ it.each([
   'questionnaire',
   'discord',
   'addons',
+  'content',
   'ownership',
 ])(
   'keeps ordinary members out of %s management after adding personal settings',
@@ -226,6 +243,9 @@ describe('Group settings by screen width', () => {
       name: 'Group settings categories',
     });
     expect(categories.parentElement).toHaveClass('md:hidden');
+    expect(
+      within(categories).getByRole('link', { name: 'Content' })
+    ).toHaveAttribute('href', '/groups/group-one/settings/content');
     expect(screen.getByRole('link', { name: 'Add-ons' })).toHaveAttribute(
       'href',
       '/groups/group-one/settings/addons'
@@ -280,27 +300,68 @@ describe('Group settings by screen width', () => {
   });
 });
 
-it('keeps Discord and policy recovery together under Add-ons for managers', () => {
-  const { rerender } = render(<GroupAddonsSettings groupId={groupId} />);
+it('keeps Discord in Add-ons and gives Content its own desktop destination', () => {
+  state.pathname = '/groups/group-one/settings/addons';
+  render(
+    <GroupManagementLayout>
+      <GroupAddonsSettings groupId={groupId} />
+    </GroupManagementLayout>
+  );
+  const nav = screen.getByRole('navigation', { name: 'Group settings' });
+  expect(within(nav).getByRole('link', { name: 'Content' })).toHaveAttribute(
+    'href',
+    '/groups/group-one/settings/content'
+  );
+  expect(within(nav).getByRole('link', { name: 'Add-ons' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
   expect(screen.getByRole('heading', { name: 'Discord' })).toHaveAttribute(
     'id',
     'group-discord-heading'
   );
-  expect(screen.getByRole('link', { name: 'Forms' })).toHaveAttribute(
-    'href',
-    '/groups/group-one/forms'
+  for (const name of ['Forms', 'Lists', 'Polls']) {
+    expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+  }
+});
+
+it('renders all three management sections together without the Discord controls', () => {
+  state.pathname = '/groups/group-one/settings/content';
+  const { rerender } = render(
+    <GroupManagementLayout>
+      <GroupContentSettings groupId={groupId} />
+    </GroupManagementLayout>
   );
-  expect(screen.getByRole('link', { name: 'Lists' })).toHaveAttribute(
-    'href',
-    '/groups/group-one/lists'
+  expect(
+    screen.getByRole('heading', { name: 'Content settings' })
+  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Content' })).toHaveAttribute(
+    'aria-current',
+    'page'
   );
-  expect(screen.getByRole('link', { name: 'Polls' })).toHaveAttribute(
-    'href',
-    '/groups/group-one/polls'
-  );
+  for (const name of ['Forms', 'Lists', 'Polls']) {
+    const section = screen.getByRole('region', { name });
+    expect(section.id).toBe(name.toLowerCase());
+    expect(within(section).getByText(`${name} controls`)).toBeInTheDocument();
+  }
+  expect(screen.queryByText('Discord controls')).not.toBeInTheDocument();
 
   state.role = 'MEMBER';
-  rerender(<GroupAddonsSettings groupId={groupId} />);
-  expect(screen.queryByText('Discord controls')).not.toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Forms' })).not.toBeInTheDocument();
+  rerender(<GroupContentSettings groupId={groupId} />);
+  expect(
+    screen.queryByRole('heading', { name: 'Content settings' })
+  ).not.toBeInTheDocument();
 });
+
+it.each(['forms', 'lists', 'polls'] as const)(
+  'redirects the legacy %s index based on management access',
+  kind => {
+    const { rerender } = render(<LegacyGroupContentIndex kind={kind} />);
+    expect(state.replace).toHaveBeenLastCalledWith(
+      `/groups/group-one/settings/content#${kind}`
+    );
+    state.role = 'MEMBER';
+    rerender(<LegacyGroupContentIndex kind={kind} />);
+    expect(state.replace).toHaveBeenLastCalledWith('/groups/group-one');
+  }
+);

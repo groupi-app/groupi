@@ -420,6 +420,29 @@ it('disabled hub exposes preserved management and hides creation', async () => {
   m.unmount();
   await f.client.close();
 });
+it('shows a compact management link and owner policy for active polls in settings', async () => {
+  const f = fixture();
+  const m = render(
+    <f.Provider>
+      <GroupPolls groupId={groupId} settings />
+    </f.Provider>
+  );
+  expect(
+    screen.getByRole('button', { name: 'Disable polls' })
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('combobox', { name: 'Who can create polls?' })
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: 'Manage Reading choice' })
+  ).toHaveAttribute('href', `/groups/${groupId}/polls/${toolId}/settings`);
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('heading', { name: 'Group polls' })
+  ).not.toBeInTheDocument();
+  m.unmount();
+  await f.client.close();
+});
 it('history reads only retained snapshots after current access loss', async () => {
   const f = fixture({
     'groupPolls/queries:getOwnHistory': {

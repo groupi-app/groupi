@@ -51,7 +51,13 @@ const failure = (error: unknown) =>
   error instanceof Error
     ? error.message
     : 'Operation failed. Inspect current state before repeating.';
-export function GroupPolls({ groupId }: { groupId: ContentOwnerId }) {
+export function GroupPolls({
+  groupId,
+  settings = false,
+}: {
+  groupId: ContentOwnerId;
+  settings?: boolean;
+}) {
   const base = useContentBase(groupId);
   const group = useGroup(groupId);
   const policy = usePollPolicy({ groupId });
@@ -84,20 +90,27 @@ export function GroupPolls({ groupId }: { groupId: ContentOwnerId }) {
   );
   if (!group || !policy) return <p role='status'>Loading polls…</p>;
   return (
-    <ContentPage>
-      <h1 className='font-heading text-2xl font-bold'>
-        {base.startsWith('/event/') ? 'Event polls' : 'Group polls'}
-      </h1>
-      <p>
-        Independent ongoing polls. They do not choose Event dates or change
-        Event RSVP or joining requirements.
-      </p>
+    <ContentPage embedded={settings}>
+      {!settings && (
+        <h1 className='font-heading text-2xl font-bold'>
+          {base.startsWith('/event/') ? 'Event polls' : 'Group polls'}
+        </h1>
+      )}
+      {!settings && (
+        <p>
+          Independent ongoing polls. They do not choose Event dates or change
+          Event RSVP or joining requirements.
+        </p>
+      )}
       {policy.canConfigure && (
         <section
-          className='rounded-card border border-border p-4 space-y-3'
+          className={cn(
+            'space-y-3',
+            !settings && 'rounded-card border border-border p-4'
+          )}
           aria-label='Poll availability policy'
         >
-          <h2 className='font-heading'>Owner settings</h2>
+          {!settings && <h2 className='font-heading'>Owner settings</h2>}
           <Button
             disabled={policyBusy}
             onClick={() => savePolicy(!policy.enabled, policy.creation)}
@@ -150,7 +163,7 @@ export function GroupPolls({ groupId }: { groupId: ContentOwnerId }) {
             <p>No polls on this page. Eligible creators can create a poll.</p>
           ) : null}
           {polls?.page.map(poll =>
-            policy.enabled ? (
+            policy.enabled && !settings ? (
               <GroupPollInteraction
                 key={poll._id}
                 groupId={groupId}

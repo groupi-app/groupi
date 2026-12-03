@@ -3,7 +3,6 @@ import { View, TextInput } from 'react-native';
 import {
   useToolRouter,
   useToolCommunity as useGroup,
-  useEventToolScope,
   belongsToOwner,
   type ContentOwnerId,
 } from '../content/event-tool-scope';
@@ -16,6 +15,7 @@ import * as hooks from '@/hooks/use-group-forms';
 import { GroupQuestionEditor } from './group-question-editor';
 import { GroupQuestionField } from './group-questionnaire';
 import { GroupPageControls } from './group-page-controls';
+import { GroupToolListItem } from './group-tool-list-item';
 type Form = NonNullable<ReturnType<typeof hooks.useForm>>;
 type GroupId = ContentOwnerId;
 type ToolId = Id<'groupTools'>;
@@ -67,18 +67,8 @@ export function OrdinaryFormGate({
   return <>{children}</>;
 }
 export function GroupFormsHub({ groupId }: { groupId: GroupId }) {
-  const router = useToolRouter();
-  const eventId = useEventToolScope();
   return (
     <View className='gap-3'>
-      {!eventId && (
-        <Button
-          accessibilityLabel='Group form policy'
-          onPress={() => router.push(`/groups/${groupId}/forms/policy`)}
-        >
-          Forms policy
-        </Button>
-      )}
       <OrdinaryFormGate groupId={groupId} management>
         <FormsList groupId={groupId} />
       </OrdinaryFormGate>
@@ -118,20 +108,14 @@ function FormsList({ groupId }: { groupId: GroupId }) {
         <Text>No forms on this page.</Text>
       ) : (
         page.page.map(form => (
-          <Button
+          <GroupToolListItem
             key={form._id}
-            variant='outline'
-            accessibilityLabel={`${policy?.enabled ? 'Open' : 'Manage'} form ${form.title}`}
-            onPress={() =>
-              router.push(
-                policy?.enabled
-                  ? `/groups/${groupId}/forms/${form._id}`
-                  : `/groups/${groupId}/forms/${form._id}/manage`
-              )
-            }
-          >
-            {form.title}
-          </Button>
+            kind='form'
+            href={`/groups/${groupId}/forms/${form._id}`}
+            title={form.title}
+            enabled={policy?.enabled === true}
+            canManage={group?.canManageMembers === true}
+          />
         ))
       )}
       <GroupPageControls

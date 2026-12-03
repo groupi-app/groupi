@@ -145,6 +145,7 @@ function result(name: string, args: Record<string, unknown>) {
       _id: 'group-123',
       isOwner: network.manager && !network.moderator,
       canManageMembers: network.manager,
+      canManageRoles: network.manager && !network.moderator,
       joiningQuestionnaire: {
         canAccessMemberContent: !network.requiredOnboarding,
       },
@@ -238,11 +239,10 @@ function result(name: string, args: Record<string, unknown>) {
 import { ConvexClientProvider } from '../../providers/convex-provider';
 import { GlobalUserProvider } from '../../context/global-user-context';
 import FormScreen from '../../../app/groups/[groupId]/forms/[toolId]';
-import PolicyScreen from '../../../app/groups/[groupId]/forms/policy';
 import HistoryScreen from '../../../app/groups/[groupId]/forms/[toolId]/history';
 import ResultsScreen from '../../../app/groups/[groupId]/forms/[toolId]/results';
 import CreateScreen from '../../../app/groups/[groupId]/forms/create';
-import HubScreen from '../../../app/groups/[groupId]/forms';
+import ContentScreen from '../../../app/groups/[groupId]/settings/content';
 import ManageScreen from '../../../app/groups/[groupId]/forms/[toolId]/manage';
 import { Alert } from 'react-native';
 function screen(component: () => ReactNode) {
@@ -339,7 +339,7 @@ it('never mounts current content queries while onboarding is required but permit
       ([name]) => name === 'groupForms/queries:getForm'
     )
   ).toBe(false);
-  const policy = await mount(PolicyScreen);
+  const policy = await mount(ContentScreen);
   await press(policy, 'Enable Group forms');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupTools/mutations:configureFormPolicy',
@@ -454,7 +454,7 @@ it('unmounts answer controls when owner policy disables ordinary forms in realti
 });
 it('keeps policy owner-only even when a moderator manages form content', async () => {
   network.moderator = true;
-  const mounted = await mount(PolicyScreen);
+  const mounted = await mount(ContentScreen);
   expect(control(mounted, 'Enable Group forms')).toBeUndefined();
 });
 
@@ -516,16 +516,20 @@ it('current moderator reaches preserved form settings and deletion while forms a
   );
 });
 
-it('disabled moderator list links directly to preserved settings without enabling interactions', async () => {
-  network.moderator = true;
-  network.enabled = false;
-  const mounted = await mount(HubScreen);
-  expect(control(mounted, 'Create form')).toBeUndefined();
-  await press(mounted, 'Manage form Feedback');
-  expect(network.push).toHaveBeenCalledWith(
-    '/groups/group-123/forms/tool-123/manage'
-  );
-});
+it.each([true, false])(
+  'Content opens manager settings for a moderator (forms enabled: %s)',
+  async enabled => {
+    network.moderator = true;
+    network.enabled = enabled;
+    const mounted = await mount(ContentScreen);
+    expect(Boolean(control(mounted, 'Open form Feedback'))).toBe(enabled);
+    expect(Boolean(control(mounted, 'Create form'))).toBe(enabled);
+    await press(mounted, 'Manage form Feedback');
+    expect(network.push).toHaveBeenCalledWith(
+      '/groups/group-123/forms/tool-123/manage'
+    );
+  }
+);
 it.each([
   { manager: false, required: false },
   { manager: true, required: true },
