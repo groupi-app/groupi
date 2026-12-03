@@ -1,3 +1,6 @@
+import { getEventMembershipForPerson, hasEventRoleForPerson } from '../auth';
+import { eventAuthorityViewer } from '../events/attendance';
+import { getEffectiveAddonEntries } from './participationAccess';
 import {
   addonConfig,
   addonData,
@@ -6,7 +9,7 @@ import {
 } from './contracts';
 import { setAddonDataForPerson, deleteAddonDataForPerson } from './data';
 import { internalQuery, internalMutation } from '../_generated/server';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { Id } from '../_generated/dataModel';
 import { dispatchSingleAddonLifecycle } from './lifecycle';
 import {
@@ -48,15 +51,48 @@ const templateValidator = v.object({
 const successValidator = v.object({ success: v.boolean() });
 const cursorValidator = v.union(v.string(), v.null());
 
+export const getAccess = internalQuery({
+  args: { eventId: v.string(), personId: v.string() },
+  returns: v.object({
+    canRead: v.boolean(),
+    canConfigure: v.boolean(),
+    canParticipate: v.boolean(),
+  }),
+  handler: async (ctx, { eventId, personId }) => {
+    const eid = ctx.db.normalizeId('events', eventId);
+    const pid = ctx.db.normalizeId('persons', personId);
+    if (!eid || !pid)
+      return { canRead: false, canConfigure: false, canParticipate: false };
+    const membership = await getEventMembershipForPerson(ctx, eid, pid);
+    const canConfigure = await hasEventRoleForPerson(
+      ctx,
+      eid,
+      pid,
+      'MODERATOR'
+    );
+    return {
+      canRead: membership !== null || canConfigure,
+      canConfigure,
+      canParticipate: membership !== null,
+    };
+  },
+});
+
 /**
  * List all addon configs for an event.
  */
 export const listEventAddons = internalQuery({
   args: {
     eventId: v.string(),
+    personId: v.string(),
   },
   returns: v.array(configValidator),
-  handler: async (ctx, { eventId }) => {
+  handler: async (ctx, { eventId, personId }) => {
+    await eventAuthorityViewer(
+      ctx,
+      eventId as Id<'events'>,
+      personId as Id<'persons'>
+    );
     const configs = await ctx.db
       .query('eventAddonConfigs')
       .withIndex('by_event', q => q.eq('eventId', eventId as Id<'events'>))
@@ -231,10 +267,16 @@ export const updateAddonConfig = internalMutation({
 export const getAddonData = internalQuery({
   args: {
     eventId: v.string(),
+    personId: v.string(),
     addonType: v.string(),
   },
   returns: v.array(v.object(dataFields)),
-  handler: async (ctx, { eventId, addonType }) => {
+  handler: async (ctx, { eventId, addonType, personId }) => {
+    const { event } = await eventAuthorityViewer(
+      ctx,
+      eventId as Id<'events'>,
+      personId as Id<'persons'>
+    );
     const entries = await ctx.db
       .query('addonData')
       .withIndex('by_event_addon', q =>
@@ -242,7 +284,7 @@ export const getAddonData = internalQuery({
       )
       .collect();
 
-    return entries.map(e => ({
+    return (await getEffectiveAddonEntries(ctx, event, entries)).map(e => ({
       id: e._id,
       key: e.key,
       data: e.data,
@@ -328,6 +370,7 @@ export const listPublishedTemplates = internalQuery({
 export const listEventAddonsPage = internalQuery({
   args: {
     eventId: v.string(),
+    personId: v.string(),
     limit: v.number(),
     cursor: v.union(v.string(), v.null()),
   },
@@ -335,7 +378,12 @@ export const listEventAddonsPage = internalQuery({
     items: v.array(configValidator),
     nextCursor: cursorValidator,
   }),
-  handler: async (ctx, { eventId, limit, cursor }) => {
+  handler: async (ctx, { eventId, personId, limit, cursor }) => {
+    await eventAuthorityViewer(
+      ctx,
+      eventId as Id<'events'>,
+      personId as Id<'persons'>
+    );
     const page = await ctx.db
       .query('eventAddonConfigs')
       .withIndex('by_event', q => q.eq('eventId', eventId as Id<'events'>))
@@ -404,13 +452,12 @@ export const participate = internalMutation({
   ) => {
     const eid = eventId as Id<'events'>,
       pid = personId as Id<'persons'>;
-    const member = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', pid).eq('eventId', eid)
-      )
-      .first();
-    if (!member) throw new Error('Event membership required');
+    const member = await getEventMembershipForPerson(ctx, eid, pid);
+    if (!member)
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Current Event participation required',
+      });
     const config = await ctx.db
       .query('eventAddonConfigs')
       .withIndex('by_event_addon', q =>
@@ -518,13 +565,7 @@ export const participantDataPage = internalQuery({
   handler: async (ctx, { eventId, addonType, personId, limit, cursor }) => {
     const eid = eventId as Id<'events'>,
       pid = personId as Id<'persons'>;
-    const member = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', pid).eq('eventId', eid)
-      )
-      .first();
-    if (!member) throw new Error('Event membership required');
+    const { event } = await eventAuthorityViewer(ctx, eid, pid);
     const page = await ctx.db
       .query('addonData')
       .withIndex('by_event_addon', q =>
@@ -538,7 +579,7 @@ export const participantDataPage = internalQuery({
       )
       .first();
     return {
-      items: page.page.map(e => ({
+      items: (await getEffectiveAddonEntries(ctx, event, page.page)).map(e => ({
         id: e._id,
         key: e.key,
         data: e.data,
