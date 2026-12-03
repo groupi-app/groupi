@@ -2,10 +2,7 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { createValidationHook } from '../validation';
 import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
-import {
-  requireEventMembership,
-  requireEventRole,
-} from '../../middleware/auth';
+import { requireEventRole } from '../../middleware/auth';
 import { ErrorResponseSchema, EventIdParamSchema } from '../schemas/common';
 import {
   EventListResponseSchema,
@@ -176,7 +173,8 @@ export function createEventRoutes() {
     path: '/events/{eventId}',
     tags: ['Events'],
     summary: 'Get event',
-    description: 'Get details of a specific event',
+    description:
+      'Get authorized Event details. Group Events include their owning Group ID and current human authority separately from personal participation, without related Group data.',
     security: [{ apiKey: [] }],
     request: {
       params: EventIdParamSchema,
@@ -221,9 +219,6 @@ export function createEventRoutes() {
     const ctx = c.get('ctx');
     const personId = c.get('personId');
     const { eventId } = c.req.valid('param');
-
-    // Verify membership
-    await requireEventMembership(ctx, eventId, personId);
 
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)

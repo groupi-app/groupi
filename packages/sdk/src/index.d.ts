@@ -48,6 +48,17 @@ export type CreateEventRequest = {
     | '4_WEEKS';
 };
 export type EventDetail = {
+  category?: 'GROUP';
+  groupId?: string;
+  viewerAuthority?: {
+    effectiveRole: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE' | null;
+    derivedFromGroup: boolean;
+    participation: {
+      membershipId: string;
+      role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE';
+      rsvpStatus: 'YES' | 'MAYBE' | 'NO' | 'PENDING';
+    } | null;
+  };
   id: string;
   title: string;
   description: string | null;

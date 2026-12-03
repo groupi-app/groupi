@@ -48,6 +48,21 @@ export const EventSummarySchema = z
 // Full event details (creator may be null if the creator's account was deleted)
 export const EventDetailSchema = z
   .object({
+    category: z.literal('GROUP').optional(),
+    groupId: z.string().optional(),
+    viewerAuthority: z
+      .object({
+        effectiveRole: RoleSchema.nullable(),
+        derivedFromGroup: z.boolean(),
+        participation: z
+          .object({
+            membershipId: z.string(),
+            role: RoleSchema,
+            rsvpStatus: RsvpStatusSchema,
+          })
+          .nullable(),
+      })
+      .optional(),
     id: z.string(),
     title: z.string(),
     description: z.string().nullable(),

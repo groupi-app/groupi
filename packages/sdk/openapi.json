@@ -338,6 +338,51 @@
       "EventDetail": {
         "type": "object",
         "properties": {
+          "category": {
+            "type": "string",
+            "enum": ["GROUP"]
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "viewerAuthority": {
+            "type": "object",
+            "properties": {
+              "effectiveRole": {
+                "type": "string",
+                "nullable": true,
+                "enum": ["ORGANIZER", "MODERATOR", "ATTENDEE", null],
+                "example": "ATTENDEE",
+                "description": "Member role in an event"
+              },
+              "derivedFromGroup": {
+                "type": "boolean"
+              },
+              "participation": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "membershipId": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": ["ORGANIZER", "MODERATOR", "ATTENDEE"],
+                    "example": "ATTENDEE",
+                    "description": "Member role in an event"
+                  },
+                  "rsvpStatus": {
+                    "type": "string",
+                    "enum": ["YES", "MAYBE", "NO", "PENDING"],
+                    "example": "YES",
+                    "description": "RSVP status for an event"
+                  }
+                },
+                "required": ["membershipId", "role", "rsvpStatus"]
+              }
+            },
+            "required": ["effectiveRole", "derivedFromGroup", "participation"]
+          },
           "id": {
             "type": "string"
           },
@@ -8913,7 +8958,7 @@
       "get": {
         "tags": ["Events"],
         "summary": "Get event",
-        "description": "Get details of a specific event",
+        "description": "Get authorized Event details. Group Events include their owning Group ID and current human authority separately from personal participation, without related Group data.",
         "security": [
           {
             "apiKey": []

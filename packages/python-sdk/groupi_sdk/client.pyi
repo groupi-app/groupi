@@ -49,6 +49,9 @@ class CreateEventRequest(TypedDict):
     reminderOffset: NotRequired[Literal['30_MINUTES', '1_HOUR', '2_HOURS', '4_HOURS', '1_DAY', '2_DAYS', '3_DAYS', '1_WEEK', '2_WEEKS', '4_WEEKS']]
 
 class EventDetail(TypedDict):
+    category: NotRequired[Literal['GROUP']]
+    groupId: NotRequired[str]
+    viewerAuthority: NotRequired[Objectd0afb52d1c08]
     id: str
     title: str
     description: str | None
@@ -1063,6 +1066,11 @@ class Object044ce32ee4b4(TypedDict):
     note: NotRequired[str]
     start: str
     end: NotRequired[str]
+
+class Objectd0afb52d1c08(TypedDict):
+    effectiveRole: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE', None]
+    derivedFromGroup: bool
+    participation: Objectf986e7b9893b | None
 
 class Objectce98b1903941(TypedDict):
     id: str
@@ -2649,6 +2657,11 @@ class Objectb3ad4a317683(TypedDict):
 
 class Object8ecd2a9b43ab(TypedDict):
     storageId: str
+
+class Objectf986e7b9893b(TypedDict):
+    membershipId: str
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
 
 class Objectf6ca76572e97(TypedDict):
     id: str

@@ -54,6 +54,20 @@ it('uses generated Group creation input through real authenticated HTTP with rep
   const created = await client.createEvent(input, options);
   expect(await client.createEvent(input, options)).toEqual(created);
   expect(
+    await client.getEvent({ path: { eventId: created.eventId } })
+  ).toMatchObject({
+    category: 'GROUP',
+    groupId,
+    viewerAuthority: {
+      effectiveRole: 'ORGANIZER',
+      derivedFromGroup: true,
+      participation: {
+        membershipId: created.membershipId,
+        rsvpStatus: 'PENDING',
+      },
+    },
+  });
+  expect(
     await owner.auth.query(api.groupEvents.queries.getEventContext, {
       eventId: created.eventId,
     })

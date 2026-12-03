@@ -297,7 +297,13 @@ export const execute = internalMutation({
       }
       data = events;
     } else if (input.operation === 'events.read') {
-      const event = eventId ? await readEventDetail(ctx, eventId) : null;
+      const event = eventId
+        ? await readEventDetail(
+            ctx,
+            eventId,
+            principal.kind === 'user' ? grant.grantorPersonId : undefined
+          )
+        : null;
       if (!event) throw denied();
       data = redactEvent(event);
     } else if (input.operation === 'events.update') {
