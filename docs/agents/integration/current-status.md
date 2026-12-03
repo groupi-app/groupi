@@ -16,7 +16,8 @@ and #261 is closed. All 732 native tests passed. The Android build spoke the
 applicant's name in Approve and Decline and exercised approval, required
 onboarding, private application history, and pending ownership navigation.
 The exact PR head passed the local macOS Node 24 workflow; the optional hosted
-macOS Node 24 job did not start before the merge.
+macOS Node 24 job was cancelled. The staging readiness endpoint confirmed
+`58e2b329` with its existing test Convex backend.
 
 The #404 implementation at `c763b6d2` passed 204 focused Convex, SDK, web and
 native tests. Independent standards and spec reviews found no additional
@@ -31,10 +32,19 @@ history guards, bounded departure retirement, and private notification
 barriers. Group Upcoming events can show owned and shared Events in one
 section on web and native. The local checkpoint `e79bde2d` passed all 1,507
 Convex tests and `pnpm check`, with 860 generated and source contracts.
+The internal guest acceptance checkpoint `936f7c21` passed 1,530 Convex
+tests. The subsequent safe integration checkpoint passed `pnpm check` with
+861 matching contracts.
 
-The published app's creation entry stays on its existing path. The explicit
-Group Event adapter and wizard work are isolated until guest participation,
-cross-client authority and authenticated release checks pass.
+The unpublished `codex/groups-spec-activation` draft joins the explicit
+creation adapter with both standard wizards, owner policy controls and the
+REST, SDK and CLI creation drafts. Authenticated loopback Chromium created a
+private Group Event with Organizer/Pending, showed it in Group Upcoming at
+390 pixels, and preserved the Independent default. The `86751b58` draft
+passed owner policy save and reload after the Group return contract fix,
+and passed `pnpm check` with 863 matching Convex contracts. Guest lifecycle
+continuity, role and provider integration, and matched native and
+nonproduction email acceptance remain release gates.
 
 ## Cover photo upload candidate — 2026-12-02
 
