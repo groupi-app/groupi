@@ -58,14 +58,26 @@ const permissionLevelValidator = v.union(
  * Create a new event
  */
 export const createEvent = mutation({
-  args: { ...createEventArgs.fields, groupId: v.optional(v.id('groups')) },
+  args: {
+    ...createEventArgs.fields,
+    groupId: v.optional(v.id('groups')),
+    category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+  },
   returns: v.object({
     eventId: v.id('events'),
     membershipId: v.id('memberships'),
     event: v.union(eventDocumentValidator, v.null()),
   }),
-  handler: async (ctx, { groupId, ...args }) => {
+  handler: async (ctx, { category, groupId, ...args }) => {
     const { person } = await requireAuth(ctx);
+    if (category === 'GROUP') {
+      if (!groupId)
+        throw new ConvexError({
+          code: 'VALIDATION_ERROR',
+          message: 'A Group Event requires an owning Group.',
+        });
+      return createEventForPerson(ctx, person._id, args, groupId);
+    }
     if (!groupId) return createEventForPerson(ctx, person._id, args);
     if (!(await canShare(ctx, groupId, person._id))) {
       throw new ConvexError({
