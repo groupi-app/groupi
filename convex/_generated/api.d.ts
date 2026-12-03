@@ -305,6 +305,7 @@ import type * as groupEvents_organizerMutations from "../groupEvents/organizerMu
 import type * as groupEvents_organizerQueries from "../groupEvents/organizerQueries.js";
 import type * as groupEvents_organizers from "../groupEvents/organizers.js";
 import type * as groupEvents_queries from "../groupEvents/queries.js";
+import type * as groupEvents_retirement from "../groupEvents/retirement.js";
 import type * as groupForms_contracts from "../groupForms/contracts.js";
 import type * as groupForms_model from "../groupForms/model.js";
 import type * as groupForms_mutations from "../groupForms/mutations.js";
@@ -773,6 +774,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/organizerQueries": typeof groupEvents_organizerQueries;
   "groupEvents/organizers": typeof groupEvents_organizers;
   "groupEvents/queries": typeof groupEvents_queries;
+  "groupEvents/retirement": typeof groupEvents_retirement;
   "groupForms/contracts": typeof groupForms_contracts;
   "groupForms/model": typeof groupForms_model;
   "groupForms/mutations": typeof groupForms_mutations;

@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { internal } from '../_generated/api';
 
 export async function departureForMembership(
   ctx: QueryCtx | MutationCtx,
@@ -35,17 +36,31 @@ export async function recordGroupMembershipDeparture(
   membership: Doc<'groupMemberships'>
 ) {
   const existing = await departureForMembership(ctx, membership._id);
-  if (existing) return existing._id;
+  if (existing) {
+    if (existing.cleanup === undefined) {
+      await ctx.db.patch(existing._id, { cleanup: 'PENDING' });
+      await ctx.scheduler.runAfter(0, internal.groupEvents.retirement.run, {
+        departureId: existing._id,
+      });
+    }
+    return existing._id;
+  }
   for await (const event of ctx.db
     .query('events')
     .withIndex('by_groupId', q => q.eq('groupId', membership.groupId))) {
-    if (event.category === 'GROUP')
-      return ctx.db.insert('groupMembershipDepartures', {
+    if (event.category === 'GROUP') {
+      const departureId = await ctx.db.insert('groupMembershipDepartures', {
         groupId: membership.groupId,
         personId: membership.personId,
         groupMembershipId: membership._id,
         endedAt: Date.now(),
+        cleanup: 'PENDING',
       });
+      await ctx.scheduler.runAfter(0, internal.groupEvents.retirement.run, {
+        departureId,
+      });
+      return departureId;
+    }
   }
   return null;
 }
