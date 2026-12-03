@@ -482,7 +482,7 @@ export async function deleteResolvedAccount(
   const memberCounts = await Promise.all(
     membershipsToRemove.map((m, i) => {
       const event = eventDocs[i];
-      return event
+      return event && event.category !== 'GROUP'
         ? getOrComputeMemberCount(ctx, m.eventId, event)
         : Promise.resolve(0);
     })
@@ -505,7 +505,10 @@ export async function deleteResolvedAccount(
     const event = eventDocs[i];
     if (event) {
       await ctx.db.patch(membershipsToRemove[i].eventId, {
-        memberCount: Math.max(0, memberCounts[i] - 1),
+        memberCount:
+          event.category === 'GROUP'
+            ? await getOrComputeMemberCount(ctx, event._id, event)
+            : Math.max(0, memberCounts[i] - 1),
       });
     }
   }

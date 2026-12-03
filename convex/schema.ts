@@ -1041,6 +1041,7 @@ export default defineSchema({
   })
     .index('by_groupId', ['groupId'])
     .index('by_creator', ['creatorId'])
+    .index('by_creator_category', ['creatorId', 'category'])
     .index('by_creator_visibility', ['creatorId', 'visibility']),
 
   participationRevisions: defineTable({
