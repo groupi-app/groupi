@@ -141,12 +141,13 @@ export async function saveSettingsDates(
         eventId,
         ...fields,
       });
-      await ctx.db.insert('availabilities', {
-        membershipId: membership._id,
-        potentialDateTimeId: id,
-        status: 'YES',
-        updatedAt: now,
-      });
+      if (membership.membership)
+        await ctx.db.insert('availabilities', {
+          membershipId: membership.membership._id,
+          potentialDateTimeId: id,
+          status: 'YES',
+          updatedAt: now,
+        });
     }
   }
   if (event.chosenDateTime !== undefined)
