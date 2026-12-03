@@ -57,3 +57,27 @@ export async function guardEventReactivation(
   await reconcileEventExclusions(ctx, eventId);
   return event;
 }
+
+/** Retire pending invitations once across nested canonical scheduling writes.
+ * Active guest registrations use the separate guest policy epoch.
+ */
+export async function retirePendingGuestInvitationsOnReactivation(
+  ctx: MutationCtx,
+  previous: Doc<'events'>
+) {
+  if (
+    previous.category !== 'GROUP' ||
+    !isScheduledEventComplete(previous, Date.now())
+  )
+    return;
+  const current = await ctx.db.get(previous._id);
+  if (
+    !current ||
+    isScheduledEventComplete(current, Date.now()) ||
+    (current.guestInvitationEpoch ?? 0) !== (previous.guestInvitationEpoch ?? 0)
+  )
+    return;
+  await ctx.db.patch(previous._id, {
+    guestInvitationEpoch: (previous.guestInvitationEpoch ?? 0) + 1,
+  });
+}
