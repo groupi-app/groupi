@@ -5,6 +5,7 @@ import { livePerson } from '../groups/model';
 import { isGroupBanned, membershipFor } from '../groups/policy';
 import { isEventComplete } from '../events/lifecycle';
 import { departureForMembership } from './departures';
+import { hasCurrentGroupGuestParticipation } from './guestAccess';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -34,7 +35,7 @@ export async function groupEventAccessForPerson(
       !banned &&
       groupMembership.role !== 'MEMBER'
   );
-  const eligible =
+  let eligible =
     isManager ||
     Boolean(
       group &&
@@ -44,6 +45,18 @@ export async function groupEventAccessForPerson(
         !eventBan &&
         (await canAccessGroupMemberContent(ctx, event.groupId, personId))
     );
+  if (!eligible && group && person && !banned && !eventBan) {
+    const registration = await ctx.db
+      .query('memberships')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', personId).eq('eventId', event._id)
+      )
+      .unique();
+    eligible = Boolean(
+      registration &&
+        (await hasCurrentGroupGuestParticipation(ctx, event, registration))
+    );
+  }
   return { group, groupMembership, isManager, eligible };
 }
 
@@ -54,6 +67,11 @@ export async function hasCurrentGroupEventParticipation(
   membership: Doc<'memberships'>
 ) {
   if (event.category !== 'GROUP') return true;
+  if (
+    membership.groupGuestInviteId &&
+    (await hasCurrentGroupGuestParticipation(ctx, event, membership))
+  )
+    return true;
   const access = await groupEventAccessForPerson(
     ctx,
     event,
