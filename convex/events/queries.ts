@@ -1,3 +1,4 @@
+import { dashboardMembershipsForPerson } from '../groupEvents/pastDiscovery';
 import {
   getEffectiveEventMemberships,
   getOrComputeMemberCount,
@@ -246,30 +247,32 @@ export const getUserEvents = query({
     const { person: currentPerson } = await requireAuth(ctx);
 
     // Get all memberships for this user
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', currentPerson._id))
-      .collect();
+    const memberships = await dashboardMembershipsForPerson(
+      ctx,
+      currentPerson._id
+    );
 
     // Get event data for each membership
     const eventsWithMemberships = await Promise.all(
       memberships.map(async membership => {
         if (
-          await isEventExcludedForPerson(
+          !membership.historyOnly &&
+          (await isEventExcludedForPerson(
             ctx,
             membership.eventId,
             currentPerson._id
-          )
+          ))
         )
           return null;
         const event = await ctx.db.get(membership.eventId);
         if (
           !event ||
-          !(await getEventMembershipForPerson(
-            ctx,
-            event._id,
-            currentPerson._id
-          ))
+          (!membership.historyOnly &&
+            !(await getEventMembershipForPerson(
+              ctx,
+              event._id,
+              currentPerson._id
+            )))
         )
           return null;
 
@@ -282,6 +285,7 @@ export const getUserEvents = query({
         ]);
 
         return {
+          historyOnly: membership.historyOnly,
           event: {
             ...event,
             // Date-option records are authoritative; legacy arrays may lag old clients.
@@ -499,29 +503,31 @@ export const getUserEventsAndInvites = query({
     const { person: currentPerson } = await requireAuth(ctx);
 
     // ===== FETCH EVENTS (same as getUserEvents) =====
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', currentPerson._id))
-      .collect();
+    const memberships = await dashboardMembershipsForPerson(
+      ctx,
+      currentPerson._id
+    );
 
     const eventsWithMemberships = await Promise.all(
       memberships.map(async membership => {
         if (
-          await isEventExcludedForPerson(
+          !membership.historyOnly &&
+          (await isEventExcludedForPerson(
             ctx,
             membership.eventId,
             currentPerson._id
-          )
+          ))
         )
           return null;
         const event = await ctx.db.get(membership.eventId);
         if (
           !event ||
-          !(await getEventMembershipForPerson(
-            ctx,
-            event._id,
-            currentPerson._id
-          ))
+          (!membership.historyOnly &&
+            !(await getEventMembershipForPerson(
+              ctx,
+              event._id,
+              currentPerson._id
+            )))
         )
           return null;
 
@@ -533,6 +539,7 @@ export const getUserEventsAndInvites = query({
         ]);
 
         return {
+          historyOnly: membership.historyOnly,
           event: {
             ...event,
             // Date-option records are authoritative; legacy arrays may lag old clients.

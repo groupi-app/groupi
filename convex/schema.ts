@@ -729,6 +729,7 @@ export default defineSchema({
   })
     .index('by_membershipId', ['membershipId'])
     .index('by_eventId', ['eventId'])
+    .index('by_personId_and_disposition', ['personId', 'disposition'])
     .index('by_eventId_and_personId', ['eventId', 'personId']),
   groupEventGuestRetirements: defineTable({
     eventId: v.id('events'),

@@ -314,6 +314,7 @@ import type * as groupEvents_organizerCleanup from "../groupEvents/organizerClea
 import type * as groupEvents_organizerMutations from "../groupEvents/organizerMutations.js";
 import type * as groupEvents_organizerQueries from "../groupEvents/organizerQueries.js";
 import type * as groupEvents_organizers from "../groupEvents/organizers.js";
+import type * as groupEvents_pastDiscovery from "../groupEvents/pastDiscovery.js";
 import type * as groupEvents_queries from "../groupEvents/queries.js";
 import type * as groupEvents_retirement from "../groupEvents/retirement.js";
 import type * as groupForms_contracts from "../groupForms/contracts.js";
@@ -794,6 +795,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/organizerMutations": typeof groupEvents_organizerMutations;
   "groupEvents/organizerQueries": typeof groupEvents_organizerQueries;
   "groupEvents/organizers": typeof groupEvents_organizers;
+  "groupEvents/pastDiscovery": typeof groupEvents_pastDiscovery;
   "groupEvents/queries": typeof groupEvents_queries;
   "groupEvents/retirement": typeof groupEvents_retirement;
   "groupForms/contracts": typeof groupForms_contracts;
