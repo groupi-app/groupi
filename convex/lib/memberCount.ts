@@ -29,11 +29,14 @@ export async function getEffectiveEventMemberships(
     .withIndex('by_event', q => q.eq('eventId', event._id))
     .collect();
   if (event.category !== 'GROUP') return memberships;
-  return (
-    await Promise.all(
-      memberships.map(member =>
-        getEventMembershipForPerson(ctx, event._id, member.personId)
-      )
-    )
-  ).filter(member => member !== null);
+  const effective = [];
+  for (const membership of memberships) {
+    const current = await getEventMembershipForPerson(
+      ctx,
+      event._id,
+      membership.personId
+    );
+    if (current) effective.push(current);
+  }
+  return effective;
 }
