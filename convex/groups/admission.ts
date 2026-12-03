@@ -40,13 +40,20 @@ export async function admitGroupMember(
     admissionRevision,
     updatedAt: Date.now(),
   });
-  await ctx.scheduler.runAfter(0, internal.groupEvents.admissionBridge.run, {
-    groupId,
-    personId,
-    groupMembershipId: membershipId,
-    admissionRevision,
-    joinedAt,
-    joinedAfterDepartureId,
-  });
+  const guestRegistration = await ctx.db
+    .query('memberships')
+    .withIndex('by_person_and_groupGuestInviteId', q =>
+      q.eq('personId', personId).gt('groupGuestInviteId', undefined)
+    )
+    .first();
+  if (guestRegistration)
+    await ctx.scheduler.runAfter(0, internal.groupEvents.admissionBridge.run, {
+      groupId,
+      personId,
+      groupMembershipId: membershipId,
+      admissionRevision,
+      joinedAt,
+      joinedAfterDepartureId,
+    });
   return { membershipId, created: true };
 }

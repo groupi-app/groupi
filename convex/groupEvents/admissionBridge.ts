@@ -19,7 +19,9 @@ export const run = internalMutation({
   handler: async (ctx, args) => {
     const registrations = await ctx.db
       .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', args.personId))
+      .withIndex('by_person_and_groupGuestInviteId', q =>
+        q.eq('personId', args.personId).gt('groupGuestInviteId', undefined)
+      )
       .paginate({ numItems: 10, cursor: args.cursor ?? null });
     let stamped = false;
     for (const membership of registrations.page) {

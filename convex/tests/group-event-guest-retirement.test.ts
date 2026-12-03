@@ -623,3 +623,46 @@ it.each(['remove', 'ban'] as const)(
     ).toBeNull();
   }
 );
+
+it('schedules no guest bridge for ordinary Group admission without an existing guest registration', async () => {
+  const f = await fixture(true);
+  const jobs = await f.t.run(ctx =>
+    ctx.db.system.query('_scheduled_functions').collect()
+  );
+  expect(jobs.filter(job => job.name.includes('admissionBridge'))).toHaveLength(
+    0
+  );
+});
+
+it('scans only guest receipts when an admitted guest has many Independent Event registrations', async () => {
+  const f = await fixture();
+  await f.t.run(async ctx => {
+    for (let index = 0; index < 21; index++) {
+      const eventId = await ctx.db.insert('events', {
+        title: `Independent ${index}`,
+        potentialDateTimes: [],
+        creatorId: f.owner.personId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        timezone: 'UTC',
+      });
+      await ctx.db.insert('memberships', {
+        eventId,
+        personId: f.guest.personId,
+        role: 'ATTENDEE',
+        rsvpStatus: 'YES',
+      });
+    }
+  });
+  await joinOwningGroup(f);
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const jobs = await f.t.run(ctx =>
+    ctx.db.system.query('_scheduled_functions').collect()
+  );
+  expect(jobs.filter(job => job.name.includes('admissionBridge'))).toHaveLength(
+    1
+  );
+  expect(
+    (await f.t.run(ctx => ctx.db.get(f.accepted.membershipId)))?.rsvpStatus
+  ).toBe('YES');
+});

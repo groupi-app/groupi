@@ -1108,6 +1108,10 @@ export default defineSchema({
     rsvpNote: v.optional(v.string()), // Optional RSVP note (max 200 chars, visible to author + organizers/moderators)
     updatedAt: v.optional(v.number()), // Unix timestamp
   })
+    .index('by_person_and_groupGuestInviteId', [
+      'personId',
+      'groupGuestInviteId',
+    ])
     .index('by_eventId_and_groupGuestInviteId', [
       'eventId',
       'groupGuestInviteId',
