@@ -113,7 +113,8 @@ pnpm build:acceptance
 pnpm release:internal
 ```
 
-E2E builds read the EAS `preview` environment. The checked-in Maestro flows cover
+Preview E2E builds read the EAS `preview` environment, and production E2E builds
+read the EAS `production` environment. The checked-in Maestro flows cover
 cold launch, the native authentication surface, client-side email validation,
 signed-out invite/protected routing, and process recovery. The preview workflow
 also includes an authenticated fixture that signs in with a one-time test code,
