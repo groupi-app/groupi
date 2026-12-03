@@ -105,8 +105,8 @@ export const getInviteByToken = query({
 
     // Get event details
     const event = await ctx.db.get(invite.eventId);
-    if (!event) {
-      return null; // Event was deleted
+    if (!event || event.category === 'GROUP') {
+      return null;
     }
 
     // Check if current user is already a member of this event
