@@ -40,6 +40,7 @@ export async function statusForPerson(
   eventId: Id<'events'>
 ) {
   await currentActor(ctx, personId);
+  if ((await ctx.db.get(eventId))?.category === 'GROUP') return null;
   const { event } = await eventViewer(ctx, eventId, personId);
   const transfer = await ctx.db
     .query('eventTransfers')
@@ -104,6 +105,11 @@ export async function offerForPerson(
   recipientId: Id<'persons'>
 ) {
   await currentActor(ctx, personId);
+  if ((await ctx.db.get(eventId))?.category === 'GROUP')
+    fail(
+      'FORBIDDEN',
+      'Group managers appoint named Organizers for Group Events.'
+    );
   const { event, membership } = await eventViewer(ctx, eventId, personId);
   if (event.creatorId !== personId || membership.role !== 'ORGANIZER')
     fail('FORBIDDEN', 'Only the current Organizer can offer ownership');
@@ -134,6 +140,11 @@ export async function decideForPerson(
   decision: 'ACCEPTED' | 'DECLINED' | 'CANCELLED'
 ) {
   await currentActor(ctx, personId);
+  if ((await ctx.db.get(eventId))?.category === 'GROUP')
+    fail(
+      'FORBIDDEN',
+      'Group managers appoint named Organizers for Group Events.'
+    );
   const { event, membership } = await eventViewer(ctx, eventId, personId);
   const transfer = await ctx.db.get(transferId);
   if (

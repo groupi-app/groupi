@@ -15,6 +15,8 @@ import { checkIsBlocked } from '../lib/privacy';
 import { getOrComputeMemberCount } from '../lib/memberCount';
 import { cascadeDeleteEventData } from '../lib/cascade';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
+import { groupEventAccessForPerson } from '../groupEvents/access';
+import { getEventMembershipForPerson } from '../auth';
 export async function deleteEventForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>,
@@ -58,6 +60,37 @@ export async function updateMemberRoleForPerson(
   // Require organizer or moderator role in this event (single auth call)
   const currentPerson = { _id: personId };
   await requireWriteRole(ctx, membership.eventId, personId, 'MODERATOR');
+
+  const event = await ctx.db.get(membership.eventId);
+  if (event?.category === 'GROUP') {
+    if (membership.role === 'ORGANIZER' || newRole === 'ORGANIZER')
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message:
+          'Use named Organizer offers or role resignation for Group Events.',
+      });
+    if (newRole === 'MODERATOR') {
+      const groupAccess = await groupEventAccessForPerson(
+        ctx,
+        event,
+        membership.personId
+      );
+      if (
+        !groupAccess?.eligible ||
+        !groupAccess.groupMembership ||
+        !(await getEventMembershipForPerson(
+          ctx,
+          event._id,
+          membership.personId
+        ))
+      )
+        throw new ConvexError({
+          code: 'FORBIDDEN',
+          message:
+            'Only a current Group participant can become an Event Moderator.',
+        });
+    }
+  }
 
   if (membership.role === 'ORGANIZER' || newRole === 'ORGANIZER') {
     throw new ConvexError({
@@ -112,6 +145,17 @@ export async function removeMemberForPerson(
     'MODERATOR'
   );
 
+  const ownedEvent = await ctx.db.get(membership.eventId);
+  if (
+    ownedEvent?.category === 'GROUP' &&
+    (await groupEventAccessForPerson(ctx, ownedEvent, membership.personId))
+      ?.isManager
+  )
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message: 'Change the Group management role before removing this person.',
+    });
+
   if (
     membership.role === 'ORGANIZER' &&
     currentMembership.role !== 'ORGANIZER'
@@ -123,7 +167,7 @@ export async function removeMemberForPerson(
   }
 
   // Prevent removing the last organizer
-  if (membership.role === 'ORGANIZER') {
+  if (membership.role === 'ORGANIZER' && ownedEvent?.category !== 'GROUP') {
     const organizers = await ctx.db
       .query('memberships')
       .withIndex('by_event_role', q =>
@@ -201,8 +245,10 @@ export async function leaveEventForPerson(
     });
   }
 
+  const ownedEvent = await ctx.db.get(eventId);
+
   // Prevent the last organizer from leaving
-  if (membership.role === 'ORGANIZER') {
+  if (membership.role === 'ORGANIZER' && ownedEvent?.category !== 'GROUP') {
     const organizers = await ctx.db
       .query('memberships')
       .withIndex('by_event_role', q =>
