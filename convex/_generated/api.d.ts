@@ -401,6 +401,7 @@ import type * as inviteLists_sending from "../inviteLists/sending.js";
 import type * as invites_actions from "../invites/actions.js";
 import type * as invites_contracts from "../invites/contracts.js";
 import type * as invites_groupGuestInvitations from "../invites/groupGuestInvitations.js";
+import type * as invites_groupGuestManagement from "../invites/groupGuestManagement.js";
 import type * as invites_groupGuestRecipients from "../invites/groupGuestRecipients.js";
 import type * as invites_mutations from "../invites/mutations.js";
 import type * as invites_permissions from "../invites/permissions.js";
@@ -880,6 +881,7 @@ declare const fullApi: ApiFromModules<{
   "invites/actions": typeof invites_actions;
   "invites/contracts": typeof invites_contracts;
   "invites/groupGuestInvitations": typeof invites_groupGuestInvitations;
+  "invites/groupGuestManagement": typeof invites_groupGuestManagement;
   "invites/groupGuestRecipients": typeof invites_groupGuestRecipients;
   "invites/mutations": typeof invites_mutations;
   "invites/permissions": typeof invites_permissions;

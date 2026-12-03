@@ -1,5 +1,5 @@
 import { ConvexError, v } from 'convex/values';
-import { internalMutation, type MutationCtx } from '../_generated/server';
+import { internalMutation, type QueryCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import {
   groupEventAccessForPerson,
@@ -26,8 +26,8 @@ import {
   queueRevokedGuestRetirement,
 } from '../groupEvents/guestRetirement';
 
-async function requireGuestManager(
-  ctx: MutationCtx,
+export async function requireGuestManager(
+  ctx: QueryCtx,
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {

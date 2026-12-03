@@ -1210,6 +1210,20 @@ export default defineSchema({
     acceptedAt: v.optional(v.number()),
     acceptedMembershipId: v.optional(v.id('memberships')),
     retirementId: v.optional(v.id('groupEventGuestRetirements')),
+    delivery: v.optional(
+      v.object({
+        state: v.union(
+          v.literal('QUEUED'),
+          v.literal('SENDING'),
+          v.literal('SENT'),
+          v.literal('FAILED'),
+          v.literal('SUPPRESSED')
+        ),
+        firstQueuedAt: v.number(),
+        updatedAt: v.number(),
+        attempt: v.number(),
+      })
+    ),
     recipientEmail: v.string(),
     recipientPersonId: v.optional(v.id('persons')),
     departureId: v.optional(v.id('groupMembershipDepartures')),
