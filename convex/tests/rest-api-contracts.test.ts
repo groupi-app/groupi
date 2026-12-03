@@ -117,6 +117,7 @@ describe('REST API version contracts', () => {
         eventApplications: { version: 1 },
         discussion: { version: 1 },
         eventWrites: { version: 1 },
+        groupEventCreation: { version: 1 },
         eventManagement: { version: 1, pendingRsvpJoin: true },
         eventAdmission: { version: 1 },
         socialWrites: { version: 1 },
