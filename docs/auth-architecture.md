@@ -351,8 +351,8 @@ providers or passed a live authentication test. Server configuration lives in
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Google and Discord OAuth | Server providers, sign-in/sign-up buttons, and linked-account settings. Provider credentials are instance configuration.                                                   |
 | Username                 | Server/client plugin, onboarding, username availability checking, and account settings.                                                                                    |
-| Magic links              | Server/client plugin and sign-in UI. The server sends through Resend when configured; `DEBUG_MAGIC_LINKS=true` enables development logging. Without either, sending fails. |
-| Email OTP                | Server/client plugin and native sign-in flow. Delivery requires configured email or the development/reviewer flow.                                                         |
+| Magic links              | Web sign-in sends a link through Resend when configured. `DEBUG_MAGIC_LINKS=true` enables isolated development logging. The mobile flow can offer a magic-link fallback.   |
+| Email OTP                | Native email sign-in uses a six-digit code. Delivery uses configured email, isolated development logging, or the configured App Review inbox.                              |
 | Email verification       | Verification route and email-management settings.                                                                                                                          |
 | Passkeys                 | Server/client plugin and passkey settings. Origin, relying-party ID, and trusted native signing origins must match the instance.                                           |
 | API keys                 | Server/client plugin and API-key settings for creation and management. Bounded grants and delegated access have separate authority rules.                                  |

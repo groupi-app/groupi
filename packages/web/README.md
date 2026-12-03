@@ -56,10 +56,10 @@ The web app uses client components for interactive application data. It also
 provides a Better Auth proxy at `app/api/auth/[...all]/route.ts` and a Convex API
 docs redirect at `app/api/docs/route.ts`. Versioned REST APIs live in `convex/api/`.
 
-Authentication supports configured Google/Discord providers, email magic links,
-and passkeys. Password support on the backend does not imply a complete password
-sign-in or reset UI. See [Authentication](../../docs/auth-architecture.md) for
-provider configuration, account linking, API keys, and limitations.
+Web sign-in offers configured Google and Discord providers, email magic links,
+and passkeys. The native app uses emailed sign-in codes for its email flow.
+See [Authentication](../../docs/auth-architecture.md) for provider configuration,
+account linking, API keys, and password support.
 
 ## UI and providers
 
