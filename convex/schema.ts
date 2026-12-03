@@ -867,6 +867,24 @@ export default defineSchema({
     ),
   }).index('by_person', ['personId']),
 
+  groupEventOrganizerOffers: defineTable({
+    eventId: v.id('events'),
+    recipientId: v.id('persons'),
+    offeredById: v.id('persons'),
+    membershipId: v.id('memberships'),
+    groupMembershipId: v.id('groupMemberships'),
+    status: v.union(
+      v.literal('PENDING'),
+      v.literal('ACCEPTED'),
+      v.literal('DECLINED'),
+      v.literal('REVOKED')
+    ),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_eventId', ['eventId'])
+    .index('by_eventId_and_recipientId', ['eventId', 'recipientId']),
+
   eventTransfers: defineTable({
     eventId: v.id('events'),
     offeredById: v.id('persons'),
