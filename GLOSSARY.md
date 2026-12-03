@@ -6,8 +6,9 @@ its web, mobile, and command-line interfaces.
 ## Language
 
 **Organizer**:
-An event member with the organizer role. This role applies to that event, not to
-administration of the Groupi installation.
+A person with management authority for an Event. An Event member can hold the
+Organizer role. A Group owner or moderator also has Organizer authority for
+each Group Event in their Group, independently of Event membership or RSVP.
 _Avoid_: Event admin
 
 **Integration**:
@@ -64,7 +65,7 @@ _Avoid_: Event admin
 
 **Group**:
 A formal membership community whose members repeatedly hold events together.
-A Group is independent of the events opened to its members.
+A Group can own Group Events and be an audience for Independent Events.
 _Avoid_: Team, squad, invite list
 
 **Group member**:
@@ -73,7 +74,8 @@ or an RSVP response for any individual event.
 
 **Group owner**:
 The single Group member responsible for its settings, management roles,
-ownership and deletion. Group ownership grants no event-management role.
+ownership and deletion. The owner has Organizer authority for Events owned by
+the Group.
 
 **Group add-on**:
 A persistent tool enabled for a Group, with its own settings and member data.
@@ -81,7 +83,8 @@ Enabling it does not automatically enable it on events shared with that Group.
 
 **Group moderator**:
 A Group member authorized to manage invitations, admission applications and
-ordinary members. This role is distinct from moderation of an individual event.
+ordinary members. A Group moderator has Organizer authority for Events owned by
+the Group. Event moderation is a separate role.
 
 **Group application**:
 A request to join a Group, with information used to decide admission.
@@ -119,6 +122,22 @@ Group until lifted. It is distinct from removal and event banning.
 **Event member**:
 A person who participates in an individual event, with an event role and a
 separate RSVP response.
+
+**Group Event**:
+An Event owned by one Group. Eligible Group members and explicitly invited
+external guests can join. Group membership, Event membership and RSVP are
+separate commitments.
+_Avoid_: Shared Event
+
+**Independent Event**:
+An Event with its own admission and participation rules. It can be shared with
+one or more Groups as audiences. Leaving those Groups does not end independent
+Event participation.
+
+**External guest**:
+A person eligible for an individual Group Event through a verified, named guest
+invitation while external guests are allowed. Accepting the invitation joins
+the Event as an Attendee with a Pending RSVP and grants no Group membership.
 
 **Completed Event**:
 An Event whose end time has passed, or whose start date ended in its Event time
