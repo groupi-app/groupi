@@ -193,6 +193,13 @@
     "summary": ""
   },
   {
+    "paging": null,
+    "name": "setGroupEventGuestPolicy",
+    "method": "PUT",
+    "path": "/events/{eventId}/group-guest-policy",
+    "summary": "Set Group Event outside guest policy"
+  },
+  {
     "paging": {
       "items": "items",
       "cursor": "nextCursor",

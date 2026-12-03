@@ -1,3 +1,4 @@
+import { setGuestPolicyForPerson } from './groupGuestInvitations';
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
@@ -48,5 +49,27 @@ export const accept = internalMutation({
   handler: async (ctx, { personId, userId, credentialId, token }) => {
     await requireInvitationActor(ctx, personId, userId, credentialId);
     return acceptGuestInvitationForPerson(ctx, personId, token);
+  },
+});
+
+export const setPolicy = internalMutation({
+  args: {
+    personId: v.id('persons'),
+    userId: v.string(),
+    credentialId: v.string(),
+    eventId: v.id('events'),
+    enabled: v.boolean(),
+    confirmGuestRemoval: v.optional(v.boolean()),
+  },
+  returns: v.object({ enabled: v.boolean(), epoch: v.number() }),
+  handler: async (ctx, { personId, userId, credentialId, ...policy }) => {
+    const person = await ctx.db.get(personId);
+    if (!person || person.userId !== userId)
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Credential identity does not match.',
+      });
+    await requireLegacyWriteCredential(ctx, personId, credentialId, 'events');
+    return setGuestPolicyForPerson(ctx, { personId, ...policy });
   },
 });

@@ -254,5 +254,6 @@
   "POST /groups/{groupId}/coordinated-expulsions/{personId}/resume": "resumeCommunityExpulsion",
   "POST /groups/{groupId}/coordinated-expulsions/{personId}/reinstate": "reinstateCommunityMember",
   "GET /groups/{groupId}/discord": "readOwnGroupDiscordStatus",
-  "POST /groups/{groupId}/discord/connect": "beginOwnGroupDiscordConnect"
+  "POST /groups/{groupId}/discord/connect": "beginOwnGroupDiscordConnect",
+  "PUT /events/{eventId}/group-guest-policy": "setGroupEventGuestPolicy"
 }

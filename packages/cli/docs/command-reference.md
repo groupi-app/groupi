@@ -59,6 +59,7 @@ Global options are inherited by commands. Live defaults can reflect `GROUPI_PROF
 - [groupi events applications withdraw](#groupi-events-applications-withdraw)
 - [groupi events applications approve](#groupi-events-applications-approve)
 - [groupi events applications decline](#groupi-events-applications-decline)
+- [groupi events guest-policy](#groupi-events-guest-policy)
 - [groupi events preview](#groupi-events-preview)
 - [groupi events discover](#groupi-events-discover)
 - [groupi events join](#groupi-events-join)
@@ -457,6 +458,8 @@ Commands:
                                                  follows accepted new Organizer
   applications                                   Configure, submit, or review private Event
                                                  applications
+  guest-policy [options] <event-id> <enabled>    Set outside guest access for a Group Event (true or
+                                                 false)
   preview <event-id>                             Read safe event logistics and entry action without
                                                  joining
   discover [options]                             Browse upcoming or undated Friends and Group Events
@@ -1030,6 +1033,18 @@ Decline this application; eligible people can reapply
 Options:
   --reason <reason>  Private decision reason
   -h, --help         display help for command
+```
+
+## groupi events guest-policy
+
+```text
+Usage: groupi events guest-policy [options] <event-id> <enabled>
+
+Set outside guest access for a Group Event (true or false)
+
+Options:
+  --yes       Confirm ending all outside guest access
+  -h, --help  display help for command
 ```
 
 ## groupi events preview

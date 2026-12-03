@@ -207,3 +207,11 @@ export const EventListQuerySchema = z
       message: 'Set pagination=cursor when using limit or cursor',
     }
   );
+
+export const GroupGuestPolicyRequestSchema = z
+  .object({ enabled: z.boolean(), confirmGuestRemoval: z.boolean().optional() })
+  .strict()
+  .openapi('GroupGuestPolicyRequest');
+export const GroupGuestPolicyResponseSchema = z
+  .object({ enabled: z.boolean(), epoch: z.number().int() })
+  .openapi('GroupGuestPolicyResponse');

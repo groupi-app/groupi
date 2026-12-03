@@ -200,6 +200,15 @@ export class Groupi extends Transport {
       options
     );
   }
+  /** Set Group Event outside guest policy */
+  setGroupEventGuestPolicy(input = {}, options = {}) {
+    return this.request(
+      'PUT',
+      '/events/{eventId}/group-guest-policy',
+      input,
+      options
+    );
+  }
   /** List events */
   listEvents(input = {}, options = {}) {
     return this.request('GET', '/events', input, options);

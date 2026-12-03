@@ -5,6 +5,7 @@ import { Option } from 'commander';
 import { getProfile, credential } from './profiles.js';
 import { CliError } from './errors.js';
 import {
+  setGroupGuestPolicy,
   discoverEvents,
   getEventSettings,
   getEventLogistics,
@@ -37,6 +38,21 @@ export function registerEventManagementCommands(program, events, json) {
             )
             .join('\n') + '\n'
     );
+  events
+    .command('guest-policy <event-id> <enabled>')
+    .description('Set outside guest access for a Group Event (true or false)')
+    .option('--yes', 'Confirm ending all outside guest access')
+    .action(async (eventId, enabled, input) => {
+      if (enabled !== 'true' && enabled !== 'false')
+        throw new CliError('USAGE', 'Guest policy must be true or false.', 2);
+      const { profile, key } = await connect();
+      print(
+        await setGroupGuestPolicy(profile, key, eventId, enabled === 'true', {
+          yes: input.yes,
+          json,
+        })
+      );
+    });
   events
     .command('preview <event-id>')
     .description('Read safe event logistics and entry action without joining')

@@ -5,6 +5,8 @@ import { internal } from '../../../_generated/api';
 import { requireEventRole } from '../../middleware/auth';
 import { ErrorResponseSchema, EventIdParamSchema } from '../schemas/common';
 import {
+  GroupGuestPolicyRequestSchema,
+  GroupGuestPolicyResponseSchema,
   EventListResponseSchema,
   EventPageResponseSchema,
   EventListQuerySchema,
@@ -27,6 +29,70 @@ export function createEventRoutes() {
   const app = new OpenAPIHono<{ Variables: Variables }>({
     defaultHook: createValidationHook<{ Variables: Variables }>(),
   });
+
+  app.openapi(
+    createRoute({
+      method: 'put',
+      path: '/events/{eventId}/group-guest-policy',
+      tags: ['Events'],
+      summary: 'Set Group Event outside guest policy',
+      description:
+        'Current human Organizer with a legacy events write key only. Disabling requires explicit confirmation and retires outside guest access. Scoped credentials are not supported.',
+      security: [{ apiKey: [] }],
+      request: {
+        params: EventIdParamSchema,
+        body: {
+          required: true,
+          content: {
+            'application/json': { schema: GroupGuestPolicyRequestSchema },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: 'Current policy',
+          content: {
+            'application/json': { schema: GroupGuestPolicyResponseSchema },
+          },
+        },
+        403: {
+          description: 'Forbidden',
+          content: { 'application/json': { schema: ErrorResponseSchema } },
+        },
+        404: {
+          description: 'Not found',
+          content: { 'application/json': { schema: ErrorResponseSchema } },
+        },
+        400: {
+          description: 'Invalid input or confirmation required',
+          content: { 'application/json': { schema: ErrorResponseSchema } },
+        },
+      },
+    }),
+    async c => {
+      const credential = c.get('credential');
+      if (!credential || credential.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Legacy human credential required.',
+            },
+          },
+          403
+        );
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.setPolicy, {
+          personId: c.get('personId') as Id<'persons'>,
+          userId: c.get('userId'),
+          credentialId: credential.credentialId,
+          eventId: c.req.valid('param').eventId as Id<'events'>,
+          ...c.req.valid('json'),
+        });
+      return c.json(result, 200);
+    }
+  );
 
   // GET /events - List user's events
   const listEventsRoute = createRoute({

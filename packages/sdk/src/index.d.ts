@@ -1,5 +1,10 @@
 // Generated public REST v2 types.
 export type ErrorResponse = { error: { code: string; message: string } };
+export type GroupGuestPolicyResponse = { enabled: boolean; epoch: number };
+export type GroupGuestPolicyRequest = {
+  enabled: boolean;
+  confirmGuestRemoval?: boolean;
+};
 export type EventListResponse = Array<EventSummary>;
 export type EventSummary = {
   id: string;
@@ -2220,6 +2225,11 @@ export class Groupi {
     applicationId: string;
     status: 'PENDING' | 'WITHDRAWN' | 'APPROVED' | 'DECLINED';
   }>;
+  /** Set Group Event outside guest policy */
+  setGroupEventGuestPolicy(
+    input: { path: { eventId: string }; body: GroupGuestPolicyRequest },
+    options?: RequestOptions
+  ): Promise<GroupGuestPolicyResponse>;
   /** List events */
   listEvents(
     input?: {

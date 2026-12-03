@@ -13,6 +13,14 @@ class TokenProvider(Protocol):
 class ErrorResponse(TypedDict):
     error: Object3f70f6db216f
 
+class GroupGuestPolicyResponse(TypedDict):
+    enabled: bool
+    epoch: int
+
+class GroupGuestPolicyRequest(TypedDict):
+    enabled: bool
+    confirmGuestRemoval: NotRequired[bool]
+
 
 class EventSummary(TypedDict):
     id: str

@@ -128,3 +128,12 @@ client.acceptOwnGroupEventGuestInvitation({
   // @ts-expect-error a verified recipient is derived from credentials, not a path person ID
   path: { personId: 'someone-else' },
 });
+client.setGroupEventGuestPolicy({
+  path: { eventId: 'event' },
+  body: { enabled: false, confirmGuestRemoval: true },
+});
+client.setGroupEventGuestPolicy({
+  path: { eventId: 'event' },
+  // @ts-expect-error guest policy is an explicit boolean
+  body: { enabled: 'false' },
+});

@@ -1,5 +1,7 @@
 from .types import (
     ErrorResponse,
+    GroupGuestPolicyResponse,
+    GroupGuestPolicyRequest,
     EventListResponse,
     EventSummary,
     EventPageResponse,
@@ -553,6 +555,10 @@ class Groupi(Transport):
     def post_event_applications_application_id_decision(self, *, path=None, query=None, body=None, idempotency_key=None):
         """."""
         return self.request('POST', '/event-applications/{applicationId}/decision', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def set_group_event_guest_policy(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Set Group Event outside guest policy."""
+        return self.request('PUT', '/events/{eventId}/group-guest-policy', path=path, query=query, body=body, idempotency_key=idempotency_key)
 
     def list_events(self, *, path=None, query=None, body=None, idempotency_key=None):
         """List events."""
@@ -1708,6 +1714,10 @@ class AsyncGroupi(AsyncTransport):
     async def post_event_applications_application_id_decision(self, **kwargs):
         """."""
         return await self.request('POST', '/event-applications/{applicationId}/decision', **kwargs)
+
+    async def set_group_event_guest_policy(self, **kwargs):
+        """Set Group Event outside guest policy."""
+        return await self.request('PUT', '/events/{eventId}/group-guest-policy', **kwargs)
 
     def list_events_items(self, **kwargs):
         return self.iterate('/events', adapter={'items': 'items', 'cursor': 'nextCursor', 'mode': 'cursor'}, **kwargs)

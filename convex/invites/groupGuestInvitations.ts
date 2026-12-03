@@ -59,6 +59,39 @@ export async function requireGuestManager(
   return owningEvent;
 }
 
+export async function setGuestPolicyForPerson(
+  ctx: MutationCtx,
+  {
+    eventId,
+    personId,
+    enabled,
+    confirmGuestRemoval,
+  }: {
+    eventId: Id<'events'>;
+    personId: Id<'persons'>;
+    enabled: boolean;
+    confirmGuestRemoval?: boolean;
+  }
+) {
+  const event = await requireGuestManager(ctx, eventId, personId);
+  const current = event.allowExternalGuests ?? false;
+  const epoch = event.guestPolicyEpoch ?? 0;
+  if (enabled === current) return { enabled, epoch };
+  if (!enabled && !confirmGuestRemoval)
+    throw new ConvexError({
+      code: 'CONFIRMATION_REQUIRED',
+      message:
+        'Confirm ending access for outside guests before disabling guests.',
+    });
+  await ctx.db.patch(eventId, {
+    allowExternalGuests: enabled,
+    guestPolicyEpoch: epoch + 1,
+    updatedAt: Date.now(),
+  });
+  if (!enabled) await queueDisabledGuestRetirement(ctx, event);
+  return { enabled, epoch: epoch + 1 };
+}
+
 /** Internal policy boundary. No guest participation is granted by this operation. */
 export const setPolicy = internalMutation({
   args: {
@@ -69,23 +102,12 @@ export const setPolicy = internalMutation({
   },
   returns: v.object({ enabled: v.boolean(), epoch: v.number() }),
   handler: async (ctx, { eventId, personId, enabled, confirmGuestRemoval }) => {
-    const event = await requireGuestManager(ctx, eventId, personId);
-    const current = event.allowExternalGuests ?? false;
-    const epoch = event.guestPolicyEpoch ?? 0;
-    if (enabled === current) return { enabled, epoch };
-    if (!enabled && !confirmGuestRemoval)
-      throw new ConvexError({
-        code: 'CONFIRMATION_REQUIRED',
-        message:
-          'Confirm ending access for outside guests before disabling guests.',
-      });
-    await ctx.db.patch(eventId, {
-      allowExternalGuests: enabled,
-      guestPolicyEpoch: epoch + 1,
-      updatedAt: Date.now(),
+    return setGuestPolicyForPerson(ctx, {
+      eventId,
+      personId,
+      enabled,
+      confirmGuestRemoval,
     });
-    if (!enabled) await queueDisabledGuestRetirement(ctx, event);
-    return { enabled, epoch: epoch + 1 };
   },
 });
 
