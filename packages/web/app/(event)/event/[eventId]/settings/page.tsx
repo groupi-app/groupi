@@ -1,4 +1,5 @@
 'use client';
+import { useEventData } from '../context';
 import { EventDeleteCard } from './components/event-delete-card';
 
 import { useEffect, useState, use } from 'react';
@@ -15,15 +16,26 @@ export default function EventSettingsPage(props: {
   const { eventId } = use(props.params);
   const router = useRouter();
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
-  const navItems = getEventSettingsNav(eventId);
+  const { headerData } = useEventData();
+  const canManageGuests =
+    headerData?.event.category === 'GROUP' &&
+    headerData.effectiveRole === 'ORGANIZER';
+  const personalRole = headerData?.userMembership?.role;
+  const personalManager =
+    personalRole === 'ORGANIZER' || personalRole === 'MODERATOR';
+  const navItems = getEventSettingsNav(eventId, canManageGuests).filter(
+    item => personalManager || item.title === 'External guests'
+  );
 
   useEffect(() => {
     const checkMobile = () => {
       const isSmallScreen = window.innerWidth < 768;
       setIsMobile(isSmallScreen);
 
-      if (!isSmallScreen) {
-        router.replace(`/event/${eventId}/settings/details`);
+      if (!isSmallScreen && headerData) {
+        router.replace(
+          `/event/${eventId}/settings/${!personalManager && canManageGuests ? 'guests' : 'details'}`
+        );
       }
     };
 
@@ -33,7 +45,7 @@ export default function EventSettingsPage(props: {
     return () => {
       window.removeEventListener('resize', checkMobile);
     };
-  }, [router, eventId]);
+  }, [router, eventId, personalManager, canManageGuests, headerData]);
 
   if (isMobile === null || !isMobile) {
     return null;
@@ -69,9 +81,11 @@ export default function EventSettingsPage(props: {
           );
         })}
       </nav>
-      <div className='mt-6'>
-        <EventDeleteCard />
-      </div>
+      {personalManager && (
+        <div className='mt-6'>
+          <EventDeleteCard />
+        </div>
+      )}
     </SettingsPageTemplate>
   );
 }

@@ -92,3 +92,7 @@ export {
   createEventHistoryHooks,
   isEventHistoryAccessError,
 } from './useEventHistory';
+export {
+  createGroupEventGuestHooks,
+  guestInvitationStatus,
+} from './useGroupEventGuests';
