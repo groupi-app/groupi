@@ -89,8 +89,15 @@ export async function removeParticipationHistoryForEvent(
 ) {
   for await (const record of ctx.db
     .query('groupEventParticipationHistory')
-    .withIndex('by_eventId', q => q.eq('eventId', eventId)))
+    .withIndex('by_eventId', q => q.eq('eventId', eventId))) {
+    for await (const response of ctx.db
+      .query('availabilities')
+      .withIndex('by_membership', q =>
+        q.eq('membershipId', record.membershipId)
+      ))
+      await ctx.db.delete(response._id);
     await ctx.db.delete(record._id);
+  }
   for await (const job of ctx.db
     .query('groupEventGuestRetirements')
     .withIndex('by_eventId', q => q.eq('eventId', eventId)))
@@ -104,13 +111,16 @@ export async function removeParticipationHistoryForEvent(
 /** The caller fences and archives the exact registration in the same transaction. */
 export async function retireMembershipData(
   ctx: MutationCtx,
-  membership: Doc<'memberships'>
+  membership: Doc<'memberships'>,
+  preserveHistoricalResponses = false
 ) {
   const relatedRows = await Promise.all([
-    ctx.db
-      .query('availabilities')
-      .withIndex('by_membership', q => q.eq('membershipId', membership._id))
-      .take(availabilityBatchSize + 1),
+    preserveHistoricalResponses
+      ? Promise.resolve([])
+      : ctx.db
+          .query('availabilities')
+          .withIndex('by_membership', q => q.eq('membershipId', membership._id))
+          .take(availabilityBatchSize + 1),
     ctx.db
       .query('addonOptOuts')
       .withIndex('by_person_event_addon', q =>

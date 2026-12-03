@@ -117,6 +117,9 @@ async function retireGuestRegistration(
     .query('groupEventParticipationHistory')
     .withIndex('by_membershipId', q => q.eq('membershipId', membership._id))
     .unique();
+  const preserveHistoricalResponses = prior
+    ? prior.disposition === 'COMPLETED'
+    : source.completedAtInvalidation;
   if (!prior)
     await ctx.db.insert('groupEventParticipationHistory', {
       membershipId: membership._id,
@@ -128,10 +131,13 @@ async function retireGuestRegistration(
       personId: membership.personId,
       role: membership.role,
       rsvpStatus: membership.rsvpStatus,
+      ...(preserveHistoricalResponses && membership.rsvpNote
+        ? { rsvpNote: membership.rsvpNote }
+        : {}),
       joinedAt: membership._creationTime,
       retiredAt: source.endedAt,
     });
-  return retireMembershipData(ctx, membership);
+  return retireMembershipData(ctx, membership, preserveHistoricalResponses);
 }
 
 export const run = internalMutation({

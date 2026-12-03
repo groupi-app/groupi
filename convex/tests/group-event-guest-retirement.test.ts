@@ -152,6 +152,23 @@ it.each(['disable', 'revoke'] as const)(
 
 it('archives completed guest history and permits only a fresh invitation after reopening', async () => {
   const f = await fixture();
+  await f.guest.auth.mutation(api.events.mutations.updateRSVP, {
+    eventId: f.event.eventId,
+    rsvpStatus: 'YES',
+    rsvpNote: 'Historical attendance note',
+  });
+  const availabilityId = await f.t.run(async ctx => {
+    const dateId = await ctx.db.insert('potentialDateTimes', {
+      eventId: f.event.eventId,
+      dateTime: Date.now() + 60_000,
+    });
+    return ctx.db.insert('availabilities', {
+      membershipId: f.accepted.membershipId,
+      potentialDateTimeId: dateId,
+      status: 'MAYBE',
+      note: 'Historical availability note',
+    });
+  });
   const lifecycle = await f.owner.auth.query(
     api.events.lifecycleOperations.getLifecycle,
     {
@@ -173,7 +190,18 @@ it('archives completed guest history and permits only a fresh invitation after r
     await f.t.run(ctx =>
       ctx.db.query('groupEventParticipationHistory').collect()
     )
-  ).toMatchObject([{ disposition: 'COMPLETED', rsvpStatus: 'YES' }]);
+  ).toMatchObject([
+    {
+      disposition: 'COMPLETED',
+      rsvpStatus: 'YES',
+      rsvpNote: 'Historical attendance note',
+    },
+  ]);
+  expect(await f.t.run(ctx => ctx.db.get(availabilityId))).toMatchObject({
+    membershipId: f.accepted.membershipId,
+    status: 'MAYBE',
+    note: 'Historical availability note',
+  });
   await f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
     eventId: f.event.eventId,
     expectedRevision: completed.result.revision,
@@ -204,6 +232,23 @@ it('archives completed guest history and permits only a fresh invitation after r
   );
   expect(accepted).toMatchObject({ role: 'ATTENDEE', rsvpStatus: 'PENDING' });
   expect(accepted.membershipId).not.toBe(f.accepted.membershipId);
+  expect(
+    await f.t.run(ctx => ctx.db.get(accepted.membershipId))
+  ).not.toHaveProperty('rsvpNote');
+  expect(
+    await f.t.run(ctx =>
+      ctx.db
+        .query('availabilities')
+        .withIndex('by_membership', q =>
+          q.eq('membershipId', accepted.membershipId)
+        )
+        .collect()
+    )
+  ).toEqual([]);
+  await f.owner.auth.mutation(api.events.mutations.deleteEvent, {
+    eventId: f.event.eventId,
+  });
+  expect(await f.t.run(ctx => ctx.db.get(availabilityId))).toBeNull();
 });
 
 it('never relabels an active retirement as completed when completion commits later at the same clock time', async () => {

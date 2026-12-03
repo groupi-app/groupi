@@ -704,6 +704,7 @@ export default defineSchema({
     disposition: v.optional(
       v.union(v.literal('ACTIVE'), v.literal('COMPLETED'))
     ),
+    rsvpNote: v.optional(v.string()),
     eventId: v.id('events'),
     personId: v.id('persons'),
     role: v.union(
