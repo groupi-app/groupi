@@ -995,6 +995,7 @@ export default defineSchema({
     .index('by_event', ['eventId']),
 
   memberships: defineTable({
+    groupMembershipId: v.optional(v.id('groupMemberships')),
     participationRevision: v.optional(v.number()),
     personId: v.id('persons'),
     eventId: v.id('events'),
