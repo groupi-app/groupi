@@ -170,15 +170,7 @@ export async function eventLogisticsForPerson(
       code: 'FORBIDDEN',
       message: 'Access denied to this event',
     });
-  const [organizer, dates, imageUrl] = await Promise.all([
-    getPersonWithUser(ctx, event.creatorId),
-    ctx.db
-      .query('potentialDateTimes')
-      .withIndex('by_event', q => q.eq('eventId', eventId))
-      .order('asc')
-      .collect(),
-    event.imageStorageId ? ctx.storage.getUrl(event.imageStorageId) : null,
-  ]);
+  const projection = await projectEventLogistics(ctx, event);
   const policy = resolveAdmissionPolicy(event);
   const entryAction = access.membership
     ? ('MEMBER' as const)
@@ -191,6 +183,25 @@ export async function eventLogisticsForPerson(
           : access.canJoin
             ? ('JOIN' as const)
             : ('UNAVAILABLE' as const);
+  return { ...projection, entryAction };
+}
+
+/** Project logistics only after the caller has authorized the read. */
+export async function projectEventLogistics(
+  ctx: ReadCtx,
+  event: Doc<'events'>
+) {
+  const eventId = event._id;
+  const [organizer, dates, imageUrl] = await Promise.all([
+    getPersonWithUser(ctx, event.creatorId),
+    ctx.db
+      .query('potentialDateTimes')
+      .withIndex('by_event', q => q.eq('eventId', eventId))
+      .order('asc')
+      .collect(),
+    event.imageStorageId ? ctx.storage.getUrl(event.imageStorageId) : null,
+  ]);
+  const policy = resolveAdmissionPolicy(event);
   return {
     event: {
       _id: event._id,
@@ -225,7 +236,6 @@ export async function eventLogisticsForPerson(
           image: organizer.user.image ?? null,
         }
       : null,
-    entryAction,
   };
 }
 

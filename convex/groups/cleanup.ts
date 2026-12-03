@@ -1,4 +1,5 @@
 import { removeForGroup as removePostsForGroup } from '../groupPosts/model';
+import { recordGroupMembershipDeparture } from '../groupEvents/departures';
 import { operationError } from './operationReceipts';
 import { removeAudiencesForGroup } from '../groupEventAudiences/cleanup';
 
@@ -32,8 +33,10 @@ export async function cascadeDeleteGroupData(
     await ctx.db.delete(audit._id);
   for await (const membership of ctx.db
     .query('groupMemberships')
-    .withIndex('by_groupId', q => q.eq('groupId', groupId)))
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
+    await recordGroupMembershipDeparture(ctx, membership);
     await ctx.db.delete(membership._id);
+  }
   await removeToolsForGroup(ctx, groupId);
   await removePostsForGroup(ctx, groupId);
   await removeInvitationsForGroup(ctx, groupId);

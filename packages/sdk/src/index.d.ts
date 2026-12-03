@@ -1804,8 +1804,8 @@ export class Groupi {
   ): Promise<{
     membershipId: string;
     success: boolean;
-    role: 'ATTENDEE';
-    rsvpStatus: 'PENDING';
+    role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE';
+    rsvpStatus: 'PENDING' | 'YES' | 'MAYBE' | 'NO';
   }>;
   /** Read event visibility, admission and permissions */
   readEventVisibilityAdmissionAndPermissions(

@@ -3,6 +3,9 @@ import { query } from '../_generated/server';
 import { getCurrentPerson } from '../auth';
 import { creationContext } from './contracts';
 import { getCreationContextForPerson } from './model';
+import { logisticsEventValidator } from '../events/admissionContracts';
+import { projectEventLogistics } from '../events/admission';
+import { canReadGroupEventHistory } from './access';
 
 export const getCreationContext = query({
   args: { groupId: v.id('groups') },
@@ -61,6 +64,28 @@ export const getEventContext = query({
         ? ('ORGANIZER' as const)
         : (membership?.role ?? null),
       membershipId: membership?._id ?? null,
+    };
+  },
+});
+
+export const getEventHistory = query({
+  args: { eventId: v.id('events') },
+  returns: v.union(
+    v.object({ event: logisticsEventValidator, readOnly: v.literal(true) }),
+    v.null()
+  ),
+  handler: async (ctx, { eventId }) => {
+    const person = await getCurrentPerson(ctx);
+    const event = await ctx.db.get(eventId);
+    if (
+      !person ||
+      !event ||
+      !(await canReadGroupEventHistory(ctx, event, person._id))
+    )
+      return null;
+    return {
+      event: (await projectEventLogistics(ctx, event)).event,
+      readOnly: true as const,
     };
   },
 });

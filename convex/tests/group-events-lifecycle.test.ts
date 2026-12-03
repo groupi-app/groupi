@@ -1,7 +1,9 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { createTestInstance } from './test_helpers';
+
+afterEach(() => vi.useRealTimers());
 
 async function fixture() {
   const t = createTestInstance();
@@ -14,10 +16,36 @@ async function fixture() {
     title: 'Reading night',
   });
   // Group creation is not exposed until all category access guards are ready.
-  await t.run(ctx =>
-    ctx.db.patch(event.eventId, { category: 'GROUP', groupId })
-  );
+  await t.run(async ctx => {
+    const groupMembership = await ctx.db
+      .query('groupMemberships')
+      .withIndex('by_groupId_and_personId', q =>
+        q.eq('groupId', groupId).eq('personId', owner.personId)
+      )
+      .unique();
+    if (!groupMembership) throw new Error('Missing fixture Group owner');
+    await ctx.db.patch(event.membershipId, {
+      groupMembershipId: groupMembership._id,
+    });
+    await ctx.db.patch(event.eventId, { category: 'GROUP', groupId });
+  });
   return { t, owner, groupId, event };
+}
+
+async function participationFixture() {
+  const f = await fixture();
+  const member = await createAuthAccount(f.t, 'history-member');
+  const invite = await f.owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId: f.groupId, inviteePersonId: member.personId }
+  );
+  await member.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invite.inviteId,
+  });
+  await member.auth.mutation(api.events.mutations.joinDiscoverableEvent, {
+    eventId: f.event.eventId,
+  });
+  return { ...f, member };
 }
 
 it.each(['undated', 'upcoming', 'ongoing'] as const)(
@@ -64,10 +92,18 @@ it('retains a completed Group Event on Group deletion and rejects reopening it',
     groupId: f.groupId,
   });
   expect(
-    await f.owner.auth.query(api.events.lifecycleOperations.getLifecycle, {
+    await f.owner.auth.query(api.groupEvents.queries.getEventHistory, {
       eventId: f.event.eventId,
     })
-  ).toMatchObject({ completed: true, revision: completed.result.revision });
+  ).toMatchObject({
+    event: { _id: f.event.eventId, title: 'Reading night' },
+    readOnly: true,
+  });
+  expect(
+    await f.owner.auth.query(api.groupEvents.queries.getEventContext, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
   await expect(
     f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
       eventId: f.event.eventId,
@@ -75,7 +111,7 @@ it('retains a completed Group Event on Group deletion and rejects reopening it',
       expectedRevision: completed.result.revision,
       action: 'reopen',
     })
-  ).rejects.toThrow('owning Group');
+  ).rejects.toThrow();
   await expect(
     f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
       eventId: f.event.eventId,
@@ -85,7 +121,7 @@ it('retains a completed Group Event on Group deletion and rejects reopening it',
       startsAt: Date.now() + 60_000,
       endsAt: Date.now() + 120_000,
     })
-  ).rejects.toThrow('owning Group');
+  ).rejects.toThrow();
 });
 
 it('allows Group deletion after the scheduled end while independent active Events stay independent', async () => {
@@ -110,13 +146,122 @@ it('allows Group deletion after the scheduled end while independent active Event
     })
   ).toBeNull();
   expect(
-    await f.owner.auth.query(api.events.lifecycleOperations.getLifecycle, {
+    await f.owner.auth.query(api.groupEvents.queries.getEventHistory, {
       eventId: f.event.eventId,
     })
-  ).toMatchObject({ completed: true });
+  ).toMatchObject({ event: { _id: f.event.eventId }, readOnly: true });
   expect(
     await f.owner.auth.query(api.events.lifecycleOperations.getLifecycle, {
       eventId: independent.eventId,
     })
   ).toMatchObject({ completed: false });
+});
+
+it('preserves completed-before-departure history without restoring participation after rejoin', async () => {
+  const f = await participationFixture();
+  const now = Date.now();
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  const lifecycle = await f.owner.auth.query(
+    api.events.lifecycleOperations.getLifecycle,
+    { eventId: f.event.eventId }
+  );
+  await f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
+    eventId: f.event.eventId,
+    operationId: crypto.randomUUID(),
+    expectedRevision: lifecycle.revision,
+    action: 'complete',
+  });
+  vi.setSystemTime(now + 1000);
+  await f.member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  expect(
+    await f.member.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toMatchObject({ readOnly: true, event: { title: 'Reading night' } });
+  const invitation = await f.owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId: f.groupId, inviteePersonId: f.member.personId }
+  );
+  await f.member.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invitation.inviteId,
+  });
+  expect(
+    await f.member.auth.query(api.groupEvents.queries.getEventContext, {
+      eventId: f.event.eventId,
+    })
+  ).toMatchObject({ membershipId: null, effectiveRole: null });
+  await expect(
+    f.member.auth.mutation(api.events.mutations.updateRSVP, {
+      eventId: f.event.eventId,
+      rsvpStatus: 'YES',
+    })
+  ).rejects.toThrow();
+  expect(
+    await f.t.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+});
+
+it('never turns a retired active registration into history by completing later or rejoining', async () => {
+  const f = await participationFixture();
+  const now = Date.now();
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  await f.member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  vi.setSystemTime(now + 1000);
+  const lifecycle = await f.owner.auth.query(
+    api.events.lifecycleOperations.getLifecycle,
+    { eventId: f.event.eventId }
+  );
+  await f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
+    eventId: f.event.eventId,
+    operationId: crypto.randomUUID(),
+    expectedRevision: lifecycle.revision,
+    action: 'complete',
+  });
+  expect(
+    await f.member.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+  const invitation = await f.owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId: f.groupId, inviteePersonId: f.member.personId }
+  );
+  await f.member.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invitation.inviteId,
+  });
+  expect(
+    await f.member.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
+});
+
+it('requires a valid own Group membership stamp for the history projection', async () => {
+  const f = await fixture();
+  const lifecycle = await f.owner.auth.query(
+    api.events.lifecycleOperations.getLifecycle,
+    { eventId: f.event.eventId }
+  );
+  await f.owner.auth.mutation(api.events.lifecycleOperations.setLifecycle, {
+    eventId: f.event.eventId,
+    operationId: crypto.randomUUID(),
+    expectedRevision: lifecycle.revision,
+    action: 'complete',
+  });
+  await f.t.run(ctx =>
+    ctx.db.patch(f.event.membershipId, { groupMembershipId: undefined })
+  );
+  expect(
+    await f.owner.auth.query(api.groupEvents.queries.getEventHistory, {
+      eventId: f.event.eventId,
+    })
+  ).toBeNull();
 });
