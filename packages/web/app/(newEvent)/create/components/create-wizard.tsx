@@ -49,7 +49,11 @@ const transition = {
 };
 
 interface CreateWizardProps {
-  group?: { id: Id<'groups'>; name: string };
+  group?: {
+    id: Id<'groups'>;
+    name: string;
+    category?: 'INDEPENDENT' | 'GROUP';
+  };
 }
 
 function WizardContent({ group }: CreateWizardProps) {
@@ -135,7 +139,11 @@ function WizardContent({ group }: CreateWizardProps) {
             transition={transition}
             className='w-full'
           >
-            <NewEventInfo onNext={handleInfoNext} groupName={group?.name} />
+            <NewEventInfo
+              onNext={handleInfoNext}
+              groupName={group?.name}
+              groupEvent={group?.category === 'GROUP'}
+            />
           </motion.div>
         )}
         {step === 'date-type' && (
@@ -225,7 +233,11 @@ function WizardContent({ group }: CreateWizardProps) {
             className='w-full'
           >
             <h1 className='text-4xl font-heading mt-10'>Add-ons</h1>
-            <NewEventAddons onBack={handleAddonsBack} groupId={group?.id} />
+            <NewEventAddons
+              onBack={handleAddonsBack}
+              groupId={group?.id}
+              category={group?.category}
+            />
           </motion.div>
         )}
       </AnimatePresence>

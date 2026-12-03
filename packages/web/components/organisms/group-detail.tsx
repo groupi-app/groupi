@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -33,6 +35,10 @@ import { GroupSharedEvents } from './group-shared-events';
 
 export function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
   const group = useGroup(groupId);
+  const creation = useQuery(
+    api.groupEvents.queries.getCreationContext,
+    group ? { groupId } : 'skip'
+  );
   const router = useRouter();
   const [shareMessage, setShareMessage] = useState('');
   const base = `/groups/${groupId}`;
@@ -221,7 +227,7 @@ export function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
           <GroupSharedEvents
             groupId={groupId}
             groupName={group.name}
-            canCreate={group.canShareEvents}
+            canCreate={group.canShareEvents || creation?.canCreate}
           />
           <GroupContentFeed
             groupId={groupId}

@@ -91,9 +91,14 @@ const formSchema = z.object({
 interface NewEventInfoProps {
   onNext: () => void;
   groupName?: string;
+  groupEvent?: boolean;
 }
 
-export default function NewEventInfo({ onNext, groupName }: NewEventInfoProps) {
+export default function NewEventInfo({
+  onNext,
+  groupName,
+  groupEvent,
+}: NewEventInfoProps) {
   const { formState, setFormState } = useFormContext();
   const [imageFile, setImageFile] = useState<File | null>(
     formState.imageFile ?? null
@@ -258,6 +263,11 @@ export default function NewEventInfo({ onNext, groupName }: NewEventInfoProps) {
                 </FormItem>
               )}
             />
+          ) : groupEvent ? (
+            <p className='break-words text-sm text-muted-foreground'>
+              Part of <strong className='text-foreground'>{groupName}</strong>.{' '}
+              Group membership governs access. External guests start disabled.
+            </p>
           ) : (
             <p className='break-words text-sm text-muted-foreground'>
               Shared with{' '}

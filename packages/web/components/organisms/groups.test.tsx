@@ -63,7 +63,10 @@ vi.mock('@/convex/_generated/api', () => ({
         reviewGroupApplication: 'reviewApplication',
       },
     },
-    groupEvents: { discovery: { listOwnedGroupEvents: 'ownedEvents' } },
+    groupEvents: {
+      discovery: { listOwnedGroupEvents: 'ownedEvents' },
+      queries: { getCreationContext: 'eventCreationContext' },
+    },
     groupEventAudiences: {
       queries: {
         getEventAudiences: 'eventAudiences',
@@ -135,6 +138,7 @@ function setQueryResult(result: unknown) {
     if (String(query) === 'toolPolicy')
       return { enabled: true, creation: 'MANAGERS', canConfigure: false };
     if (String(query) === 'transferStatus') return null;
+    if (String(query) === 'eventCreationContext') return { canCreate: false };
     if (String(query) === 'applicationForm')
       return {
         applicationsEnabled: false,
@@ -613,4 +617,20 @@ it('shows Members, upcoming events and the feed with a single keyboard-operable 
   ).toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(actions).toHaveFocus();
+});
+
+it('offers the single creation entry for a Group Event creator who cannot share Independent Events', () => {
+  setQueryResult({ ...group, canShareEvents: false });
+  const existing = vi.mocked(useQuery).getMockImplementation()!;
+  vi.mocked(useQuery).mockImplementation((...args) =>
+    String(args[0]) === 'eventCreationContext'
+      ? { canCreate: true }
+      : existing(...args)
+  );
+  render(<GroupDetail groupId={groupId} />);
+  expect(screen.getAllByRole('link', { name: 'Create event' })).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Create event' })).toHaveAttribute(
+    'href',
+    '/create/group/group-one'
+  );
 });
