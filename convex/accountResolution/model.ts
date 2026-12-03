@@ -4,18 +4,35 @@ import type { Id } from '../_generated/dataModel';
 import type { QueryCtx, MutationCtx } from '../_generated/server';
 import { assertNoOwnedGroups } from '../groups/model';
 
-/** The current creator principal is responsibility; createdById is provenance. */
+/** Group Events retain their owning Group's responsibility. */
+async function firstOwnedIndependentEvent(
+  ctx: QueryCtx | MutationCtx,
+  personId: Id<'persons'>
+) {
+  const legacy = await ctx.db
+    .query('events')
+    .withIndex('by_creator_category', q =>
+      q.eq('creatorId', personId).eq('category', undefined)
+    )
+    .first();
+  return (
+    legacy ??
+    ctx.db
+      .query('events')
+      .withIndex('by_creator_category', q =>
+        q.eq('creatorId', personId).eq('category', 'INDEPENDENT')
+      )
+      .first()
+  );
+}
+
+/** An Independent Event's creator principal carries its responsibility. */
 export async function assertNoOwnedResources(
   ctx: QueryCtx | MutationCtx,
   personId: Id<'persons'>
 ) {
   await assertNoOwnedGroups(ctx, personId);
-  if (
-    await ctx.db
-      .query('events')
-      .withIndex('by_creator', q => q.eq('creatorId', personId))
-      .first()
-  ) {
+  if (await firstOwnedIndependentEvent(ctx, personId)) {
     throw new ConvexError({
       code: 'CONFLICT',
       message:
@@ -55,10 +72,7 @@ export async function readinessForPerson(
       .query('groups')
       .withIndex('by_ownerId', q => q.eq('ownerId', personId))
       .first(),
-    ctx.db
-      .query('events')
-      .withIndex('by_creator', q => q.eq('creatorId', personId))
-      .first(),
+    firstOwnedIndependentEvent(ctx, personId),
   ]);
   return {
     hasOwnedGroups: !!group,
@@ -106,22 +120,24 @@ export async function listForPerson(
     .paginate(paginationOpts)
     .catch(invalidCursor);
   const page = await Promise.all(
-    result.page.map(async event => {
-      const transfer = await ctx.db
-        .query('eventTransfers')
-        .withIndex('by_event', q => q.eq('eventId', event._id))
-        .order('desc')
-        .first();
-      return {
-        kind,
-        id: event._id,
-        title: event.title,
-        status: transfer?.status ?? ('NONE' as const),
-        transferId: transfer?._id ?? null,
-        recipientId: transfer?.recipientId ?? null,
-        resolved: false as const,
-      };
-    })
+    result.page
+      .filter(event => event.category !== 'GROUP')
+      .map(async event => {
+        const transfer = await ctx.db
+          .query('eventTransfers')
+          .withIndex('by_event', q => q.eq('eventId', event._id))
+          .order('desc')
+          .first();
+        return {
+          kind,
+          id: event._id,
+          title: event.title,
+          status: transfer?.status ?? ('NONE' as const),
+          transferId: transfer?._id ?? null,
+          recipientId: transfer?.recipientId ?? null,
+          resolved: false as const,
+        };
+      })
   );
   return { ...publicPage(result), page };
 }
@@ -139,6 +155,11 @@ export async function deleteOwnedEventForPerson(
     throw new ConvexError({
       code: 'FORBIDDEN',
       message: 'Only the current Event owner can resolve this responsibility.',
+    });
+  if (event.category === 'GROUP')
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message: 'Manage Group Events from the owning Group.',
     });
   // Match the established explicit Event deletion storage lifecycle.
   if (event.imageStorageId) {
@@ -173,6 +194,7 @@ export async function recipientsForPerson(
       : null;
   if (
     !resource ||
+    ('category' in resource && resource.category === 'GROUP') ||
     ('ownerId' in resource ? resource.ownerId : resource.creatorId) !== personId
   )
     return { page: [], isDone: true, continueCursor: '' };
