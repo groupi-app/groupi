@@ -17,6 +17,7 @@ export default function EventSettingsPage(props: {
   const router = useRouter();
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
   const { headerData } = useEventData();
+  const headerReady = Boolean(headerData);
   const canManageGuests =
     headerData?.event.category === 'GROUP' &&
     headerData.effectiveRole === 'ORGANIZER';
@@ -32,7 +33,7 @@ export default function EventSettingsPage(props: {
       const isSmallScreen = window.innerWidth < 768;
       setIsMobile(isSmallScreen);
 
-      if (!isSmallScreen && headerData) {
+      if (!isSmallScreen && headerReady) {
         router.replace(
           `/event/${eventId}/settings/${!personalManager && canManageGuests ? 'guests' : 'details'}`
         );
@@ -45,7 +46,7 @@ export default function EventSettingsPage(props: {
     return () => {
       window.removeEventListener('resize', checkMobile);
     };
-  }, [router, eventId, personalManager, canManageGuests, headerData]);
+  }, [router, eventId, personalManager, canManageGuests, headerReady]);
 
   if (isMobile === null || !isMobile) {
     return null;
