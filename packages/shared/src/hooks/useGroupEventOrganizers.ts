@@ -7,6 +7,8 @@ interface OrganizerApi {
     queries: { getEventContext: FunctionReference<'query'> };
     organizerQueries: { getMyOffer: FunctionReference<'query'> };
     organizerMutations: {
+      revoke: FunctionReference<'mutation'>;
+      resign: FunctionReference<'mutation'>;
       offer: FunctionReference<'mutation'>;
       respond: FunctionReference<'mutation'>;
     };
@@ -119,7 +121,55 @@ export function createGroupEventOrganizerHooks<Api extends OrganizerApi>(
     }
     return { context, createOffer, busy, message, error };
   }
+  function useGroupEventOrganizerRemoval(
+    args: FunctionArgs<Api['groupEvents']['queries']['getEventContext']>
+  ) {
+    const context = useGroupEventOrganizerContext(args);
+    const revoke = hooks.useMutation(api.groupEvents.organizerMutations.revoke);
+    const resign = hooks.useMutation(api.groupEvents.organizerMutations.resign);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [message, setMessage] = useState('');
+    const pending = useRef(false);
+    async function remove(
+      personId?: FunctionArgs<
+        Api['groupEvents']['organizerMutations']['revoke']
+      >['personId']
+    ) {
+      if (
+        pending.current ||
+        (personId ? !context?.isManager : context?.namedRole !== 'ORGANIZER')
+      )
+        return;
+      pending.current = true;
+      setBusy(true);
+      setError('');
+      setMessage('');
+      try {
+        if (personId)
+          await revoke({ eventId: args.eventId, personId } as FunctionArgs<
+            Api['groupEvents']['organizerMutations']['revoke']
+          >);
+        else
+          await resign({ eventId: args.eventId } as FunctionArgs<
+            Api['groupEvents']['organizerMutations']['resign']
+          >);
+        setMessage('Organizer role removed. Event participation is unchanged.');
+      } catch (failure) {
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : 'Unable to remove Organizer role. Please try again.'
+        );
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+    }
+    return { context, busy, error, message, remove };
+  }
   return {
+    useGroupEventOrganizerRemoval,
     useGroupEventOrganizerContext,
     useGroupEventOrganizerInvitation,
     useGroupEventOrganizerOfferAction,

@@ -1,3 +1,7 @@
+import { Pressable } from 'react-native';
+import { useMutation, useQuery } from 'convex/react';
+import { createGroupEventOrganizerHooks } from '@groupi/shared/hooks';
+import { api } from 'convex/_generated/api';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { act, createElement, type ReactNode } from 'react';
@@ -48,6 +52,8 @@ vi.mock('../../lib/auth-client', () => ({
 import { ConvexClientProvider } from '../../providers/convex-provider';
 import { GroupEventOrganizerInvitation } from './group-event-organizer-invitation';
 import { GroupEventAssociation } from './group-event-association';
+const { useGroupEventOrganizerRemoval: useRemoval } =
+  createGroupEventOrganizerHooks(api, { useMutation, useQuery });
 const eventId = 'event' as Id<'events'>;
 const personId = 'recipient' as Id<'persons'>;
 let context: Record<string, unknown> | null;
@@ -207,3 +213,53 @@ it('retains the native decision after failure and permits retry', async () => {
   expect(boundary.mutation).toHaveBeenCalledTimes(2);
   await act(async () => mounted.unmount());
 });
+
+it.each([
+  {
+    isManager: false,
+    namedRole: 'ORGANIZER',
+    target: undefined,
+    allowed: true,
+  },
+  { isManager: true, namedRole: null, target: undefined, allowed: false },
+  {
+    isManager: false,
+    namedRole: 'ORGANIZER',
+    target: personId,
+    allowed: false,
+  },
+  { isManager: true, namedRole: null, target: personId, allowed: true },
+])(
+  'enforces native named versus derived authority $isManager/$namedRole/$target',
+  async fixture => {
+    context = { ...context, ...fixture };
+    function Harness() {
+      const action = useRemoval({ eventId });
+      return createElement(Pressable, {
+        accessibilityLabel: 'Remove role',
+        onPress: () => action.remove(fixture.target),
+      });
+    }
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(
+        createElement(ConvexClientProvider, null, createElement(Harness))
+      );
+    });
+    await act(async () => {
+      await (
+        button(mounted!, 'Remove role')!.props.onPress as () => Promise<void>
+      )();
+    });
+    if (fixture.allowed) {
+      const [reference, args] = boundary.mutation.mock.calls[0];
+      expect(getFunctionName(reference)).toBe(
+        `groupEvents/organizerMutations:${fixture.target ? 'revoke' : 'resign'}`
+      );
+      expect(args).toEqual(
+        fixture.target ? { eventId, personId } : { eventId }
+      );
+    } else expect(boundary.mutation).not.toHaveBeenCalled();
+    await act(async () => mounted!.unmount());
+  }
+);

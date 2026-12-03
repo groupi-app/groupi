@@ -1,3 +1,4 @@
+import { GroupEventOrganizerRemoval } from './group-event-organizer-removal';
 import {
   act,
   cleanup,
@@ -217,5 +218,115 @@ it('retains a failed decision for retry and prevents duplicate clicks while pend
   );
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Organizer role accepted.'
+  );
+});
+
+it.each([false, true])(
+  'resigns only a named Organizer and preserves derived manager access (%s)',
+  async isManager => {
+    context = {
+      ...context,
+      isManager,
+      namedRole: 'ORGANIZER',
+      effectiveRole: 'ORGANIZER',
+    };
+    render(
+      <ConvexClientProvider>
+        <GroupEventOrganizerRemoval eventId={eventId} />
+      </ConvexClientProvider>
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Resign Organizer role' })
+    );
+    expect(
+      screen.getByText(/Event participation and RSVP will stay unchanged/)
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Resign Organizer role' })
+    );
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        name: 'groupEvents/organizerMutations:resign',
+        args: { eventId },
+      })
+    );
+  }
+);
+it('does not offer resignation to derived authority without a named role', () => {
+  context = {
+    ...context,
+    isManager: true,
+    namedRole: null,
+    effectiveRole: 'ORGANIZER',
+    membershipId: null,
+  };
+  render(
+    <ConvexClientProvider>
+      <GroupEventOrganizerRemoval eventId={eventId} />
+    </ConvexClientProvider>
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Resign Organizer role' })
+  ).toBeNull();
+});
+it.each([false, true])(
+  'requires Group manager authority to remove a named role (%s)',
+  async isManager => {
+    context = {
+      ...context,
+      isManager,
+      namedRole: 'ORGANIZER',
+      effectiveRole: 'ORGANIZER',
+    };
+    render(
+      <ConvexClientProvider>
+        <GroupEventOrganizerRemoval
+          eventId={eventId}
+          personId={personId}
+          name='Alex'
+        />
+      </ConvexClientProvider>
+    );
+    const button = screen.queryByRole('button', {
+      name: 'Remove Organizer role from Alex',
+    });
+    if (!isManager) {
+      expect(button).toBeNull();
+      return;
+    }
+    fireEvent.click(button!);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove Organizer role' })
+    );
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        name: 'groupEvents/organizerMutations:revoke',
+        args: { eventId, personId },
+      })
+    );
+  }
+);
+it('keeps role removal available after a failed confirmation', async () => {
+  context = { ...context, namedRole: 'ORGANIZER' };
+  vi.mocked(ConvexReactClient.prototype.mutation).mockRejectedValueOnce(
+    new Error('Please retry')
+  );
+  render(
+    <ConvexClientProvider>
+      <GroupEventOrganizerRemoval eventId={eventId} />
+    </ConvexClientProvider>
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Resign Organizer role' })
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Resign Organizer role' })
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Please retry');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Resign Organizer role' })
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Event participation is unchanged'
   );
 });

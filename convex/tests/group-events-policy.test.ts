@@ -146,6 +146,7 @@ it('keeps Group eligibility and derived manager authority distinct from particip
     isManager: true,
     canOpenGroup: true,
     effectiveRole: 'ORGANIZER',
+    namedRole: null,
     membershipId: null,
   });
   expect(

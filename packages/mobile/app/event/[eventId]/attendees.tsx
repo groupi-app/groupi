@@ -36,10 +36,8 @@ const RSVP_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   NO: 'close-circle',
   PENDING: 'time',
 };
-const { useGroupEventOrganizerOfferAction } = createGroupEventOrganizerHooks(
-  api,
-  { useMutation, useQuery }
-);
+const { useGroupEventOrganizerOfferAction, useGroupEventOrganizerRemoval } =
+  createGroupEventOrganizerHooks(api, { useMutation, useQuery });
 
 export default function AttendeesScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -75,6 +73,9 @@ export default function AttendeesScreen() {
   const removeMember = useRemoveMember();
   const banMember = useBanMember();
   const { showActionMenu } = useActionMenu();
+  const organizerRemoval = useGroupEventOrganizerRemoval({
+    eventId: eventId as Id<'events'>,
+  });
   const organizerOffer = useGroupEventOrganizerOfferAction({
     eventId: typedEventId,
   });
@@ -113,7 +114,28 @@ export default function AttendeesScreen() {
     const isCurrentUser = personId === currentPerson?._id;
     const isOrganizer = role === 'ORGANIZER';
 
-    if (isCurrentUser || isOrganizer) return;
+    if (isCurrentUser) return;
+    if (isOrganizer) {
+      if (organizerRemoval.context?.isManager)
+        showActionMenu({
+          title: name,
+          options: [
+            {
+              label: 'Remove Organizer role',
+              icon: 'ribbon-outline',
+              onPress: () =>
+                showConfirmDialog({
+                  title: 'Remove Organizer role?',
+                  message:
+                    'Event participation and RSVP will stay unchanged. Group managers keep their management access.',
+                  confirmLabel: 'Remove role',
+                  onConfirm: () => organizerRemoval.remove(personId),
+                }),
+            },
+          ],
+        });
+      return;
+    }
 
     const sheetOptions: ActionMenuOption[] = [];
     if (organizerOffer.context?.isManager && member.groupMembershipId)
@@ -236,6 +258,14 @@ export default function AttendeesScreen() {
       </View>
 
       <View className='px-4 pb-3'>
+        {organizerRemoval.error ? (
+          <Text accessibilityRole='alert'>{organizerRemoval.error}</Text>
+        ) : null}
+        {organizerRemoval.message ? (
+          <Text accessibilityLiveRegion='polite'>
+            {organizerRemoval.message}
+          </Text>
+        ) : null}
         {organizerOffer.message ? (
           <Text accessibilityLiveRegion='polite'>{organizerOffer.message}</Text>
         ) : null}
@@ -272,7 +302,7 @@ export default function AttendeesScreen() {
               accessibilityHint={
                 canManage &&
                 item.personId !== currentPerson?._id &&
-                role !== 'ORGANIZER'
+                (role !== 'ORGANIZER' || organizerRemoval.context?.isManager)
                   ? 'Opens profile. Long press to manage this member.'
                   : 'Opens profile.'
               }

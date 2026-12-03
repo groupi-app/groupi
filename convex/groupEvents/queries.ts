@@ -38,6 +38,12 @@ export const getEventContext = query({
         v.literal('ATTENDEE'),
         v.null()
       ),
+      namedRole: v.union(
+        v.literal('ORGANIZER'),
+        v.literal('MODERATOR'),
+        v.literal('ATTENDEE'),
+        v.null()
+      ),
       membershipId: v.union(v.id('memberships'), v.null()),
     }),
     v.null()
@@ -69,6 +75,7 @@ export const getEventContext = query({
       effectiveRole: access.isManager
         ? ('ORGANIZER' as const)
         : (membership?.role ?? null),
+      namedRole: membership?.role ?? null,
       membershipId: membership?._id ?? null,
     };
   },

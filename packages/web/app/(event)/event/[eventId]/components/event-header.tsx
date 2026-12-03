@@ -16,7 +16,10 @@ import {
 } from '@/components/templates/event-header-layout';
 import Link from 'next/link';
 import { EventRSVP } from './event-rsvp';
-import { GroupEventAssociation } from '@/features/group-events';
+import {
+  GroupEventOrganizerRemoval,
+  GroupEventAssociation,
+} from '@/features/group-events';
 import { LeaveEventDialog } from './leaveEventDialog';
 import { ReportDialog } from '@/components/report-dialog';
 import { Button } from '@/components/ui/button';
@@ -276,6 +279,20 @@ export function EventHeader({ data }: EventHeaderProps) {
             )}
           </Button>
         )}
+        {event.category === 'GROUP' && (
+          <GroupEventOrganizerRemoval eventId={eventIdTyped} />
+        )}
+        {event.category === 'GROUP' && userMembership && (
+          <Button
+            variant='destructive-ghost'
+            onClick={() => {
+              setDrawerOpen(false);
+              setLeaveDialogOpen(true);
+            }}
+          >
+            Leave Event
+          </Button>
+        )}
         <Link href={`/event/${eventId}/settings`}>
           <Button
             variant='ghost'
@@ -446,6 +463,19 @@ export function EventHeader({ data }: EventHeaderProps) {
                 )}
                 {userRole === 'ORGANIZER' ? (
                   <>
+                    {event.category === 'GROUP' && (
+                      <>
+                        <GroupEventOrganizerRemoval eventId={eventIdTyped} />
+                        {userMembership && (
+                          <DropdownMenuItem
+                            variant='destructive'
+                            onClick={() => setLeaveDialogOpen(true)}
+                          >
+                            Leave Event
+                          </DropdownMenuItem>
+                        )}
+                      </>
+                    )}
                     <Link href={`/event/${eventId}/settings`}>
                       <DropdownMenuItem className='cursor-pointer'>
                         <div className='flex items-center gap-1'>
@@ -551,11 +581,15 @@ export function EventHeader({ data }: EventHeaderProps) {
         }
         rsvp={userMembership ? <EventRSVP eventId={eventIdTyped} /> : null}
       />
-      {userMembership && userRole !== 'ORGANIZER' && (
-        <Dialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
-          <LeaveEventDialog eventId={eventIdTyped} />
-        </Dialog>
-      )}
+      {userMembership &&
+        (event.category === 'GROUP' || userRole !== 'ORGANIZER') && (
+          <Dialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
+            <LeaveEventDialog
+              eventId={eventIdTyped}
+              isGroupEvent={event.category === 'GROUP'}
+            />
+          </Dialog>
+        )}
       <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
         <ReportDialog
           targetType='EVENT'

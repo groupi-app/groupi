@@ -14,7 +14,10 @@ import {
 import MemberIcon from '@/components/member-icon';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTrigger } from '@/components/ui/dialog';
-import { GroupEventOrganizerOfferAction } from '@/features/group-events';
+import {
+  GroupEventOrganizerRemoval,
+  GroupEventOrganizerOfferAction,
+} from '@/features/group-events';
 import {
   Tooltip,
   TooltipContent,
@@ -132,6 +135,13 @@ export function AttendeeSlate({
             </div>
           )}
           <div className='flex items-center gap-1'>
+            {isGroupEvent && member.role === 'ORGANIZER' && !isMe && (
+              <GroupEventOrganizerRemoval
+                eventId={member.eventId}
+                personId={member.personId}
+                name={fullName || 'Event member'}
+              />
+            )}
             {isGroupEvent &&
               member.groupMembershipId &&
               member.role !== 'ORGANIZER' && (
@@ -244,6 +254,15 @@ export function AttendeeSlate({
                           </span>
                         </div>
                         <div className='flex items-center gap-1'>
+                          {isGroupEvent &&
+                            member.role === 'ORGANIZER' &&
+                            !isMe && (
+                              <GroupEventOrganizerRemoval
+                                eventId={member.eventId}
+                                personId={member.personId}
+                                name={fullName || 'Event member'}
+                              />
+                            )}
                           {availability.status === 'YES' && (
                             <Icons.check className='size-6 text-success' />
                           )}
