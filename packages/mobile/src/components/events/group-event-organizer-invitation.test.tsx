@@ -4,6 +4,7 @@ import { act, createElement, type ReactNode } from 'react';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from 'convex/_generated/dataModel';
+import { router } from 'expo-router';
 
 const require = createRequire(import.meta.url);
 interface Host {
@@ -34,6 +35,7 @@ vi.unmock('convex/_generated/api');
 vi.unmock('@convex-dev/better-auth/react');
 vi.unmock('../../providers/convex-provider');
 vi.mock('../../lib/convex', () => ({ convex: boundary }));
+vi.mock('expo-router', () => ({ router: { push: vi.fn() } }));
 vi.mock('../../lib/auth-client', () => ({
   authClient: {
     useSession: () => ({
@@ -45,6 +47,7 @@ vi.mock('../../lib/auth-client', () => ({
 }));
 import { ConvexClientProvider } from '../../providers/convex-provider';
 import { GroupEventOrganizerInvitation } from './group-event-organizer-invitation';
+import { GroupEventAssociation } from './group-event-association';
 const eventId = 'event' as Id<'events'>;
 const personId = 'recipient' as Id<'persons'>;
 let context: Record<string, unknown> | null;
@@ -105,6 +108,37 @@ function button(mounted: Mounted, label: string) {
     .findAllByType('Pressable')
     .find(host => host.props.accessibilityLabel === label);
 }
+it.each([true, false])(
+  'shows native owning Group attribution with permitted navigation %s',
+  async canOpenGroup => {
+    context = { ...context, groupName: 'Readers', canOpenGroup };
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(
+        createElement(
+          ConvexClientProvider,
+          null,
+          createElement(GroupEventAssociation, { eventId })
+        )
+      );
+    });
+    expect(
+      mounted!.root
+        .findAllByType('Text')
+        .some(host => text(host) === 'Group Event · Readers')
+    ).toBe(true);
+    const link = mounted!.root
+      .findAllByType('Pressable')
+      .find(host => host.props.accessibilityRole === 'link');
+    if (canOpenGroup) {
+      await act(async () => {
+        (link!.props.onPress as () => void)();
+      });
+      expect(router.push).toHaveBeenCalledWith('/groups/group');
+    } else expect(link).toBeUndefined();
+    await act(async () => mounted!.unmount());
+  }
+);
 it.each(['ACCEPTED', 'DECLINED'] as const)(
   'announces the recipient’s Organizer decision %s',
   async decision => {

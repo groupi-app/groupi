@@ -28,6 +28,8 @@ export const getEventContext = query({
   returns: v.union(
     v.object({
       groupId: v.id('groups'),
+      groupName: v.string(),
+      canOpenGroup: v.boolean(),
       eligible: v.boolean(),
       isManager: v.boolean(),
       effectiveRole: v.union(
@@ -46,7 +48,7 @@ export const getEventContext = query({
     if (!person || !event || event.category !== 'GROUP' || !event.groupId)
       return null;
     const access = await groupEventAccessForPerson(ctx, event, person._id);
-    if (!access?.eligible) return null;
+    if (!access?.eligible || !access.group) return null;
     const candidate = await ctx.db
       .query('memberships')
       .withIndex('by_person_event', q =>
@@ -60,6 +62,8 @@ export const getEventContext = query({
         : null;
     return {
       groupId: event.groupId,
+      groupName: access.group.name,
+      canOpenGroup: Boolean(access.groupMembership),
       eligible: access.eligible,
       isManager: access.isManager,
       effectiveRole: access.isManager

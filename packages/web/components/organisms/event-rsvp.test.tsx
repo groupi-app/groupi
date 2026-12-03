@@ -17,16 +17,24 @@ const fixture = vi.hoisted(() => ({
   error: vi.fn(),
   role: 'ATTENDEE',
   status: 'PENDING',
+  category: 'INDEPENDENT',
+  member: true,
 }));
 vi.mock('@/app/(event)/event/[eventId]/context', () => ({
   useEventData: () => ({
     headerData: {
-      event: { title: 'Isolated RSVP fixture', chosenDateTime: 1792929600000 },
-      userMembership: {
-        role: fixture.role,
-        rsvpStatus: fixture.status,
-        rsvpNote: '',
+      event: {
+        title: 'Isolated RSVP fixture',
+        chosenDateTime: 1792929600000,
+        category: fixture.category,
       },
+      userMembership: fixture.member
+        ? {
+            role: fixture.role,
+            rsvpStatus: fixture.status,
+            rsvpNote: '',
+          }
+        : null,
     },
   }),
 }));
@@ -41,10 +49,36 @@ beforeEach(() => {
   fixture.update.mockResolvedValue(undefined);
   fixture.role = 'ATTENDEE';
   fixture.status = 'PENDING';
+  fixture.category = 'INDEPENDENT';
+  fixture.member = true;
 });
 afterEach(cleanup);
 
 describe('mounted event RSVP form', () => {
+  it('lets a participating Group Organizer explicitly respond from Pending', async () => {
+    fixture.category = 'GROUP';
+    fixture.role = 'ORGANIZER';
+    render(<EventRSVP eventId={'fixture-event' as Id<'events'>} />);
+    fireEvent.click(screen.getByRole('button', { name: 'RSVP Pending!' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(fixture.update).toHaveBeenCalledExactlyOnceWith({
+        eventId: 'fixture-event',
+        rsvpStatus: 'YES',
+        rsvpNote: undefined,
+      })
+    );
+  });
+  it('offers no personal RSVP controls without Event participation', () => {
+    fixture.category = 'GROUP';
+    fixture.member = false;
+    render(<EventRSVP eventId={'fixture-event' as Id<'events'>} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(fixture.update).not.toHaveBeenCalled();
+  });
   it('selects Maybe without submitting and saves the selected response exactly once', async () => {
     await act(async () => {
       render(<EventRSVP eventId={'fixture-event' as Id<'events'>} />);

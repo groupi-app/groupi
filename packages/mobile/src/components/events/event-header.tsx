@@ -21,6 +21,8 @@ import { useCSSVariable } from 'uniwind';
 import { EventVisibilityBadge } from './event-visibility-badge';
 import { MutedEventIndicator } from './muted-event-indicator';
 import { FocalImage } from './focal-image';
+import { GroupEventAssociation } from './group-event-association';
+import type { Id } from 'convex/_generated/dataModel';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type HeaderData = any;
@@ -244,6 +246,9 @@ export function EventHeader({
       )}
 
       <View className='px-4'>
+        {event.category === 'GROUP' ? (
+          <GroupEventAssociation eventId={eventId as Id<'events'>} />
+        ) : null}
         {/* Title */}
         <View
           className={`flex-row items-center gap-2 ${imageUrl ? 'mt-4' : ''}`}

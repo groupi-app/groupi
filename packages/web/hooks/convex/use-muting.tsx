@@ -33,27 +33,31 @@ initApi();
 /**
  * Check if an event is muted by the current user (with optimistic updates)
  */
-export function useIsEventMuted(eventId: Id<'events'>) {
-  const serverState = useQuery(mutingQueries.isEventMuted, { eventId });
+export function useIsEventMuted(eventId: Id<'events'> | undefined) {
+  const serverState = useQuery(
+    mutingQueries.isEventMuted,
+    eventId ? { eventId } : 'skip'
+  );
   const [optimisticState, setOptimisticState] = useState<boolean | null>(null);
 
   // Reset optimistic state when server state changes
   useEffect(() => {
-    if (serverState !== undefined) {
+    if (!eventId || serverState !== undefined) {
       setOptimisticState(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset when isMuted changes
-  }, [serverState?.isMuted]);
+  }, [eventId, serverState?.isMuted]);
 
   // Return optimistic state if set, otherwise server state
-  const isMuted =
-    optimisticState !== null
+  const isMuted = !eventId
+    ? false
+    : optimisticState !== null
       ? optimisticState
       : (serverState?.isMuted ?? false);
 
   return {
     isMuted,
-    isLoading: serverState === undefined,
+    isLoading: Boolean(eventId) && serverState === undefined,
     setOptimisticMuted: setOptimisticState,
   };
 }

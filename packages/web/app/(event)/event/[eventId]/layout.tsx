@@ -44,16 +44,20 @@ function EventLayoutContent({
   const router = useRouter();
   const { headerData, isLoading } = useEventData();
   const isMember = headerData?.userMembership != null;
+  const role = headerData?.effectiveRole ?? headerData?.userMembership?.role;
+  const actorId =
+    headerData?.viewerPersonId ?? headerData?.userMembership?.person._id;
+  const hasEventAccess = isMember || Boolean(role && actorId);
   const eventNotFound = headerData === null;
 
   useEffect(() => {
     // If event doesn't exist or user is not a member, redirect to events
-    if (!isLoading && (eventNotFound || !isMember)) {
+    if (!isLoading && (eventNotFound || !hasEventAccess)) {
       router.push('/events');
     }
-  }, [isLoading, isMember, eventNotFound, router]);
+  }, [isLoading, hasEventAccess, eventNotFound, router]);
 
-  if (eventNotFound || (headerData !== undefined && !isMember)) {
+  if (eventNotFound || (headerData !== undefined && !hasEventAccess)) {
     return <p role='status'>Redirecting to events…</p>;
   }
   if (isLoading) return <EventPageSkeleton />;
@@ -61,12 +65,9 @@ function EventLayoutContent({
   return (
     <EventAddonGate eventId={eventId as Id<'events'>}>
       <EventSettingsDraftProvider
-        actorId={headerData!.userMembership!.person._id}
+        actorId={actorId!}
         eventId={eventId as Id<'events'>}
-        enabled={
-          headerData?.userMembership?.role === 'ORGANIZER' ||
-          headerData?.userMembership?.role === 'MODERATOR'
-        }
+        enabled={role === 'ORGANIZER' || role === 'MODERATOR'}
       >
         {children}
       </EventSettingsDraftProvider>

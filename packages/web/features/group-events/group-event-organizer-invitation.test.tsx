@@ -12,6 +12,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Id } from '@/convex/_generated/dataModel';
 import { ConvexClientProvider } from '@/providers/convex-provider';
 import { GroupEventOrganizerInvitation } from './group-event-organizer-invitation';
+import { GroupEventAssociation } from './group-event-association';
+import { GroupEventOrganizerOfferAction } from './group-event-organizer-offer-action';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 vi.unmock('convex/react');
 vi.unmock('@/convex/_generated/api');
@@ -91,6 +94,69 @@ function mount() {
     </ConvexClientProvider>
   );
 }
+it.each([true, false])(
+  'links the owning Group only when the authorized context permits Group access (%s)',
+  canOpenGroup => {
+    context = { ...context, groupName: 'Readers', canOpenGroup };
+    render(
+      <ConvexClientProvider>
+        <GroupEventAssociation eventId={eventId} />
+      </ConvexClientProvider>
+    );
+    expect(screen.getByText('Group Event · Readers')).toBeInTheDocument();
+    const link = screen.queryByRole('link', { name: 'Group Event · Readers' });
+    if (canOpenGroup) expect(link).toHaveAttribute('href', '/groups/group');
+    else expect(link).not.toBeInTheDocument();
+  }
+);
+it('allows a nonparticipating Group manager to offer a named role', async () => {
+  context = {
+    ...context,
+    effectiveRole: 'ORGANIZER',
+    isManager: true,
+    membershipId: null,
+  };
+  render(
+    <ConvexClientProvider>
+      <TooltipProvider>
+        <GroupEventOrganizerOfferAction
+          eventId={eventId}
+          recipientId={personId}
+          name='Avery'
+        />
+      </TooltipProvider>
+    </ConvexClientProvider>
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Offer Organizer role to Avery' })
+  );
+  await waitFor(() =>
+    expect(writes).toEqual([
+      {
+        name: 'groupEvents/organizerMutations:offer',
+        args: { eventId, recipientId: personId },
+      },
+    ])
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Organizer invitation created.'
+  );
+});
+it('keeps named Event Organizers from offering other Organizer roles', () => {
+  context = { ...context, effectiveRole: 'ORGANIZER', isManager: false };
+  render(
+    <ConvexClientProvider>
+      <TooltipProvider>
+        <GroupEventOrganizerOfferAction
+          eventId={eventId}
+          recipientId={personId}
+          name='Avery'
+        />
+      </TooltipProvider>
+    </ConvexClientProvider>
+  );
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
 it.each(['ACCEPTED', 'DECLINED'] as const)(
   'responds to the current person’s pending Organizer invitation with %s',
   async decision => {

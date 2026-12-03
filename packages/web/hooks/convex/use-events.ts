@@ -42,7 +42,7 @@ export function useEventHeaderData(eventId: Id<'events'>) {
 export function useEventAttendeesData(eventId: Id<'events'>) {
   const header = useEventHeaderData(eventId);
   const canView = canViewAttendeeList(
-    header?.userMembership?.role,
+    header?.effectiveRole ?? header?.userMembership?.role,
     header?.permissions
   );
   const attendees = useQuery(

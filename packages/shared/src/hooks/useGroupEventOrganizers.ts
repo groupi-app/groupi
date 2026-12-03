@@ -9,8 +9,6 @@ interface OrganizerApi {
     organizerMutations: {
       offer: FunctionReference<'mutation'>;
       respond: FunctionReference<'mutation'>;
-      revoke: FunctionReference<'mutation'>;
-      resign: FunctionReference<'mutation'>;
     };
   };
 }
@@ -34,22 +32,6 @@ export function createGroupEventOrganizerHooks<Api extends OrganizerApi>(
       api.groupEvents.organizerQueries.getMyOffer,
       args
     );
-  }
-  function useGroupEventOrganizerActions() {
-    return {
-      offer: hooks.useMutation<
-        Api['groupEvents']['organizerMutations']['offer']
-      >(api.groupEvents.organizerMutations.offer),
-      respond: hooks.useMutation<
-        Api['groupEvents']['organizerMutations']['respond']
-      >(api.groupEvents.organizerMutations.respond),
-      revoke: hooks.useMutation<
-        Api['groupEvents']['organizerMutations']['revoke']
-      >(api.groupEvents.organizerMutations.revoke),
-      resign: hooks.useMutation<
-        Api['groupEvents']['organizerMutations']['resign']
-      >(api.groupEvents.organizerMutations.resign),
-    };
   }
   function useGroupEventOrganizerInvitation(
     args: FunctionArgs<Api['groupEvents']['queries']['getEventContext']>,
@@ -98,10 +80,48 @@ export function createGroupEventOrganizerHooks<Api extends OrganizerApi>(
     }
     return { pending, busy, error, message, decide };
   }
+  function useGroupEventOrganizerOfferAction(
+    args: FunctionArgs<Api['groupEvents']['queries']['getEventContext']>
+  ) {
+    const context = useGroupEventOrganizerContext(args);
+    const offer = hooks.useMutation<
+      Api['groupEvents']['organizerMutations']['offer']
+    >(api.groupEvents.organizerMutations.offer);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState('');
+    const [error, setError] = useState('');
+    const pendingWrite = useRef(false);
+    async function createOffer(
+      recipientId: FunctionArgs<
+        Api['groupEvents']['organizerMutations']['offer']
+      >['recipientId']
+    ) {
+      if (!context?.isManager || pendingWrite.current) return;
+      pendingWrite.current = true;
+      setBusy(true);
+      setMessage('');
+      setError('');
+      try {
+        await offer({ eventId: args.eventId, recipientId } as FunctionArgs<
+          Api['groupEvents']['organizerMutations']['offer']
+        >);
+        setMessage('Organizer invitation created.');
+      } catch (failure) {
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : 'Unable to offer the Organizer role. Please try again.'
+        );
+      } finally {
+        pendingWrite.current = false;
+        setBusy(false);
+      }
+    }
+    return { context, createOffer, busy, message, error };
+  }
   return {
     useGroupEventOrganizerContext,
-    useMyGroupEventOrganizerOffer,
-    useGroupEventOrganizerActions,
     useGroupEventOrganizerInvitation,
+    useGroupEventOrganizerOfferAction,
   };
 }
