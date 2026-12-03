@@ -5,6 +5,36 @@ import { createTestInstance } from './test_helpers';
 
 afterEach(() => vi.useRealTimers());
 
+it('keeps the Independent Event post feed roster private to the configured role', async () => {
+  vi.useFakeTimers();
+  const t = createTestInstance();
+  registerBetterAuth(t);
+  const organizer = await createAuthAccount(t, 'discussion-private-organizer');
+  const moderator = await createAuthAccount(t, 'discussion-private-moderator');
+  const { eventId } = await organizer.auth.mutation(
+    api.events.mutations.createEvent,
+    {
+      title: 'Organizer-only attendance',
+      permissions: { viewAttendeeList: 'ORGANIZER' },
+    }
+  );
+  await t.run(ctx =>
+    ctx.db.insert('memberships', {
+      eventId,
+      personId: moderator.personId,
+      role: 'MODERATOR',
+      rsvpStatus: 'YES',
+    })
+  );
+
+  const feed = await moderator.auth.query(api.posts.queries.getEventPostFeed, {
+    eventId,
+  });
+  expect(feed.event.memberships.map(member => member.personId)).toEqual([
+    moderator.personId,
+  ]);
+});
+
 it('denies stale Group Event participants at every discussion entry point before cleanup', async () => {
   vi.useFakeTimers();
   const t = createTestInstance();

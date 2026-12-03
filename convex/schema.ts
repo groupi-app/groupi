@@ -696,9 +696,15 @@ export default defineSchema({
     .index('by_groupId_and_personId', ['groupId', 'personId']),
   groupEventParticipationHistory: defineTable({
     membershipId: v.id('memberships'),
-    departureId: v.id('groupMembershipDepartures'),
+    departureId: v.optional(v.id('groupMembershipDepartures')),
     groupId: v.id('groups'),
-    groupMembershipId: v.id('groupMemberships'),
+    groupMembershipId: v.optional(v.id('groupMemberships')),
+    guestInviteId: v.optional(v.id('groupEventGuestInvites')),
+    guestRetirementId: v.optional(v.id('groupEventGuestRetirements')),
+    disposition: v.optional(
+      v.union(v.literal('ACTIVE'), v.literal('COMPLETED'))
+    ),
+    rsvpNote: v.optional(v.string()),
     eventId: v.id('events'),
     personId: v.id('persons'),
     role: v.union(
@@ -718,6 +724,27 @@ export default defineSchema({
     .index('by_membershipId', ['membershipId'])
     .index('by_eventId', ['eventId'])
     .index('by_eventId_and_personId', ['eventId', 'personId']),
+  groupEventGuestRetirements: defineTable({
+    eventId: v.id('events'),
+    groupId: v.id('groups'),
+    kind: v.union(v.literal('DISABLED'), v.literal('REVOKED')),
+    policyEpoch: v.number(),
+    invitationEpoch: v.number(),
+    inviteId: v.optional(v.id('groupEventGuestInvites')),
+    endedAt: v.number(),
+    completedAtInvalidation: v.boolean(),
+    cleanup: v.union(v.literal('PENDING'), v.literal('COMPLETE')),
+    cursor: v.optional(v.id('groupEventGuestInvites')),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    cleanupCompletedAt: v.optional(v.number()),
+  })
+    .index('by_eventId', ['eventId'])
+    .index('by_eventId_and_kind_and_policyEpoch', [
+      'eventId',
+      'kind',
+      'policyEpoch',
+    ]),
   // Private saved selections contain stable identities, never profile snapshots.
   inviteLists: defineTable({
     creatorId: v.id('persons'),
@@ -1072,6 +1099,10 @@ export default defineSchema({
     rsvpNote: v.optional(v.string()), // Optional RSVP note (max 200 chars, visible to author + organizers/moderators)
     updatedAt: v.optional(v.number()), // Unix timestamp
   })
+    .index('by_eventId_and_groupGuestInviteId', [
+      'eventId',
+      'groupGuestInviteId',
+    ])
     .index('by_groupMembershipId_and_eventId', ['groupMembershipId', 'eventId'])
     .index('by_person', ['personId'])
     .index('by_event', ['eventId'])
@@ -1171,6 +1202,7 @@ export default defineSchema({
     exclusionGeneration: v.optional(v.number()),
     acceptedAt: v.optional(v.number()),
     acceptedMembershipId: v.optional(v.id('memberships')),
+    retirementId: v.optional(v.id('groupEventGuestRetirements')),
     recipientEmail: v.string(),
     recipientPersonId: v.optional(v.id('persons')),
     departureId: v.optional(v.id('groupMembershipDepartures')),
