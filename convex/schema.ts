@@ -928,6 +928,7 @@ export default defineSchema({
     category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
     groupId: v.optional(v.id('groups')),
     allowExternalGuests: v.optional(v.boolean()),
+    guestPolicyEpoch: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     friendsAudienceEnabled: v.optional(v.boolean()),
     title: v.string(),
@@ -1117,6 +1118,20 @@ export default defineSchema({
     .index('by_creator', ['createdById'])
     .index('by_token', ['token'])
     .index('by_event_email', ['eventId', 'email']),
+
+  groupEventGuestInvites: defineTable({
+    eventId: v.id('events'),
+    token: v.string(),
+    policyEpoch: v.number(),
+    recipientEmail: v.string(),
+    recipientPersonId: v.optional(v.id('persons')),
+    expiresAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_token', ['token'])
+    .index('by_event', ['eventId']),
 
   notifications: defineTable({
     discussionDispatched: v.optional(v.boolean()),

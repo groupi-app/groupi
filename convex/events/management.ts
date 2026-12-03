@@ -1,3 +1,8 @@
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from '../groupEvents/access';
+import { isEventComplete } from './lifecycle';
 import { nextParticipationRevision } from '../events/participationRevision';
 import {
   requireNoEventExclusion,
@@ -317,6 +322,50 @@ export async function joinDiscoverableEventForPerson(
     throw new ConvexError({ code: 'FORBIDDEN', message: 'Event not found' });
   }
 
+  if (event.category === 'GROUP') {
+    const access = await groupEventAccessForPerson(ctx, event, personId);
+    if (
+      !access?.eligible ||
+      !access.groupMembership ||
+      isEventComplete(event, Date.now())
+    )
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Current Group eligibility is required to join this Event.',
+      });
+    const existing = await ctx.db
+      .query('memberships')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', personId).eq('eventId', eventId)
+      )
+      .unique();
+    if (existing) {
+      if (!(await hasCurrentGroupEventParticipation(ctx, event, existing)))
+        throw new ConvexError({
+          code: 'CONFLICT',
+          message:
+            'Previous Event participation cleanup must finish before joining again.',
+        });
+      return {
+        membershipId: existing._id,
+        success: true,
+        role: existing.role,
+        rsvpStatus: existing.rsvpStatus,
+      };
+    }
+    const result = await admitAttendeeForPerson(
+      ctx,
+      personId,
+      eventId,
+      access.groupMembership._id
+    );
+    return {
+      ...result,
+      role: 'ATTENDEE' as const,
+      rsvpStatus: 'PENDING' as const,
+    };
+  }
+
   if (resolveAdmissionPolicy(event) !== 'DIRECT') {
     throw new ConvexError({
       code: 'FORBIDDEN',
@@ -444,7 +493,8 @@ export async function canDiscoverEventForPerson(
 export async function admitAttendeeForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>,
-  eventId: Id<'events'>
+  eventId: Id<'events'>,
+  groupMembershipId?: Id<'groupMemberships'>
 ) {
   await requireNoEventExclusion(ctx, eventId, personId);
   const existing = await ctx.db
@@ -465,6 +515,7 @@ export async function admitAttendeeForPerson(
       eventId,
       personId
     ),
+    ...(groupMembershipId ? { groupMembershipId } : {}),
     personId: personId,
     eventId: eventId,
     role: 'ATTENDEE',

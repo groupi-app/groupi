@@ -172,7 +172,7 @@ export function createEventManagementRoutes() {
       security: [{ apiKey: [] }],
       summary: 'Join a discoverable event',
       description:
-        'Requires Direct admission and current audience eligibility, with block and ban checks; creates Attendee membership with Pending RSVP (joining does not confirm attendance) and dispatches notifications/add-on lifecycle. Not replay-safe.',
+        'Requires Direct admission and current audience eligibility, with block and ban checks; creates Attendee membership with Pending RSVP (joining does not confirm attendance) and dispatches notifications/add-on lifecycle. A Group Event retry with current participation returns the existing membership and RSVP without repeating effects. Independent Event joining retains its existing non-replay-safe behavior.',
       request: { params: EventIdParamSchema },
       responses: {
         ...errors,
@@ -183,8 +183,8 @@ export function createEventManagementRoutes() {
               schema: z.object({
                 membershipId: z.string(),
                 success: z.boolean(),
-                role: z.literal('ATTENDEE'),
-                rsvpStatus: z.literal('PENDING'),
+                role: z.enum(['ORGANIZER', 'MODERATOR', 'ATTENDEE']),
+                rsvpStatus: z.enum(['PENDING', 'YES', 'MAYBE', 'NO']),
               }),
             },
           },
