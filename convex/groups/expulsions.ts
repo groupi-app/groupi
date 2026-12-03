@@ -1,3 +1,4 @@
+import { groupEventAccessForPerson } from '../groupEvents/access';
 import { invalidateGroupDiscordEnrollment } from '../groupDiscord/eligibility';
 import { recordGroupMembershipDeparture } from '../groupEvents/departures';
 import { paginationResultValidator } from 'convex/server';
@@ -55,6 +56,24 @@ export const expulsionResult = v.object({
     )
   ),
 });
+async function requireGroupEventManagerDemotion(
+  ctx: MutationCtx,
+  groupId: Id<'groups'>,
+  personId: Id<'persons'>
+) {
+  const membership = await membershipFor(ctx, groupId, personId);
+  if (!membership || membership.role === 'MEMBER') return;
+  for await (const event of ctx.db
+    .query('events')
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
+    if (event.category === 'GROUP' && !isEventComplete(event, Date.now()))
+      operationError(
+        'PROTECTED_GROUP_MANAGER',
+        'Resolve the Group manager role before coordinated expulsion.'
+      );
+  }
+}
+
 /** Additional audited community policy. Ordinary removal and bans retain independent semantics. */
 export async function expelForPerson(
   ctx: MutationCtx,
@@ -80,6 +99,7 @@ export async function expelForPerson(
     operationError('RECIPIENT_UNAVAILABLE', 'This person is unavailable.');
   if (group.ownerId === input.personId)
     operationError('PROTECTED_OWNER', 'Transfer Group ownership first.');
+  await requireGroupEventManagerDemotion(ctx, input.groupId, input.personId);
 
   const existing = await ctx.db
     .query('communityExclusions')
@@ -293,6 +313,7 @@ export async function resolveForPerson(
   const record = await currentExclusion(ctx, input);
   if (group.ownerId === input.personId)
     operationError('PROTECTED_OWNER', 'Transfer Group ownership first.');
+  await requireGroupEventManagerDemotion(ctx, input.groupId, input.personId);
   // Captured IDs remain applicable even after audience withdrawal. Reconcile current links too.
   const eventIds = [...record.eventIds];
   for await (const link of ctx.db
@@ -315,6 +336,14 @@ export async function resolveForPerson(
     }
     if (isEventComplete(event, now)) {
       events.push({ eventId, state: 'preserved' });
+      continue;
+    }
+    if (
+      (await groupEventAccessForPerson(ctx, event, input.personId))?.isManager
+    ) {
+      const code = 'PROTECTED_GROUP_MANAGER';
+      conflicts.push({ eventId, code });
+      events.push({ eventId, state: 'blocked', code });
       continue;
     }
     const target = await ctx.db
