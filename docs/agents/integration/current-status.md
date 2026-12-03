@@ -2,6 +2,34 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Groups specification continuation (2026-12-03)
+
+Private Invite Lists #254 and its inline editor task #258 are closed. The
+authenticated Chromium check on staging frontend `c763b6d2` exercised the
+actual reload confirmation at 1440 and 390 pixels. The Android 16 touch run
+verified Save, Save and use, dirty Back, and absence of invitation writes.
+TalkBack spoke editor and discard transitions, restored focus to the retained
+draft after Keep Editing, and returned to From list after Discard and Save.
+
+The #261 applicant-label patch is local at `1e47f64c`. All 732 native tests
+passed. An exact Android build on the test backend spoke the applicant's name
+in the Approve and Decline controls. Release-note approval and integration are
+pending for this patch.
+
+The #404 implementation at `c763b6d2` passed 204 focused Convex, SDK, web and
+native tests. Independent standards and spec reviews found no additional
+confirmed source defects. The [acceptance crosswalk](https://github.com/groupi-app/groupi/issues/413#issuecomment-7393588456)
+records the remaining controlled Discord checks. They require an ordinary
+consenting Discord account, which is currently unavailable.
+
+The #401 local branch `codex/groups-spec-integration` starts at `c763b6d2` on
+`test`. It contains the accepted ADR, category and creation policy foundation,
+current participation authority, explicit Join, discussion and legacy
+invitation boundaries, and the first deletion and reopen guards. The category
+remains gated while the rest of guest and historical participation, authority
+projections, cross-client integration, and authenticated release checks are
+completed.
+
 ## Cover photo upload candidate — 2026-12-02
 
 Based on `main` at `e48327b05b4f1cbae16f44e843f168db0d437b4e`. Web cover photo

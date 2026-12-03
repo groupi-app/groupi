@@ -69,8 +69,8 @@ A Group can own Group Events and be an audience for Independent Events.
 _Avoid_: Team, squad, invite list
 
 **Group member**:
-A person admitted to a Group. Group membership is independent of membership
-or an RSVP response for any individual event.
+A person admitted to a Group. Admission does not enroll them in an Event or
+record an Event RSVP.
 
 **Group owner**:
 The single Group member responsible for its settings, management roles,
