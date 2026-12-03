@@ -41,6 +41,14 @@ export async function guardEventReactivation(
   const event = await ctx.db.get(eventId);
   if (!event)
     throw new ConvexError({ code: 'NOT_FOUND', message: 'Event not found.' });
+  if (
+    event.category === 'GROUP' &&
+    (!event.groupId || !(await ctx.db.get(event.groupId)))
+  )
+    throw new ConvexError({
+      code: 'CONFLICT',
+      message: 'An Event cannot reopen after its owning Group is deleted.',
+    });
   if (event.completedAt !== undefined && !explicit)
     throw new ConvexError({
       code: 'CONFLICT',

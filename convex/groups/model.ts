@@ -1,4 +1,5 @@
 import { handBackConnection } from '../groupDiscord/teardown';
+import { isEventComplete } from '../events/lifecycle';
 import { isGroupExcludedForPerson } from './exclusions';
 import { anonymizeAudienceActor } from '../groupEventAudiences/cleanup';
 import { canShare } from '../groupEventAudiences/model';
@@ -160,6 +161,16 @@ export async function remove(
   acknowledgeDiscordHandback = false
 ) {
   await requireOwner(ctx, groupId, personId);
+  const now = Date.now();
+  for await (const event of ctx.db
+    .query('events')
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
+    if (event.category === 'GROUP' && !isEventComplete(event, now))
+      fail(
+        'CONFLICT',
+        'Resolve active Group Events before deleting this Group.'
+      );
+  }
   await handBackConnection(
     ctx,
     groupId,
