@@ -224,7 +224,7 @@ describe('Invitation management and recipient boundaries', () => {
       invitee.auth.mutation(api.eventInvites.mutations.acceptEventInvite, {
         inviteId: personInvite.inviteId,
       })
-    ).rejects.toThrow('recipient-bound');
+    ).rejects.toThrow('FORBIDDEN');
     expect(
       await organizer.auth.query(api.invites.queries.getEventInvites, {
         eventId,
