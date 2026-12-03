@@ -86,7 +86,7 @@
     "globals": "^16.4.0",
     "husky": "^9.1.7",
     "lint-staged": "^16.2.6",
-    "next-devtools-mcp": "^0.2.3",
+    "next-devtools-mcp": "0.3.0",
     "prettier": "^3.6.2",
     "sharp": "^0.35.5",
     "tsconfig-paths": "^4.2.0",
@@ -108,8 +108,14 @@
       "@types/react": "19.2.14",
       "@types/react-dom": "19.2.2",
       "react-native-webview": "13.16.0",
-      "minimatch": ">=10.0.0",
-      "rollup": ">=4.59.0"
+      "minimatch@>=3.0.0 <3.1.5": "3.1.5",
+      "minimatch@>=9.0.0 <9.0.9": "9.0.9",
+      "minimatch@>=10.0.0 <10.2.6": "10.2.6",
+      "rollup": ">=4.59.0",
+      "joi@>=17.1.1 <17.13.9": "17.13.9",
+      "node-forge@>=1.0.0 <1.4.3": "1.4.3",
+      "follow-redirects@>=1.16.0 <1.16.2": "1.16.2",
+      "glob@>=13.0.0 <13.0.7": "13.0.7"
     },
     "patchedDependencies": {
       "@better-auth/kysely-adapter@1.6.13": "patches/@better-auth__kysely-adapter@1.6.13.patch",
