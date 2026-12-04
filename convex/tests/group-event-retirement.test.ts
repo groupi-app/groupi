@@ -80,6 +80,44 @@ it('retires old participation before a fresh explicit Join without restoring RSV
   ).toMatchObject({ membershipId: joined.membershipId, rsvpStatus: 'PENDING' });
 });
 
+it('blocks stale availability after Group rejoin before Event cleanup', async () => {
+  const f = await fixture();
+  const eventId = f.event.eventId;
+  await f.t.run(async ctx => {
+    const dateId = await ctx.db.insert('potentialDateTimes', {
+      eventId,
+      dateTime: Date.now() + 60_000,
+    });
+    await ctx.db.insert('availabilities', {
+      membershipId: f.joined.membershipId,
+      potentialDateTimeId: dateId,
+      status: 'YES',
+    });
+  });
+  await f.member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+    groupId: f.groupId,
+  });
+  await f.joinGroup();
+  expect(
+    await f.t.run(ctx => ctx.db.get(f.joined.membershipId))
+  ).not.toBeNull();
+  await expect(
+    f.member.auth.query(api.availability.queries.getEventAvailabilityData, {
+      eventId,
+    })
+  ).rejects.toThrow();
+  await expect(
+    f.member.auth.query(api.availability.queries.getEventPotentialDates, {
+      eventId,
+    })
+  ).rejects.toThrow();
+  const owner = await f.owner.auth.query(
+    api.availability.queries.getEventAvailabilityData,
+    { eventId }
+  );
+  expect(owner.potentialDateTimes[0].availabilities).toEqual([]);
+});
+
 it('preserves completed history across cursor pages when registrations share a wall-clock timestamp', async () => {
   const f = await fixture();
   const now = Date.now();

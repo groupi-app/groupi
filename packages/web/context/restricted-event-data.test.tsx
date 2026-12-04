@@ -17,8 +17,9 @@ vi.mock('@/convex/_generated/api', () => ({
   },
 }));
 vi.mock('@/hooks/convex', async () => import('@/hooks/convex/use-events'));
+const { useAvailability } = vi.hoisted(() => ({ useAvailability: vi.fn() }));
 vi.mock('@/hooks/convex/use-availability', () => ({
-  useEventAvailabilityDataWithSkip: () => ({}),
+  useEventAvailabilityDataWithSkip: useAvailability,
 }));
 vi.mock('@/hooks/convex/use-posts', () => ({
   usePostDetailWithSkip: () => undefined,
@@ -68,6 +69,7 @@ beforeEach(() => {
   role = 'ATTENDEE';
   headerLoading = false;
   derivedManager = false;
+  useAvailability.mockClear().mockReturnValue({});
   vi.mocked(useQuery).mockImplementation((query, args = undefined) => {
     if (args === 'skip') return undefined;
     if (String(query) === 'header')
@@ -110,6 +112,7 @@ it('renders the authorized Group manager detail and roster without personal part
   expect(screen.getByText('Discussion')).toBeInTheDocument();
   expect(screen.queryByText('Your details')).not.toBeInTheDocument();
   expect(screen.getByText('Roster ready')).toBeInTheDocument();
+  expect(useAvailability).toHaveBeenLastCalledWith(null);
 });
 it('renders joined event participant features without querying a restricted roster or loading forever', () => {
   render(
@@ -126,6 +129,7 @@ it('renders joined event participant features without querying a restricted rost
   expect(screen.getByText('Restricted roster')).toBeInTheDocument();
   expect(screen.queryByText('Roster')).not.toBeInTheDocument();
   expect(screen.queryByText('Loading event')).not.toBeInTheDocument();
+  expect(useAvailability).toHaveBeenLastCalledWith('event-1');
 });
 it('waits for permissions and drops roster data when permission is revoked', () => {
   headerLoading = true;

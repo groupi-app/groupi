@@ -17,33 +17,32 @@ export function createGroupEventGuestHooks<Api extends GuestApi>(
   api: Api,
   hooks: { useQuery: typeof useQuery; useMutation: typeof useMutation }
 ) {
-  const refs = api.invites.groupGuestManagement;
   function useGroupEventGuests(
     args: FunctionArgs<Api['invites']['groupGuestManagement']['list']> | 'skip'
   ) {
     return hooks.useQuery<Api['invites']['groupGuestManagement']['list']>(
-      refs.list,
+      api.invites.groupGuestManagement.list,
       args
     );
   }
   function useSetGroupEventGuestPolicy() {
     return hooks.useMutation<
       Api['invites']['groupGuestManagement']['setPolicy']
-    >(refs.setPolicy);
+    >(api.invites.groupGuestManagement.setPolicy);
   }
   function useSendGroupEventGuestInvitation() {
     return hooks.useMutation<Api['invites']['groupGuestManagement']['send']>(
-      refs.send
+      api.invites.groupGuestManagement.send
     );
   }
   function useRevokeGroupEventGuestInvitation() {
     return hooks.useMutation<Api['invites']['groupGuestManagement']['revoke']>(
-      refs.revoke
+      api.invites.groupGuestManagement.revoke
     );
   }
   function useRetryGroupEventGuestInvitation() {
     return hooks.useMutation<Api['invites']['groupGuestManagement']['retry']>(
-      refs.retry
+      api.invites.groupGuestManagement.retry
     );
   }
   return {

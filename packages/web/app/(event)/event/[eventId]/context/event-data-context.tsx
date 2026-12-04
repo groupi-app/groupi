@@ -102,10 +102,10 @@ export function EventDataProvider({
   const headerData = useEventHeaderData(eventIdTyped);
   const membersData = useEventAttendeesData(eventIdTyped);
 
-  // Always fetch availability data - skipping based on pathname caused
-  // production-only issues where client-side navigation didn't update
-  // the pathname check correctly, leaving the query permanently skipped.
-  const availabilityData = useEventAvailabilityDataWithSkip(eventIdTyped);
+  const hasParticipation = headerData?.userMembership != null;
+  const availabilityData = useEventAvailabilityDataWithSkip(
+    hasParticipation ? eventIdTyped : null
+  );
 
   // Use GlobalUserContext instead of separate useCurrentUser query
   // This eliminates 1 duplicate query since GlobalUserProvider already fetches user data
@@ -144,7 +144,8 @@ export function EventDataProvider({
   // Compute loading states
   const isHeaderLoading = headerData === undefined;
   const isMembersLoading = membersData === undefined;
-  const isAvailabilityLoading = availabilityData === undefined;
+  const isAvailabilityLoading =
+    isHeaderLoading || (hasParticipation && availabilityData === undefined);
   // Use GlobalUserContext loading state instead of checking currentUser === undefined
   const isCurrentUserLoading = isGlobalUserLoading;
   const isPostLoading = Boolean(postId && postDetailData === undefined);
