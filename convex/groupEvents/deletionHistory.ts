@@ -92,10 +92,16 @@ export async function removeDeletedGroupHistoryForEvent(
 ) {
   const event = await ctx.db.get(eventId);
   if (!event?.groupId || event.groupDeletedAt === undefined) return;
+  const groupId = event.groupId;
+  const first = await ctx.db
+    .query('groupEventHistoryRestrictions')
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))
+    .first();
+  if (!first) return;
   await ctx.scheduler.runAfter(
     0,
     internal.groupEvents.deletionHistory.cleanupGroup,
-    { groupId: event.groupId }
+    { groupId }
   );
 }
 
@@ -136,6 +142,11 @@ export async function queueDeletedGroupHistoryCleanupForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>
 ) {
+  const first = await ctx.db
+    .query('groupEventHistoryRestrictions')
+    .withIndex('by_personId', q => q.eq('personId', personId))
+    .first();
+  if (!first) return;
   await ctx.scheduler.runAfter(
     0,
     internal.groupEvents.deletionHistory.cleanupPerson,
