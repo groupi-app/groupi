@@ -299,6 +299,7 @@ import type * as groupEvents_access from "../groupEvents/access.js";
 import type * as groupEvents_admissionBridge from "../groupEvents/admissionBridge.js";
 import type * as groupEvents_contracts from "../groupEvents/contracts.js";
 import type * as groupEvents_creation from "../groupEvents/creation.js";
+import type * as groupEvents_deletionHistory from "../groupEvents/deletionHistory.js";
 import type * as groupEvents_departures from "../groupEvents/departures.js";
 import type * as groupEvents_discovery from "../groupEvents/discovery.js";
 import type * as groupEvents_guestAcceptance from "../groupEvents/guestAcceptance.js";
@@ -781,6 +782,7 @@ declare const fullApi: ApiFromModules<{
   "groupEvents/admissionBridge": typeof groupEvents_admissionBridge;
   "groupEvents/contracts": typeof groupEvents_contracts;
   "groupEvents/creation": typeof groupEvents_creation;
+  "groupEvents/deletionHistory": typeof groupEvents_deletionHistory;
   "groupEvents/departures": typeof groupEvents_departures;
   "groupEvents/discovery": typeof groupEvents_discovery;
   "groupEvents/guestAcceptance": typeof groupEvents_guestAcceptance;

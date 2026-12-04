@@ -1,5 +1,9 @@
 import { ConvexError, v } from 'convex/values';
-import { internalMutation, type QueryCtx } from '../_generated/server';
+import {
+  internalMutation,
+  type MutationCtx,
+  type QueryCtx,
+} from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import {
   groupEventAccessForPerson,
