@@ -18,15 +18,16 @@ export default function EventSettingsPage(props: {
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
   const { headerData } = useEventData();
   const headerReady = Boolean(headerData);
+  const isGroupEvent = headerData?.event.category === 'GROUP';
   const canManageGuests =
-    headerData?.event.category === 'GROUP' &&
-    headerData.effectiveRole === 'ORGANIZER';
+    isGroupEvent && headerData.effectiveRole === 'ORGANIZER';
   const personalRole = headerData?.userMembership?.role;
   const personalManager =
     personalRole === 'ORGANIZER' || personalRole === 'MODERATOR';
-  const navItems = getEventSettingsNav(eventId, canManageGuests).filter(
-    item => personalManager || item.title === 'External guests'
-  );
+  const navItems = getEventSettingsNav(eventId, {
+    isGroupEvent,
+    canManageGuests,
+  }).filter(item => personalManager || item.title === 'External guests');
 
   useEffect(() => {
     const checkMobile = () => {

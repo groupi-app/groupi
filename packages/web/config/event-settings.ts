@@ -1,4 +1,7 @@
-export function getEventSettingsNav(eventId: string, canManageGuests = false) {
+export function getEventSettingsNav(
+  eventId: string,
+  { canManageGuests = false, isGroupEvent = false } = {}
+) {
   const items = [
     {
       title: 'Details',
@@ -37,5 +40,7 @@ export function getEventSettingsNav(eventId: string, canManageGuests = false) {
       href: `/event/${eventId}/settings/guests`,
       icon: 'people' as const,
     });
-  return items;
+  return isGroupEvent
+    ? items.filter(item => !['Ownership', 'Applications'].includes(item.title))
+    : items;
 }

@@ -115,6 +115,8 @@ export default function EditEventScreen() {
   }
 
   const role = headerData.userMembership.role;
+  const canChangeVisibility =
+    role === 'ORGANIZER' && headerData.event?.category !== 'GROUP';
   const canEdit = role === 'ORGANIZER' || role === 'MODERATOR';
 
   if (!canEdit) {
@@ -166,7 +168,7 @@ export default function EditEventScreen() {
         title: title.trim(),
         description: description.trim(),
         location: location.trim(),
-        ...(role === 'ORGANIZER' ? { visibility } : {}),
+        ...(canChangeVisibility ? { visibility } : {}),
         ...(imageStorageId !== undefined ? { imageStorageId } : {}),
         ...(focalPointChanged ? { imageFocalPoint } : {}),
       });
@@ -252,7 +254,7 @@ export default function EditEventScreen() {
               onChangeText={setLocation}
             />
 
-            {role === 'ORGANIZER' ? (
+            {canChangeVisibility ? (
               <View>
                 <Text className='mb-1.5 text-sm font-medium text-foreground'>
                   Visibility

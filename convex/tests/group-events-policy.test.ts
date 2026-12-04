@@ -149,6 +149,12 @@ it('keeps Group eligibility and derived manager authority distinct from particip
     namedRole: null,
     membershipId: null,
   });
+  await expect(
+    owner.auth.query(api.events.queries.getSettings, { eventId })
+  ).resolves.toMatchObject({
+    role: 'ORGANIZER',
+    audiences: { friendsShared: null, canManageEvent: false, groups: [] },
+  });
   expect(
     await member.auth.query(api.groupEvents.queries.getEventContext, {
       eventId,

@@ -87,6 +87,7 @@ export default function EventSettingsScreen() {
   }
 
   const isOrganizer = role === 'ORGANIZER';
+  const isGroupEvent = headerData.event.category === 'GROUP';
   const personalRole = headerData.userMembership?.role;
   const personalManager =
     personalRole === 'ORGANIZER' || personalRole === 'MODERATOR';
@@ -94,7 +95,7 @@ export default function EventSettingsScreen() {
   return (
     <DetailScreenTemplate title='Event Settings'>
       <View className='overflow-hidden rounded-card border border-border bg-card'>
-        {(headerData.event.category === 'GROUP' && isOrganizer
+        {(isGroupEvent && isOrganizer
           ? [
               ...SETTINGS,
               {
@@ -107,7 +108,16 @@ export default function EventSettingsScreen() {
           : SETTINGS
         )
           .filter(item => personalManager || item.key === 'guests')
+          .filter(
+            item =>
+              !isGroupEvent ||
+              !['admission', 'applications', 'sharing'].includes(item.key)
+          )
           .map((item, index, items) => {
+            const description =
+              isGroupEvent && item.key === 'details'
+                ? 'Title, description, location, and cover image'
+                : item.description;
             const disabled = Boolean(
               'organizerOnly' in item && item.organizerOnly && !isOrganizer
             );
@@ -128,7 +138,7 @@ export default function EventSettingsScreen() {
                 accessibilityHint={
                   disabled
                     ? 'Only the organizer can change this setting'
-                    : item.description
+                    : description
                 }
                 accessibilityState={{ disabled }}
                 className={`flex-row items-center gap-3 px-4 py-4 ${
@@ -143,7 +153,7 @@ export default function EventSettingsScreen() {
                     {item.label}
                   </Text>
                   <Text className='mt-0.5 text-sm text-muted-foreground'>
-                    {disabled ? 'Organizer only' : item.description}
+                    {disabled ? 'Organizer only' : description}
                   </Text>
                 </View>
                 {!disabled ? (
