@@ -4,12 +4,13 @@ import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { accountActive } from '../authorization/model';
 import { operationError } from '../groups/operationReceipts';
-/** Recheck credential and resource scope inside the domain write transaction. */
-export async function requireLegacyWriteCredential(
+/** Recheck credential and resource scope inside the domain transaction. */
+export async function requireLegacyCredential(
   ctx: MutationCtx,
   actorId: Id<'persons'>,
   credentialId: string,
-  resource: 'groups' | 'events' | 'invites'
+  resource: 'groups' | 'events' | 'invites',
+  action: 'read' | 'write' = 'write'
 ) {
   const person = await accountActive(ctx, actorId, Date.now());
   const records = await ctx.runQuery(components.betterAuth.adapter.findMany, {
@@ -30,7 +31,10 @@ export async function requireLegacyWriteCredential(
     try {
       permissions = JSON.parse(key.permissions);
     } catch {
-      operationError('FORBIDDEN', `Current ${resource} write scope required.`);
+      operationError(
+        'FORBIDDEN',
+        `Current ${resource} ${action} scope required.`
+      );
     }
     if (
       !permissions ||
@@ -38,8 +42,20 @@ export async function requireLegacyWriteCredential(
       !Array.isArray((permissions as Record<string, unknown>)[resource]) ||
       !(
         (permissions as Record<string, unknown>)[resource] as unknown[]
-      ).includes('write')
+      ).includes(action)
     )
-      operationError('FORBIDDEN', `Current ${resource} write scope required.`);
+      operationError(
+        'FORBIDDEN',
+        `Current ${resource} ${action} scope required.`
+      );
   }
+}
+
+export async function requireLegacyWriteCredential(
+  ctx: MutationCtx,
+  actorId: Id<'persons'>,
+  credentialId: string,
+  resource: 'groups' | 'events' | 'invites'
+) {
+  return requireLegacyCredential(ctx, actorId, credentialId, resource, 'write');
 }

@@ -60,6 +60,8 @@ from .types import (
     SetThemePreferenceRequest,
     CreateCustomThemeRequest,
     UpdateCustomThemeRequest,
+    GroupGuestManagerList,
+    GroupGuestManagerSend,
     InviteSummary,
     InvitePublic,
     GroupEventGuestPreview,
@@ -114,6 +116,7 @@ from .types import (
     Object8747d622a8ab,
     Object0c58cdddeef8,
     Object7388a1973d88,
+    Objectcb76ab481031,
     Objecta48e04e60c19,
     Object164e3c15c12f,
     Object2b515a5f875d,
@@ -356,6 +359,10 @@ from .types import (
     Object3b39eec5432f,
     Objectdbdbd17de31d,
     Object9e77b95ad3bf,
+    Object7625fe562caf,
+    Object4be4d8df39e5,
+    Objectfdd90527ede3,
+    Object51207e03ec04,
     Object731c934869a4,
     Objecta640a0ba8b43,
     Object9022e42a11be,
@@ -367,7 +374,6 @@ from .types import (
     Object99130a4c6676,
     Objectfa7a7c11cfbb,
     Object4f3c5a171fbb,
-    Object4be4d8df39e5,
     Objected266440fefc,
     Object69a2ba95f89c,
     Object56c24524625c,
@@ -1459,6 +1465,25 @@ class Groupi(Transport):
     def delete_custom_theme(self, *, path=None, query=None, body=None, idempotency_key=None):
         """Delete custom theme."""
         return self.request('DELETE', '/themes/{themeId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def list_group_event_guest_invitations(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """List named Group Event guest invitations."""
+        return self.request('GET', '/invites/group-events/{eventId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def list_group_event_guest_invitations_items(self, *, path=None, query=None, max_pages=10000):
+        return self.iterate('/invites/group-events/{eventId}', path=path, query=query, adapter={'items': 'page', 'cursor': 'continueCursor', 'done': 'isDone'}, max_pages=max_pages)
+
+    def send_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Send named Group Event guest invitation."""
+        return self.request('POST', '/invites/group-events/{eventId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def retry_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Retry named Group guest invitation delivery."""
+        return self.request('POST', '/invites/group-events/{eventId}/{inviteId}/retry', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def revoke_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Revoke named Group Event guest invitation."""
+        return self.request('DELETE', '/invites/group-events/{eventId}/{inviteId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
 
     def list_link_and_email_invites(self, *, path=None, query=None, body=None, idempotency_key=None):
         """List link and email invites."""
@@ -2618,6 +2643,25 @@ class AsyncGroupi(AsyncTransport):
     async def delete_custom_theme(self, **kwargs):
         """Delete custom theme."""
         return await self.request('DELETE', '/themes/{themeId}', **kwargs)
+
+    def list_group_event_guest_invitations_items(self, **kwargs):
+        return self.iterate('/invites/group-events/{eventId}', adapter={'items': 'page', 'cursor': 'continueCursor', 'done': 'isDone'}, **kwargs)
+
+    async def list_group_event_guest_invitations(self, **kwargs):
+        """List named Group Event guest invitations."""
+        return await self.request('GET', '/invites/group-events/{eventId}', **kwargs)
+
+    async def send_group_event_guest_invitation(self, **kwargs):
+        """Send named Group Event guest invitation."""
+        return await self.request('POST', '/invites/group-events/{eventId}', **kwargs)
+
+    async def retry_group_event_guest_invitation(self, **kwargs):
+        """Retry named Group guest invitation delivery."""
+        return await self.request('POST', '/invites/group-events/{eventId}/{inviteId}/retry', **kwargs)
+
+    async def revoke_group_event_guest_invitation(self, **kwargs):
+        """Revoke named Group Event guest invitation."""
+        return await self.request('DELETE', '/invites/group-events/{eventId}/{inviteId}', **kwargs)
 
     def list_link_and_email_invites_items(self, **kwargs):
         return self.iterate('/events/{eventId}/invites', adapter={'items': 'items', 'cursor': 'nextCursor', 'mode': 'cursor'}, **kwargs)

@@ -7,9 +7,14 @@ import {
 import { createTestInstance } from '../../../convex/tests/test_helpers';
 import { Groupi } from '../src/index.js';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it('uses explicit recipient-bound SDK methods while keeping generic preview and Event read scope separate', async () => {
+  vi.useFakeTimers();
   const t = createTestInstance();
   registerBetterAuth(t);
   const owner = await createAuthAccount(t, 'sdk-guest-owner');
@@ -89,4 +94,56 @@ it('uses explicit recipient-bound SDK methods while keeping generic preview and 
   await expect(
     client.getEvent({ path: { eventId: event.eventId } })
   ).rejects.toMatchObject({ status: 403 });
+  const managerKey = 'grp_sdk_guest_manager';
+  const managerHash = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(managerKey)
+  );
+  await t.mutation(components.betterAuth.adapter.create, {
+    input: {
+      model: 'apikey',
+      data: {
+        userId: owner.user._id,
+        key: Buffer.from(managerHash).toString('base64url'),
+        enabled: true,
+        permissions: JSON.stringify({ invites: ['read', 'write'] }),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    },
+  });
+  const managerClient = new Groupi({
+    instance: 'https://some.convex.site',
+    credential: { type: 'apiKey', key: managerKey },
+    retries: 0,
+  });
+  const send = {
+    path: { eventId: event.eventId },
+    body: { email: 'sdk-new-guest@example.com' },
+  };
+  const delivery = await managerClient.sendGroupEventGuestInvitation(send, {
+    idempotencyKey: 'sdk-guest-manager',
+  });
+  expect(
+    await managerClient.sendGroupEventGuestInvitation(send, {
+      idempotencyKey: 'sdk-guest-manager',
+    })
+  ).toEqual(delivery);
+  const page = await managerClient.listGroupEventGuestInvitations({
+    path: { eventId: event.eventId },
+    query: { limit: 20 },
+  });
+  expect(
+    page.page.find(row => row.inviteId === delivery.inviteId)
+  ).toMatchObject({ email: 'sdk-new-guest@example.com', delivery: 'QUEUED' });
+  expect(JSON.stringify(page)).not.toContain('token');
+  const target = {
+    path: { eventId: event.eventId, inviteId: delivery.inviteId },
+  };
+  expect(await managerClient.retryGroupEventGuestInvitation(target)).toEqual({
+    requested: true,
+  });
+  expect(await managerClient.revokeGroupEventGuestInvitation(target)).toEqual({
+    revoked: true,
+  });
 });

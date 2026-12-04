@@ -1283,6 +1283,19 @@ export type UpdateCustomThemeRequest = {
   mode?: 'light' | 'dark';
   tokenOverrides?: TokenOverrides;
 };
+export type GroupGuestManagerList = {
+  enabled: boolean;
+  canInvite: boolean;
+  page: Array<{
+    inviteId: string;
+    email: string;
+    status: string;
+    delivery: string | null;
+  }>;
+  isDone: boolean;
+  continueCursor: string;
+};
+export type GroupGuestManagerSend = { email: string; expiresAt?: number };
 export type InviteSummary = {
   id: string;
   eventId: string;
@@ -8882,6 +8895,41 @@ export class Groupi {
     input: { path: { themeId: string } },
     options?: RequestOptions
   ): Promise<null>;
+  /** List named Group Event guest invitations */
+  listGroupEventGuestInvitations(
+    input: {
+      path: { eventId: string };
+      query?: { limit?: number; cursor?: string };
+    },
+    options?: RequestOptions
+  ): Promise<GroupGuestManagerList>;
+  listGroupEventGuestInvitationsItems(
+    input: {
+      path: { eventId: string };
+      query?: { limit?: number; cursor?: string };
+    },
+    options?: RequestOptions
+  ): AsyncIterable<{
+    inviteId: string;
+    email: string;
+    status: string;
+    delivery: string | null;
+  }>;
+  /** Send named Group Event guest invitation */
+  sendGroupEventGuestInvitation(
+    input: { path: { eventId: string }; body: GroupGuestManagerSend },
+    options?: RequestOptions
+  ): Promise<{ inviteId: string }>;
+  /** Retry named Group guest invitation delivery */
+  retryGroupEventGuestInvitation(
+    input: { path: { eventId: string; inviteId: string } },
+    options?: RequestOptions
+  ): Promise<{ requested: true }>;
+  /** Revoke named Group Event guest invitation */
+  revokeGroupEventGuestInvitation(
+    input: { path: { eventId: string; inviteId: string } },
+    options?: RequestOptions
+  ): Promise<{ revoked: true }>;
   /** List link and email invites */
   listLinkAndEmailInvites(
     input: {

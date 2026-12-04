@@ -1,9 +1,9 @@
 {
-  "openapiSha256": "5150a7cd33c8921a095b89ebc40f8a7e525a60962449caf921d61a51d8c76707",
-  "documentedOperations": 259,
-  "generatedOperations": 257,
+  "openapiSha256": "f10e7da44025f3e93e81b9bdf02ad3421142220e3134ca1bf1549742d79d379e",
+  "documentedOperations": 263,
+  "generatedOperations": 261,
   "transportAdapters": 2,
-  "schemaTypes": 85,
+  "schemaTypes": 87,
   "unknownOperationTypes": [],
   "unknownSchemaTypes": [],
   "nonDomainOpaqueFields": [

@@ -255,5 +255,9 @@
   "POST /groups/{groupId}/coordinated-expulsions/{personId}/reinstate": "reinstateCommunityMember",
   "GET /groups/{groupId}/discord": "readOwnGroupDiscordStatus",
   "POST /groups/{groupId}/discord/connect": "beginOwnGroupDiscordConnect",
-  "PUT /events/{eventId}/group-guest-policy": "setGroupEventGuestPolicy"
+  "PUT /events/{eventId}/group-guest-policy": "setGroupEventGuestPolicy",
+  "GET /invites/group-events/{eventId}": "listGroupEventGuestInvitations",
+  "POST /invites/group-events/{eventId}": "sendGroupEventGuestInvitation",
+  "POST /invites/group-events/{eventId}/{inviteId}/retry": "retryGroupEventGuestInvitation",
+  "DELETE /invites/group-events/{eventId}/{inviteId}": "revokeGroupEventGuestInvitation"
 }

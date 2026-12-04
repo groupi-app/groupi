@@ -137,3 +137,22 @@ client.setGroupEventGuestPolicy({
   // @ts-expect-error guest policy is an explicit boolean
   body: { enabled: 'false' },
 });
+client
+  .listGroupEventGuestInvitations({
+    path: { eventId: 'event' },
+    query: { limit: 20 },
+  })
+  .then(result => result.page.map(row => row.email));
+client.sendGroupEventGuestInvitation(
+  {
+    path: { eventId: 'event' },
+    body: { email: 'guest@example.com' },
+  },
+  { idempotencyKey: 'stable' }
+);
+client.retryGroupEventGuestInvitation({
+  path: { eventId: 'event', inviteId: 'invite' },
+});
+client.revokeGroupEventGuestInvitation({
+  path: { eventId: 'event', inviteId: 'invite' },
+});

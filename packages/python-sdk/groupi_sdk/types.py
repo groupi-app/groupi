@@ -341,6 +341,17 @@ class UpdateCustomThemeRequest(TypedDict):
     mode: NotRequired[Literal['light', 'dark']]
     tokenOverrides: NotRequired[TokenOverrides]
 
+class GroupGuestManagerList(TypedDict):
+    enabled: bool
+    canInvite: bool
+    page: list[Objectcb76ab481031]
+    isDone: bool
+    continueCursor: str
+
+class GroupGuestManagerSend(TypedDict):
+    email: str
+    expiresAt: NotRequired[float]
+
 class InviteSummary(TypedDict):
     id: str
     eventId: str
@@ -610,6 +621,12 @@ class Object7388a1973d88(TypedDict):
     text: NotRequired[Object76f39dd7d1f8]
     status: NotRequired[Object8747d622a8ab]
     shadow: NotRequired[Object0c58cdddeef8]
+
+class Objectcb76ab481031(TypedDict):
+    inviteId: str
+    email: str
+    status: str
+    delivery: str | None
 
 class Objecta48e04e60c19(TypedDict):
     state: Literal['UNAVAILABLE']
@@ -1986,6 +2003,20 @@ class Objectdbdbd17de31d(TypedDict):
 class Object9e77b95ad3bf(TypedDict):
     themeId: str
 
+class Object7625fe562caf(TypedDict):
+    limit: NotRequired[int]
+    cursor: NotRequired[str]
+
+class Object4be4d8df39e5(TypedDict):
+    inviteId: str
+
+class Objectfdd90527ede3(TypedDict):
+    requested: Literal[True]
+
+class Object51207e03ec04(TypedDict):
+    eventId: str
+    inviteId: str
+
 class Object731c934869a4(TypedDict):
     items: list[InviteSummary]
     nextCursor: str | None
@@ -2045,9 +2076,6 @@ class Objectfa7a7c11cfbb(TypedDict):
 
 class Object4f3c5a171fbb(TypedDict):
     queuedCount: float
-
-class Object4be4d8df39e5(TypedDict):
-    inviteId: str
 
 class Objected266440fefc(TypedDict):
     name: NotRequired[str]

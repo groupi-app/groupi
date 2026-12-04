@@ -7,10 +7,14 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from '../_generated/server';
 import { requireAuth } from '../auth';
 import { isEventComplete } from '../events/lifecycle';
-import { requireGuestManager } from './groupGuestInvitations';
+import {
+  requireGuestManager,
+  issueGuestInvitationForPerson,
+} from './groupGuestInvitations';
 import { bindGuestRecipientForPerson } from './groupGuestRecipients';
 
 const fiveMinutes = 5 * 60 * 1000;
@@ -44,63 +48,79 @@ async function canSend(
   ).bound;
 }
 
+export const guestManagementListResult = v.object({
+  enabled: v.boolean(),
+  canInvite: v.boolean(),
+  page: v.array(
+    v.object({
+      inviteId: v.id('groupEventGuestInvites'),
+      email: v.string(),
+      status: v.string(),
+      delivery: v.union(v.string(), v.null()),
+    })
+  ),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+});
+
+export async function listGuestInvitationsForPerson(
+  ctx: QueryCtx | MutationCtx,
+  personId: Id<'persons'>,
+  eventId: Id<'events'>,
+  paginationOpts: { numItems: number; cursor: string | null }
+) {
+  const event = await requireGuestManager(ctx, eventId, personId);
+  const now = Date.now();
+  const result = await ctx.db
+    .query('groupEventGuestInvites')
+    .withIndex('by_event', q => q.eq('eventId', eventId))
+    .order('desc')
+    .paginate({
+      ...paginationOpts,
+      numItems: Math.min(paginationOpts.numItems, 50),
+    });
+  const enabled = event.allowExternalGuests ?? false;
+  const canInvite = enabled && !isEventComplete(event, now);
+  return {
+    enabled,
+    canInvite,
+    isDone: result.isDone,
+    continueCursor: result.continueCursor,
+    page: result.page.map(invite => {
+      let status = 'PENDING';
+      if (invite.revokedAt !== undefined) status = 'REVOKED';
+      else if (invite.acceptedAt !== undefined) status = 'ACCEPTED';
+      else if (
+        !canInvite ||
+        invite.policyEpoch !== (event.guestPolicyEpoch ?? 0) ||
+        (invite.invitationEpoch ?? 0) !== (event.guestInvitationEpoch ?? 0) ||
+        (invite.expiresAt !== undefined && invite.expiresAt <= now)
+      )
+        status = 'UNAVAILABLE';
+      return {
+        inviteId: invite._id,
+        email: invite.recipientEmail,
+        status,
+        delivery: invite.delivery?.state ?? null,
+      };
+    }),
+  };
+}
+
 export const list = query({
   args: {
     eventId: v.id('events'),
     paginationOpts: paginationOptsValidator,
   },
-  returns: v.object({
-    enabled: v.boolean(),
-    canInvite: v.boolean(),
-    page: v.array(
-      v.object({
-        inviteId: v.id('groupEventGuestInvites'),
-        email: v.string(),
-        status: v.string(),
-        delivery: v.union(v.string(), v.null()),
-      })
-    ),
-    isDone: v.boolean(),
-    continueCursor: v.string(),
-  }),
+  returns: guestManagementListResult,
   handler: async (ctx, { eventId, paginationOpts }) => {
     const { person } = await requireAuth(ctx);
-    const event = await requireGuestManager(ctx, eventId, person._id);
-    const now = Date.now();
-    const result = await ctx.db
-      .query('groupEventGuestInvites')
-      .withIndex('by_event', q => q.eq('eventId', eventId))
-      .order('desc')
-      .paginate({
-        ...paginationOpts,
-        numItems: Math.min(paginationOpts.numItems, 50),
-      });
-    const enabled = event.allowExternalGuests ?? false;
-    const canInvite = enabled && !isEventComplete(event, now);
-    return {
-      enabled,
-      canInvite,
-      isDone: result.isDone,
-      continueCursor: result.continueCursor,
-      page: result.page.map(invite => {
-        let status = 'PENDING';
-        if (invite.revokedAt !== undefined) status = 'REVOKED';
-        else if (invite.acceptedAt !== undefined) status = 'ACCEPTED';
-        else if (
-          !canInvite ||
-          invite.policyEpoch !== (event.guestPolicyEpoch ?? 0) ||
-          (invite.invitationEpoch ?? 0) !== (event.guestInvitationEpoch ?? 0) ||
-          (invite.expiresAt !== undefined && invite.expiresAt <= now)
-        )
-          status = 'UNAVAILABLE';
-        return {
-          inviteId: invite._id,
-          email: invite.recipientEmail,
-          status,
-          delivery: invite.delivery?.state ?? null,
-        };
-      }),
-    };
+    return listGuestInvitationsForPerson(
+      ctx,
+      person._id,
+      eventId,
+      paginationOpts
+    );
   },
 });
 
@@ -135,6 +155,32 @@ export const revoke = mutation({
   },
 });
 
+export async function sendGuestInvitationForPerson(
+  ctx: MutationCtx,
+  personId: Id<'persons'>,
+  args: {
+    eventId: Id<'events'>;
+    email: string;
+    operationId: string;
+    expiresAt?: number;
+  }
+): Promise<Id<'groupEventGuestInvites'>> {
+  const { inviteId } = await issueGuestInvitationForPerson(ctx, {
+    ...args,
+    personId,
+  });
+  const invite = await ctx.db.get(inviteId);
+  const event = await ctx.db.get(args.eventId);
+  if (!invite || !event || !(await canSend(ctx, event, invite, Date.now())))
+    throw new ConvexError({
+      code: 'INVITE_UNAVAILABLE',
+      message:
+        'This invitation is no longer available. Create a new invitation.',
+    });
+  if (!invite.delivery) await queue(ctx, invite);
+  return inviteId;
+}
+
 export const send = mutation({
   args: {
     eventId: v.id('events'),
@@ -145,18 +191,7 @@ export const send = mutation({
   returns: v.id('groupEventGuestInvites'),
   handler: async (ctx, args): Promise<Id<'groupEventGuestInvites'>> => {
     const { person } = await requireAuth(ctx);
-    const { inviteId } = await ctx.runMutation(
-      internal.invites.groupGuestInvitations.issue,
-      { ...args, personId: person._id }
-    );
-    const invite = await ctx.db.get(inviteId);
-    const event = await ctx.db.get(args.eventId);
-    if (!invite || !event || !(await canSend(ctx, event, invite, Date.now())))
-      throw new ConvexError(
-        'This invitation is no longer available. Create a new invitation.'
-      );
-    if (!invite.delivery) await queue(ctx, invite);
-    return inviteId;
+    return sendGuestInvitationForPerson(ctx, person._id, args);
   },
 });
 
@@ -179,6 +214,42 @@ async function queue(ctx: MutationCtx, invite: Doc<'groupEventGuestInvites'>) {
   );
 }
 
+export async function retryGuestInvitationForPerson(
+  ctx: MutationCtx,
+  personId: Id<'persons'>,
+  eventId: Id<'events'>,
+  inviteId: Id<'groupEventGuestInvites'>
+): Promise<null> {
+  const event = await requireGuestManager(ctx, eventId, personId);
+  const invite = await ctx.db.get(inviteId);
+  const now = Date.now();
+  if (
+    !invite ||
+    invite.eventId !== eventId ||
+    !(await canSend(ctx, event, invite, now))
+  )
+    throw new ConvexError({
+      code: 'INVITE_UNAVAILABLE',
+      message: 'This invitation is no longer available.',
+    });
+  const delivery = invite.delivery;
+  if (!delivery || delivery.state === 'SENT' || delivery.state === 'QUEUED')
+    return null;
+  if (delivery.state === 'SENDING' && now - delivery.updatedAt < fiveMinutes)
+    throw new ConvexError({
+      code: 'CONFLICT',
+      message: 'Delivery is still in progress. Try again in a few minutes.',
+    });
+  if (now - delivery.firstQueuedAt >= safeRetryWindow)
+    throw new ConvexError({
+      code: 'CONFLICT',
+      message:
+        'The delivery retry window ended. Check provider delivery before sending another invitation.',
+    });
+  await queue(ctx, invite);
+  return null;
+}
+
 export const retry = mutation({
   args: {
     eventId: v.id('events'),
@@ -187,28 +258,7 @@ export const retry = mutation({
   returns: v.null(),
   handler: async (ctx, { eventId, inviteId }) => {
     const { person } = await requireAuth(ctx);
-    const event = await requireGuestManager(ctx, eventId, person._id);
-    const invite = await ctx.db.get(inviteId);
-    const now = Date.now();
-    if (
-      !invite ||
-      invite.eventId !== eventId ||
-      !(await canSend(ctx, event, invite, now))
-    )
-      throw new ConvexError('This invitation is no longer available.');
-    const delivery = invite.delivery;
-    if (!delivery || delivery.state === 'SENT' || delivery.state === 'QUEUED')
-      return null;
-    if (delivery.state === 'SENDING' && now - delivery.updatedAt < fiveMinutes)
-      throw new ConvexError(
-        'Delivery is still in progress. Try again in a few minutes.'
-      );
-    if (now - delivery.firstQueuedAt >= safeRetryWindow)
-      throw new ConvexError(
-        'The delivery retry window ended. Check provider delivery before sending another invitation.'
-      );
-    await queue(ctx, invite);
-    return null;
+    return retryGuestInvitationForPerson(ctx, person._id, eventId, inviteId);
   },
 });
 

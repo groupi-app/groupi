@@ -140,3 +140,24 @@ export const GroupEventGuestAcceptanceSchema = z
     rsvpStatus: RsvpStatusSchema,
   })
   .openapi('GroupEventGuestAcceptance');
+
+export const GroupGuestManagerListSchema = z
+  .object({
+    enabled: z.boolean(),
+    canInvite: z.boolean(),
+    page: z.array(
+      z.object({
+        inviteId: z.string(),
+        email: z.string(),
+        status: z.string(),
+        delivery: z.string().nullable(),
+      })
+    ),
+    isDone: z.boolean(),
+    continueCursor: z.string(),
+  })
+  .openapi('GroupGuestManagerList');
+export const GroupGuestManagerSendSchema = z
+  .object({ email: z.string().email(), expiresAt: z.number().optional() })
+  .strict()
+  .openapi('GroupGuestManagerSend');

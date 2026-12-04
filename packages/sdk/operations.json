@@ -1740,6 +1740,39 @@
   },
   {
     "paging": {
+      "items": "page",
+      "cursor": "continueCursor",
+      "done": "isDone",
+      "itemType": "{ \"inviteId\": string; \"email\": string; \"status\": string; \"delivery\": string | null }"
+    },
+    "name": "listGroupEventGuestInvitations",
+    "method": "GET",
+    "path": "/invites/group-events/{eventId}",
+    "summary": "List named Group Event guest invitations"
+  },
+  {
+    "paging": null,
+    "name": "sendGroupEventGuestInvitation",
+    "method": "POST",
+    "path": "/invites/group-events/{eventId}",
+    "summary": "Send named Group Event guest invitation"
+  },
+  {
+    "paging": null,
+    "name": "retryGroupEventGuestInvitation",
+    "method": "POST",
+    "path": "/invites/group-events/{eventId}/{inviteId}/retry",
+    "summary": "Retry named Group guest invitation delivery"
+  },
+  {
+    "paging": null,
+    "name": "revokeGroupEventGuestInvitation",
+    "method": "DELETE",
+    "path": "/invites/group-events/{eventId}/{inviteId}",
+    "summary": "Revoke named Group Event guest invitation"
+  },
+  {
+    "paging": {
       "items": "items",
       "cursor": "nextCursor",
       "itemType": "InviteSummary"

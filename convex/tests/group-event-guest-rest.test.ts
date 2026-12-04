@@ -283,4 +283,24 @@ it('keeps scoped human, Integration and delegated actors outside the Group guest
       expect(response.status).toBe(403);
       expect(await response.json()).not.toHaveProperty('event');
     }
+  for (const header of headers) {
+    for (const [path, method] of [
+      [`/invites/group-events/${event.eventId}`, 'GET'],
+      [`/invites/group-events/${event.eventId}`, 'POST'],
+      [
+        `/invites/group-events/${event.eventId}/${invitation.inviteId}`,
+        'DELETE',
+      ],
+      [
+        `/invites/group-events/${event.eventId}/${invitation.inviteId}/retry`,
+        'POST',
+      ],
+    ] as const) {
+      const response = await f.t.fetch('/api/v2' + path, {
+        method,
+        headers: header,
+      });
+      expect(response.status).toBe(403);
+    }
+  }
 });
