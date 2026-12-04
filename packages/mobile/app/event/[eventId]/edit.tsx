@@ -114,7 +114,7 @@ export default function EditEventScreen() {
     );
   }
 
-  const role = headerData.userMembership.role;
+  const role = headerData.effectiveRole ?? headerData.userMembership?.role;
   const canChangeVisibility =
     role === 'ORGANIZER' && headerData.event?.category !== 'GROUP';
   const canEdit = role === 'ORGANIZER' || role === 'MODERATOR';

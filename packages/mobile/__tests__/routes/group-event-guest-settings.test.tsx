@@ -59,6 +59,7 @@ vi.mock('../../src/hooks/use-group-event-guests', () => ({
   useRetryGroupEventGuestInvitation: () => state.retry,
 }));
 import { GroupEventGuestSettingsScreen } from '../../src/components/events/group-event-guest-settings';
+import EventSettingsScreen from '../../app/event/[eventId]/settings';
 beforeEach(() => {
   vi.clearAllMocks();
   state.header = {
@@ -73,6 +74,24 @@ function button(view: ReturnType<typeof renderer.create>, label: string) {
       node.type === 'Pressable' && node.props.accessibilityLabel === label
   )[0];
 }
+it('gives a Group manager the applicable settings without Event attendance', async () => {
+  let view: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    view = renderer.create(createElement(EventSettingsScreen));
+  });
+  for (const label of [
+    'Details',
+    'Date & Time',
+    'Add-ons',
+    'Permissions',
+    'External guests',
+  ])
+    expect(button(view, label)).toBeDefined();
+  for (const label of ['Admission', 'Review applications', 'Event audiences'])
+    expect(button(view, label)).toBeUndefined();
+  await act(async () => view.unmount());
+});
+
 it('allows a derived manager and requires named confirmation for disabling and revoke', async () => {
   const alert = vi.spyOn(Alert, 'alert');
   let view: ReturnType<typeof renderer.create>;

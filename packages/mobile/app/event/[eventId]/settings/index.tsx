@@ -88,9 +88,6 @@ export default function EventSettingsScreen() {
 
   const isOrganizer = role === 'ORGANIZER';
   const isGroupEvent = headerData.event.category === 'GROUP';
-  const personalRole = headerData.userMembership?.role;
-  const personalManager =
-    personalRole === 'ORGANIZER' || personalRole === 'MODERATOR';
 
   return (
     <DetailScreenTemplate title='Event Settings'>
@@ -107,7 +104,6 @@ export default function EventSettingsScreen() {
             ]
           : SETTINGS
         )
-          .filter(item => personalManager || item.key === 'guests')
           .filter(
             item =>
               !isGroupEvent ||

@@ -21,13 +21,10 @@ export function EventSettingsNav({ eventId }: EventSettingsNavProps) {
   const isGroupEvent = headerData?.event.category === 'GROUP';
   const canManageGuests =
     isGroupEvent && headerData.effectiveRole === 'ORGANIZER';
-  const personalRole = headerData?.userMembership?.role;
-  const personalManager =
-    personalRole === 'ORGANIZER' || personalRole === 'MODERATOR';
   const navItems = getEventSettingsNav(eventId, {
     isGroupEvent,
     canManageGuests,
-  }).filter(item => personalManager || item.title === 'External guests');
+  });
 
   return (
     <>

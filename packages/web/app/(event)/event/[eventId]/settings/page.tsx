@@ -21,13 +21,10 @@ export default function EventSettingsPage(props: {
   const isGroupEvent = headerData?.event.category === 'GROUP';
   const canManageGuests =
     isGroupEvent && headerData.effectiveRole === 'ORGANIZER';
-  const personalRole = headerData?.userMembership?.role;
-  const personalManager =
-    personalRole === 'ORGANIZER' || personalRole === 'MODERATOR';
   const navItems = getEventSettingsNav(eventId, {
     isGroupEvent,
     canManageGuests,
-  }).filter(item => personalManager || item.title === 'External guests');
+  });
 
   useEffect(() => {
     const checkMobile = () => {
@@ -35,9 +32,7 @@ export default function EventSettingsPage(props: {
       setIsMobile(isSmallScreen);
 
       if (!isSmallScreen && headerReady) {
-        router.replace(
-          `/event/${eventId}/settings/${!personalManager && canManageGuests ? 'guests' : 'details'}`
-        );
+        router.replace(`/event/${eventId}/settings/details`);
       }
     };
 
@@ -47,7 +42,7 @@ export default function EventSettingsPage(props: {
     return () => {
       window.removeEventListener('resize', checkMobile);
     };
-  }, [router, eventId, personalManager, canManageGuests, headerReady]);
+  }, [router, eventId, headerReady]);
 
   if (isMobile === null || !isMobile) {
     return null;
@@ -83,11 +78,9 @@ export default function EventSettingsPage(props: {
           );
         })}
       </nav>
-      {personalManager && (
-        <div className='mt-6'>
-          <EventDeleteCard />
-        </div>
-      )}
+      <div className='mt-6'>
+        <EventDeleteCard />
+      </div>
     </SettingsPageTemplate>
   );
 }

@@ -125,7 +125,7 @@ export default function ManageAddonsScreen() {
   }>();
   const eventId = eventIdParam as Id<'events'>;
   const header = useEventHeader(eventId);
-  const role = header?.userMembership?.role;
+  const role = header?.effectiveRole ?? header?.userMembership?.role;
   const canManage = role === 'ORGANIZER' || role === 'MODERATOR';
   const addons = useQuery(
     api.addons.queries.getEventAddons,
