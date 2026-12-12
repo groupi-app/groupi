@@ -6,6 +6,7 @@ import { GroupApplicationSettings } from '@/components/organisms/group-applicati
 import { GroupApplications } from '@/components/organisms/group-applications';
 import { GroupMemberRoster } from '@/components/organisms/group-member-roster';
 import { GroupEventSharingPolicy } from '@/components/organisms/group-event-sharing-policy';
+import { GroupEventCreationPolicy } from './group-event-creation-policy';
 export function GroupAdmissionsSettings({
   groupId,
 }: {
@@ -32,6 +33,7 @@ export function GroupAdmissionsSettings({
               groupId={groupId}
               initialPolicy={group.eventSharingPolicy}
             />
+            <GroupEventCreationPolicy key={groupId} groupId={groupId} />
           </>
         )}
         {group.canManageMembers && (

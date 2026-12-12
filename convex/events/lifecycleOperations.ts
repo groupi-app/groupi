@@ -14,7 +14,11 @@ import { requireAuth } from '../auth';
 import { accountActive } from '../authorization/model';
 import { requireWriteRole } from './writes';
 import { eventViewer } from './attendance';
-import { guardEventReactivation, isEventComplete } from './lifecycle';
+import {
+  guardEventReactivation,
+  isEventComplete,
+  retirePendingGuestInvitationsOnReactivation,
+} from './lifecycle';
 import {
   chooseEventDateForPerson,
   resetEventDateForPerson,
@@ -177,6 +181,7 @@ export async function setLifecycleForPerson(
       updatedAt: Math.max(now, event.updatedAt + 1),
     });
   }
+  await retirePendingGuestInvitationsOnReactivation(ctx, event);
   const updated = await ctx.db.get(event._id);
   if (!updated) operationError('NOT_FOUND', 'Event not found.');
   const result: Infer<typeof resultValidator> = {

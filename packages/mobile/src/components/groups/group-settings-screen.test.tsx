@@ -54,6 +54,9 @@ vi.mock('./group-application-settings', () => ({
 vi.mock('./group-event-sharing-policy', () => ({
   GroupEventSharingPolicy: 'EventSharingPolicy',
 }));
+vi.mock('./group-event-creation-policy', () => ({
+  GroupEventCreationPolicy: 'EventCreationPolicy',
+}));
 vi.mock('./group-form', () => ({ GroupForm: 'GroupForm' }));
 vi.mock('./group-ordinary-forms', () => ({
   GroupFormPolicy: 'GroupFormPolicy',
@@ -77,7 +80,10 @@ import LegacyPollPolicyRoute from '../../../app/groups/[groupId]/polls/policy';
 import GroupAddonsRoute from '../../../app/groups/[groupId]/settings/addons';
 import GroupContentRoute from '../../../app/groups/[groupId]/settings/content';
 import GroupSettingsRoute from '../../../app/groups/[groupId]/settings/index';
-import { GroupSettingsSection } from './group-settings-screen';
+import {
+  GroupAdmissionsSettingsScreen,
+  GroupSettingsSection,
+} from './group-settings-screen';
 
 beforeEach(() => {
   state.group.canManageRoles = false;
@@ -157,6 +163,20 @@ it('retains the management lists for moderators and hides owner-only policies', 
   );
   expect(content.some(row => String(row.type).endsWith('Policy'))).toBe(false);
 });
+
+it.each([true, false])(
+  'shows the creation policy only in owner Admissions settings (owner: %s)',
+  owner => {
+    state.group.canManageRoles = owner;
+    const screen = GroupAdmissionsSettingsScreen() as ReactElement<{
+      settings: ReactNode;
+    }>;
+    const controls = elements(screen.props.settings);
+    expect(controls.some(row => row.type === 'EventCreationPolicy')).toBe(
+      owner
+    );
+  }
+);
 
 it.each([
   ['Forms', LegacyFormsRoute],

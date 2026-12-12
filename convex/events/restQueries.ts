@@ -1,13 +1,16 @@
-import {
-  requireNoEventExclusion,
-  isEventExcludedForPerson,
-} from '../groups/exclusions';
+import { getOrComputeMemberCount } from '../lib/memberCount';
+import { isEventExcludedForPerson } from '../groups/exclusions';
+import { groupEventAccessForPerson } from '../groupEvents/access';
 import type { QueryCtx } from '../_generated/server';
 import { reminderOffsetValidator } from './writes';
 import { internalQuery } from '../_generated/server';
 import { ConvexError, v } from 'convex/values';
-import { Id } from '../_generated/dataModel';
-import { getPersonWithUser } from '../auth';
+import type { Doc, Id } from '../_generated/dataModel';
+import {
+  getPersonWithUser,
+  getEventMembershipForPerson,
+  hasEventRoleForPerson,
+} from '../auth';
 
 /**
  * Internal queries and mutations for event routes
@@ -37,6 +40,32 @@ export const eventSummaryValidator = v.object({
   ),
 });
 
+/** Keep source order/cursors while checking Group lifetimes serially across components. */
+async function currentEventSummaryInputs(
+  ctx: QueryCtx,
+  memberships: Doc<'memberships'>[]
+) {
+  const visible = [];
+  for (const membership of memberships) {
+    const event = await ctx.db.get(membership.eventId);
+    if (!event) continue;
+    if (event.category === 'GROUP') {
+      const current = await getEventMembershipForPerson(
+        ctx,
+        event._id,
+        membership.personId
+      );
+      if (current?._id !== membership._id) continue;
+    }
+    const memberCount =
+      event.category === 'GROUP'
+        ? await getOrComputeMemberCount(ctx, event._id, event)
+        : (event.memberCount ?? 0);
+    visible.push({ membership, event, memberCount });
+  }
+  return visible;
+}
+
 export const listUserEvents = internalQuery({
   args: {
     personId: v.id('persons'),
@@ -49,14 +78,11 @@ export const listUserEvents = internalQuery({
       .withIndex('by_person', q => q.eq('personId', personId))
       .collect();
 
+    const summaryInputs = await currentEventSummaryInputs(ctx, memberships);
+
     // Get event data for each membership
     const events = await Promise.all(
-      memberships.map(async membership => {
-        const event = await ctx.db.get(membership.eventId);
-        if (!event) return null;
-
-        const memberCount = event.memberCount ?? 0;
-
+      summaryInputs.map(async ({ membership, event, memberCount }) => {
         // Get image URL
         const imageUrl = event.imageStorageId
           ? await ctx.storage.getUrl(event.imageStorageId)
@@ -130,12 +156,14 @@ export const listUserEventsPage = internalQuery({
       if (nativeCursor !== null) return { error: 'INVALID_CURSOR' as const };
       throw error;
     }
+    const summaryInputs = await currentEventSummaryInputs(ctx, page.page);
     const items = await Promise.all(
-      page.page.map(async membership => {
-        if (await isEventExcludedForPerson(ctx, membership.eventId, personId))
+      summaryInputs.map(async ({ membership, event, memberCount }) => {
+        if (
+          event.category !== 'GROUP' &&
+          (await isEventExcludedForPerson(ctx, membership.eventId, personId))
+        )
           return null;
-        const event = await ctx.db.get(membership.eventId);
-        if (!event) return null;
         return {
           id: event._id,
           title: event.title,
@@ -148,7 +176,7 @@ export const listUserEventsPage = internalQuery({
           chosenEndDateTime: event.chosenEndDateTime ?? null,
           createdAt: event._creationTime,
           updatedAt: event.updatedAt,
-          memberCount: event.memberCount ?? 0,
+          memberCount,
           userRole: membership.role,
           userRsvpStatus: membership.rsvpStatus,
         };
@@ -164,6 +192,23 @@ export const listUserEventsPage = internalQuery({
 });
 
 export const eventDetailValidator = v.object({
+  groupGuestPolicy: v.optional(v.object({ enabled: v.boolean() })),
+  category: v.optional(v.literal('GROUP')),
+  groupId: v.optional(v.id('groups')),
+  viewerAuthority: v.optional(
+    v.object({
+      effectiveRole: v.union(eventSummaryValidator.fields.userRole, v.null()),
+      derivedFromGroup: v.boolean(),
+      participation: v.union(
+        v.object({
+          membershipId: v.id('memberships'),
+          role: eventSummaryValidator.fields.userRole,
+          rsvpStatus: eventSummaryValidator.fields.userRsvpStatus,
+        }),
+        v.null()
+      ),
+    })
+  ),
   id: v.id('events'),
   title: v.string(),
   description: v.union(v.string(), v.null()),
@@ -197,9 +242,50 @@ export const eventDetailValidator = v.object({
     })
   ),
 });
-export async function readEventDetail(ctx: QueryCtx, eventId: Id<'events'>) {
+/** Event-owned association metadata contains no related Group projection. */
+async function groupEventMetadata(
+  ctx: QueryCtx,
+  event: Doc<'events'>,
+  personId?: Id<'persons'>
+) {
+  if (event.category !== 'GROUP' || !event.groupId) return {};
+  const association = { category: 'GROUP' as const, groupId: event.groupId };
+  if (!personId) return association;
+  const membership = await getEventMembershipForPerson(
+    ctx,
+    event._id,
+    personId
+  );
+  const access = await groupEventAccessForPerson(ctx, event, personId);
+  return {
+    ...association,
+    ...(access?.isManager || membership?.role === 'ORGANIZER'
+      ? { groupGuestPolicy: { enabled: event.allowExternalGuests ?? false } }
+      : {}),
+    viewerAuthority: {
+      effectiveRole: access?.isManager
+        ? ('ORGANIZER' as const)
+        : (membership?.role ?? null),
+      derivedFromGroup: access?.isManager ?? false,
+      participation: membership
+        ? {
+            membershipId: membership._id,
+            role: membership.role,
+            rsvpStatus: membership.rsvpStatus,
+          }
+        : null,
+    },
+  };
+}
+export async function readEventDetail(
+  ctx: QueryCtx,
+  eventId: Id<'events'>,
+  personId?: Id<'persons'>
+) {
   const event = await ctx.db.get(eventId);
   if (!event) return null;
+
+  const metadata = await groupEventMetadata(ctx, event, personId);
 
   // Get creator data
   const creatorData = await getPersonWithUser(ctx, event.creatorId);
@@ -214,6 +300,7 @@ export async function readEventDetail(ctx: QueryCtx, eventId: Id<'events'>) {
     .withIndex('by_event', q => q.eq('eventId', event._id))
     .collect();
   return {
+    ...metadata,
     potentialDateTimeOptions: options.map(opt => ({
       id: opt._id,
       start: opt.dateTime,
@@ -249,18 +336,20 @@ export const getEventDetail = internalQuery({
   args: { eventId: v.id('events'), personId: v.id('persons') },
   returns: v.union(eventDetailValidator, v.null()),
   handler: async (ctx, { eventId, personId }) => {
-    await requireNoEventExclusion(ctx, eventId, personId);
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', personId).eq('eventId', eventId)
-      )
-      .first();
-    if (!membership)
+    const event = await ctx.db.get(eventId);
+    const membership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      personId
+    );
+    const manager =
+      event?.category === 'GROUP' &&
+      (await hasEventRoleForPerson(ctx, eventId, personId, 'ORGANIZER'));
+    if (!membership && !manager)
       throw new ConvexError({
         code: 'FORBIDDEN',
         message: 'Event membership required',
       });
-    return readEventDetail(ctx, eventId);
+    return readEventDetail(ctx, eventId, personId);
   },
 });

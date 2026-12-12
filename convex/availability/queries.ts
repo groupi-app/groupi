@@ -1,9 +1,13 @@
-import { requireNoEventExclusion } from '../groups/exclusions';
 import { canViewAttendance, privateNote } from '../events/attendance';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { latestResponses } from './reads';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
-import { requireAuth, getPersonWithUser } from '../auth';
+import {
+  getEventMembershipForPerson,
+  getPersonWithUser,
+  requireAuth,
+} from '../auth';
 
 /**
  * Availability queries for the Convex backend
@@ -24,14 +28,11 @@ export const getEventAvailabilityData = query({
   handler: async (ctx, { eventId }) => {
     // Require authentication and membership
     const { person: currentPerson } = await requireAuth(ctx);
-    await requireNoEventExclusion(ctx, eventId, currentPerson._id);
-
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
+    const userMembership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      currentPerson._id
+    );
 
     if (!userMembership) {
       throw new Error('You are not a member of this event');
@@ -52,10 +53,7 @@ export const getEventAvailabilityData = query({
 
     // Get all memberships for this event
     const memberships = canViewAttendance(event, userMembership)
-      ? await ctx.db
-          .query('memberships')
-          .withIndex('by_event', q => q.eq('eventId', eventId))
-          .collect()
+      ? await getEffectiveEventMemberships(ctx, event)
       : [userMembership];
 
     // Get user data for each member
@@ -142,14 +140,11 @@ export const getEventPotentialDates = query({
   handler: async (ctx, { eventId }) => {
     // Verify access to event
     const { person: currentPerson } = await requireAuth(ctx);
-    await requireNoEventExclusion(ctx, eventId, currentPerson._id);
-
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
+    const membership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      currentPerson._id
+    );
 
     if (!membership) {
       throw new Error('Access denied to this event');

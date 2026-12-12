@@ -1,3 +1,8 @@
+import { requireCreationEligibility } from '../groupEvents/model';
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from '../groupEvents/access';
 import { nextParticipationRevision } from '../events/participationRevision';
 import { requireNoEventExclusion } from '../groups/exclusions';
 import { guardEventReactivation } from './lifecycle';
@@ -54,23 +59,36 @@ export async function requireWriteRole(
   personId: Id<'persons'>,
   minimum: 'MODERATOR' | 'ORGANIZER'
 ) {
-  await requireNoEventExclusion(ctx, eventId, personId);
-  const membership = await ctx.db
+  const event = await ctx.db.get(eventId);
+  if (!event)
+    throw new ConvexError({ code: 'NOT_FOUND', message: 'Event not found.' });
+  const groupAccess = await groupEventAccessForPerson(ctx, event, personId);
+  if (!groupAccess?.isManager)
+    await requireNoEventExclusion(ctx, eventId, personId);
+  const candidate = await ctx.db
     .query('memberships')
     .withIndex('by_person_event', q =>
       q.eq('personId', personId).eq('eventId', eventId)
     )
-    .first();
+    .unique();
+  const membership =
+    candidate &&
+    (await hasCurrentGroupEventParticipation(ctx, event, candidate))
+      ? candidate
+      : null;
+  const role = groupAccess?.isManager
+    ? ('ORGANIZER' as const)
+    : membership?.role;
   if (
-    !membership ||
-    membership.role === 'ATTENDEE' ||
-    (minimum === 'ORGANIZER' && membership.role !== 'ORGANIZER')
+    !role ||
+    role === 'ATTENDEE' ||
+    (minimum === 'ORGANIZER' && role !== 'ORGANIZER')
   )
     throw new ConvexError({
       code: 'FORBIDDEN',
       message: `${minimum} role or higher required for this action.`,
     });
-  return membership;
+  return { role, membership };
 }
 const dateTimeOptionValidator = v.object({
   start: v.string(), // ISO date string
@@ -171,8 +189,12 @@ export async function createEventForPerson(
     addons,
     visibility,
     permissions,
-  }: Infer<typeof createEventArgs>
+  }: Infer<typeof createEventArgs>,
+  owningGroupId?: Id<'groups'>
 ) {
+  const groupMembership = owningGroupId
+    ? await requireCreationEligibility(ctx, owningGroupId, personId)
+    : null;
   if (!(await ctx.db.get(personId)))
     throw eventValidationError('Account not found');
 
@@ -289,6 +311,15 @@ export async function createEventForPerson(
 
   // Create the event
   const eventId = await ctx.db.insert('events', {
+    ...(owningGroupId
+      ? {
+          category: 'GROUP' as const,
+          groupId: owningGroupId,
+          admissionPolicy: 'DIRECT' as const,
+          allowExternalGuests: false,
+          guestPolicyEpoch: 0,
+        }
+      : {}),
     title: title.trim(),
     description: description?.trim() || '',
     location: location?.trim() || '',
@@ -303,13 +334,14 @@ export async function createEventForPerson(
     chosenDateTime: chosenTimestamp,
     chosenEndDateTime: chosenEndTimestamp,
     reminderOffset: reminderOffset,
-    visibility: visibility,
+    visibility: owningGroupId ? 'PRIVATE' : visibility,
     permissions: permissions,
     memberCount: 1,
   });
 
   // Create the creator's membership as ORGANIZER
   const membershipId = await ctx.db.insert('memberships', {
+    ...(groupMembership ? { groupMembershipId: groupMembership._id } : {}),
     participationRevision: await nextParticipationRevision(
       ctx,
       eventId,
@@ -318,7 +350,7 @@ export async function createEventForPerson(
     personId: personId,
     eventId: eventId,
     role: 'ORGANIZER',
-    rsvpStatus: 'YES', // Creator auto-accepts
+    rsvpStatus: owningGroupId ? 'PENDING' : 'YES',
     updatedAt: now,
   });
 
@@ -336,17 +368,18 @@ export async function createEventForPerson(
       })
     );
 
-    // Create "YES" availabilities for the organizer for all date options
-    await Promise.all(
-      potentialDateTimeIds.map(async potentialDateTimeId => {
-        await ctx.db.insert('availabilities', {
-          membershipId: membershipId,
-          potentialDateTimeId: potentialDateTimeId,
-          status: 'YES',
-          updatedAt: now,
-        });
-      })
-    );
+    // Independent Event creation preserves its historical date responses.
+    if (!owningGroupId)
+      await Promise.all(
+        potentialDateTimeIds.map(async potentialDateTimeId => {
+          await ctx.db.insert('availabilities', {
+            membershipId: membershipId,
+            potentialDateTimeId: potentialDateTimeId,
+            status: 'YES',
+            updatedAt: now,
+          });
+        })
+      );
   }
 
   // Get the created event
@@ -459,6 +492,16 @@ export async function updateEventForPerson(
   if (!event) {
     throw eventValidationError('Event not found');
   }
+
+  if (
+    event.category === 'GROUP' &&
+    visibility !== undefined &&
+    visibility !== null &&
+    visibility !== 'PRIVATE'
+  )
+    throw eventValidationError(
+      'Group Events are private to their owning Group and authorized guests.'
+    );
 
   if (
     visibility !== undefined &&
@@ -668,11 +711,12 @@ export async function updatePotentialDateTimesForPerson(
   );
 
   // Create "YES" availabilities for the organizer for all new date options
-  if (organizerMembership) {
+  const attendingOrganizer = organizerMembership.membership;
+  if (attendingOrganizer) {
     await Promise.all(
       newPotentialDateTimeIds.map(async potentialDateTimeId => {
         await ctx.db.insert('availabilities', {
-          membershipId: organizerMembership._id,
+          membershipId: attendingOrganizer._id,
           potentialDateTimeId: potentialDateTimeId,
           status: 'YES',
           updatedAt: now,

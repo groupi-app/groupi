@@ -1,4 +1,5 @@
 'use client';
+import { useEventData } from '../../context';
 
 import { getEventSettingsNav } from '@/config/event-settings';
 import { cn } from '@/lib/utils';
@@ -16,7 +17,14 @@ export function EventSettingsNav({ eventId }: EventSettingsNavProps) {
   const [open, setOpen] = useState(false);
   const [hasTransition, setHasTransition] = useState(false);
   const currentPath = usePathname();
-  const navItems = getEventSettingsNav(eventId);
+  const { headerData } = useEventData();
+  const isGroupEvent = headerData?.event.category === 'GROUP';
+  const canManageGuests =
+    isGroupEvent && headerData.effectiveRole === 'ORGANIZER';
+  const navItems = getEventSettingsNav(eventId, {
+    isGroupEvent,
+    canManageGuests,
+  });
 
   return (
     <>

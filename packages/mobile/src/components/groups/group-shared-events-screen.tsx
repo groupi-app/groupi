@@ -3,6 +3,10 @@ import { Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useCSSVariable } from 'uniwind';
+import {
+  combineGroupUpcomingEvents,
+  type GroupUpcomingEventsCursor,
+} from '@groupi/shared/hooks';
 import type { Id } from 'convex/_generated/dataModel';
 import { DetailScreenTemplate } from '@/components/templates/detail-screen-template';
 import { Text } from '@/components/ui/text';
@@ -10,9 +14,11 @@ import { Button } from '@/components/ui/button';
 import { useActionMenu } from '@/components/ui/action-menu';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
+  useGroupOwnedEvents,
   useGroupSharedEvents,
   useWithdrawGroupEventAudience,
 } from '@/hooks/use-group-event-audiences';
+import { useGroupEventCreationContext } from '@/hooks/use-groups';
 import { GroupEventAudienceBoundary } from './group-event-audience-boundary';
 
 export function GroupSharedEventsScreen() {
@@ -43,11 +49,25 @@ function SharedEvents({
   groupName,
   canCreate,
 }: GroupSharedEventsProps) {
-  const [cursor, setCursor] = useState<string | null>(null);
-  const events = useGroupSharedEvents({
-    groupId,
-    paginationOpts: { cursor, numItems: 10 },
-  });
+  const creation = useGroupEventCreationContext(groupId);
+  const [cursor, setCursor] = useState<GroupUpcomingEventsCursor | null>(null);
+  const owned = useGroupOwnedEvents(
+    cursor?.owned === false
+      ? 'skip'
+      : {
+          groupId,
+          paginationOpts: { cursor: cursor?.owned ?? null, numItems: 10 },
+        }
+  );
+  const shared = useGroupSharedEvents(
+    cursor?.shared === false
+      ? 'skip'
+      : {
+          groupId,
+          paginationOpts: { cursor: cursor?.shared ?? null, numItems: 10 },
+        }
+  );
+  const events = combineGroupUpcomingEvents(owned, shared, cursor);
   const withdraw = useWithdrawGroupEventAudience();
   const { showActionMenu } = useActionMenu();
   const iconColor = String(useCSSVariable('--color-muted-foreground') ?? '');
@@ -95,9 +115,10 @@ function SharedEvents({
         <Text accessibilityRole='header' variant='h4'>
           Upcoming events
         </Text>
-        {canCreate ? (
+        {canCreate || creation?.canCreate ? (
           <Button
             size='sm'
+            accessibilityLabel='Create event'
             onPress={() => router.push(`/groups/${groupId}/create-event`)}
           >
             Create event
@@ -167,7 +188,7 @@ function SharedEvents({
           variant='outline'
           accessibilityLabel='Next Group shared Events page'
           disabled={busy}
-          onPress={() => setCursor(events.continueCursor)}
+          onPress={() => setCursor(events.nextCursor)}
         >
           Next events
         </Button>

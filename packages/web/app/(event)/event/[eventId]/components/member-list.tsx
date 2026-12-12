@@ -58,7 +58,7 @@ export function MemberList({ data, permissions }: MemberListProps) {
 
   const { event, userMembership, userId } = data;
   const members = event.memberships;
-  const userRole = userMembership.role;
+  const userRole = data.effectiveRole ?? userMembership?.role;
   const eventDateTime = event.chosenDateTime
     ? new Date(event.chosenDateTime)
     : null;

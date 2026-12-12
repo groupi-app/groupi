@@ -3,11 +3,12 @@ import type { Id, Doc } from '../_generated/dataModel';
 import { getPersonWithUser } from '../auth';
 import {
   attendanceError,
-  eventViewer,
+  eventAuthorityViewer,
   requireAttendanceVisibility,
   privateNote,
 } from '../events/attendance';
 import { compareAvailabilityRecency } from './model';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 
 export function latestResponses(rows: Doc<'availabilities'>[]) {
   const latest = new Map<Id<'memberships'>, Doc<'availabilities'>>();
@@ -54,7 +55,7 @@ export async function userSummary(ctx: QueryCtx, personId: Id<'persons'>) {
 export async function attendeeSummary(
   ctx: QueryCtx,
   member: Doc<'memberships'>,
-  viewer: Doc<'memberships'>
+  viewer: Pick<Doc<'memberships'>, 'personId' | 'role'>
 ) {
   return {
     id: member._id,
@@ -69,7 +70,7 @@ export async function attendeeSummary(
 export async function availabilitySummary(
   ctx: QueryCtx,
   member: Doc<'memberships'>,
-  viewer: Doc<'memberships'>,
+  viewer: Pick<Doc<'memberships'>, 'personId' | 'role'>,
   option: Id<'potentialDateTimes'>
 ) {
   const response = await readOwnResponse(ctx, member._id, option);
@@ -86,7 +87,7 @@ export async function readGrid(
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {
-  const viewer = await eventViewer(ctx, eventId, personId);
+  const viewer = await eventAuthorityViewer(ctx, eventId, personId);
   requireAttendanceVisibility(viewer);
   const [dates, members] = await Promise.all([
     ctx.db
@@ -94,10 +95,7 @@ export async function readGrid(
       .withIndex('by_event', q => q.eq('eventId', eventId))
       .order('asc')
       .collect(),
-    ctx.db
-      .query('memberships')
-      .withIndex('by_event', q => q.eq('eventId', eventId))
-      .collect(),
+    getEffectiveEventMemberships(ctx, viewer.event),
   ]);
   const memberMap = new Map(members.map(m => [m._id, m]));
   const potentialDates = await Promise.all(
@@ -121,7 +119,7 @@ export async function readGrid(
               membershipId: member._id,
               user,
               status: row.status,
-              note: privateNote(row.note, viewer.membership, member) ?? null,
+              note: privateNote(row.note, viewer, member) ?? null,
             };
           })
         )
@@ -137,7 +135,11 @@ export async function readGrid(
       return { potentialDateTime: dateSummary(date), availabilities, summary };
     })
   );
-  return { eventId, potentialDates, userMembershipId: viewer.membership._id };
+  return {
+    eventId,
+    potentialDates,
+    userMembershipId: viewer.membership?._id ?? null,
+  };
 }
 export function cursorFor(cursor: string | undefined, binding: string) {
   if (!cursor) return null;

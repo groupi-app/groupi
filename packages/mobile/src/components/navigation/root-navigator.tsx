@@ -33,16 +33,22 @@ export function RootNavigator() {
   );
   const hasRoute = rootSegment !== undefined || pathname !== '/';
   if (hasRoute && publicLaunchPath) setPublicLaunchPath(null);
-  const { returnTo, tab } = useGlobalSearchParams<{
+  const { returnTo, tab, kind } = useGlobalSearchParams<{
     returnTo?: string;
     tab?: string;
+    kind?: string;
   }>();
   const decision = getAuthRouteDecision({
     isLoading,
     isAuthenticated,
     needsOnboarding,
     rootSegment,
-    pathname: pathname === '/groups' ? groupsDirectoryPath(tab) : pathname,
+    pathname:
+      pathname === '/groups'
+        ? groupsDirectoryPath(tab)
+        : kind === 'group-guest' && /^\/invite\/[a-zA-Z0-9_-]+$/.test(pathname)
+          ? `${pathname}?kind=group-guest`
+          : pathname,
     returnTo,
   });
 

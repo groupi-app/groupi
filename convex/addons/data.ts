@@ -1,3 +1,5 @@
+import { getEffectiveAddonEntries } from './participationAccess';
+import { getEventMembershipForPerson } from '../auth';
 import { AddonDataSchema } from './schemas';
 import { ConvexError } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
@@ -58,12 +60,7 @@ export async function setAddonDataForPerson(
   }
 
   // Verify membership
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', personId).eq('eventId', eventId)
-    )
-    .first();
+  const membership = await getEventMembershipForPerson(ctx, eventId, personId);
   if (!membership) {
     forbidden('Event membership required: you are not a member of this event');
   }
@@ -86,12 +83,14 @@ export async function setAddonDataForPerson(
   // Validate data size
   validateDataSize(data);
   if (key === `claims:${personId}`) {
-    const entries = await ctx.db
+    let entries = await ctx.db
       .query('addonData')
       .withIndex('by_event_addon', q =>
         q.eq('eventId', eventId).eq('addonType', addonType)
       )
       .collect();
+    const event = await ctx.db.get(eventId);
+    if (event) entries = await getEffectiveAddonEntries(ctx, event, entries);
     for (const item of claimItems(addonType, addonConfig.config)) {
       const requested = (data as Record<string, number>)[item.id] ?? 0;
       const others = entries
@@ -106,6 +105,11 @@ export async function setAddonDataForPerson(
     }
   }
 
+  const event = await ctx.db.get(eventId);
+  const participation =
+    event?.category === 'GROUP' && isOwnedReservedKey
+      ? { membershipId: membership._id }
+      : {};
   const now = Date.now();
 
   // Check for existing entry
@@ -130,6 +134,7 @@ export async function setAddonDataForPerson(
     }
 
     await ctx.db.patch(existing._id, {
+      ...participation,
       data: AddonDataSchema.parse(data),
       ...(isOwnedReservedKey && { createdBy: personId }),
       updatedAt: now,
@@ -141,6 +146,7 @@ export async function setAddonDataForPerson(
       eventId,
       addonType,
       key,
+      ...participation,
       data: AddonDataSchema.parse(data),
       createdBy: personId,
       createdAt: now,
@@ -174,12 +180,7 @@ export async function deleteAddonDataForPerson(
   }: { eventId: Id<'events'>; addonType: string; key: string }
 ) {
   // Verify membership first
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', personId).eq('eventId', eventId)
-    )
-    .first();
+  const membership = await getEventMembershipForPerson(ctx, eventId, personId);
   if (!membership) {
     forbidden('Event membership required: you are not a member of this event');
   }

@@ -15,6 +15,7 @@ import { GroupApplicationSettings } from './group-application-settings';
 import { GroupDiscordConnect } from './group-discord-connect';
 import { GroupDiscordSettings } from './group-discord-settings';
 import { GroupEventSharingPolicy } from './group-event-sharing-policy';
+import { GroupEventCreationPolicy } from './group-event-creation-policy';
 import { GroupForm } from './group-form';
 import { GroupLeaveControl } from './group-leave-control';
 import { GroupOwnershipTransfer } from './group-ownership-transfer';
@@ -246,6 +247,7 @@ export function GroupAdmissionsSettingsScreen() {
               groupId={groupId}
               policy={group.eventSharingPolicy}
             />
+            <GroupEventCreationPolicy key={groupId} groupId={groupId} />
           </>
         ) : null
       }

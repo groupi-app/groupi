@@ -10,6 +10,7 @@ import GroupCreateEventRoute from '../../../app/groups/[groupId]/create-event';
 
 const mocks = vi.hoisted(() => ({
   group: { name: 'Book club', canShareEvents: true },
+  creation: { canCreate: false },
   create: vi.fn(),
 }));
 
@@ -20,6 +21,8 @@ vi.mock('convex/react', () => ({
     if (getFunctionName(query) === 'groups/queries:getGroup') {
       return mocks.group;
     }
+    if (getFunctionName(query) === 'groupEvents/queries:getCreationContext')
+      return mocks.creation;
     throw new Error('Unexpected query in event creation');
   },
   useAction: () => vi.fn(),
@@ -169,6 +172,7 @@ beforeEach(() => {
   });
   vi.mocked(useLocalSearchParams).mockReturnValue({ groupId: 'group-123' });
   mocks.group = { name: 'Book club', canShareEvents: true };
+  mocks.creation = { canCreate: false };
   mocks.create.mockResolvedValue({ eventId: 'event-123' });
 });
 
@@ -275,4 +279,63 @@ it('keeps standalone visibility and date options when creating outside a Group',
   );
   expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('groupId');
   expect(router.replace).toHaveBeenCalledWith('/event/event-123');
+});
+
+it('creates a membership-bound Group Event when only Group creation is allowed', async () => {
+  mocks.group = { name: 'Book club', canShareEvents: false };
+  mocks.creation = { canCreate: true };
+  await mount();
+  expect(seesText('Event Details')).toBe(true);
+  expect(seesText('Private Group Event')).toBe(true);
+  await enterTitle('Members game night');
+  await reachUndatedReview();
+  await press('Create Event');
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      category: 'GROUP',
+      groupId: 'group-123',
+      visibility: 'PRIVATE',
+      title: 'Members game night',
+    })
+  );
+});
+
+it('defaults to Independent Event when both paths are allowed and changes type without losing the title', async () => {
+  mocks.creation = { canCreate: true };
+  await mount();
+  expect(seesText('Event type')).toBe(true);
+  await act(async () => {
+    (titleField().props.onChangeText as (value: string) => void)('Kept draft');
+  });
+  await press('Group Event');
+  expect(titleField().props.value).toBe('Kept draft');
+  expect(seesText('Private Group Event')).toBe(true);
+  await press('Independent Event');
+  expect(titleField().props.value).toBe('Kept draft');
+  expect(seesText('Private Group Event')).toBe(false);
+  await press('Next');
+  await reachUndatedReview();
+  await press('Create Event');
+  expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('category');
+});
+
+it('shows a safe Group creation error and retains the selected Group Event draft', async () => {
+  mocks.creation = { canCreate: true };
+  mocks.group = { name: 'Book club', canShareEvents: false };
+  mocks.create.mockRejectedValueOnce(
+    new ConvexError({ code: 'FORBIDDEN', message: 'Private details' })
+  );
+  await mount();
+  await enterTitle('Members only');
+  await reachUndatedReview();
+  await press('Create Event');
+  expect(
+    seesText(
+      'You no longer have permission to create Group Events for this group.'
+    )
+  ).toBe(true);
+  expect(seesText('Private details')).toBe(false);
+  expect(seesText('Members only')).toBe(true);
+  await press('Create Event');
+  expect(mocks.create.mock.calls[1][0]).toEqual(mocks.create.mock.calls[0][0]);
 });

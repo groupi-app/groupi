@@ -100,7 +100,11 @@ export default function EventMultiDateSettingsScreen() {
     );
   }
 
-  if (!headerData || headerData.userMembership.role !== 'ORGANIZER') {
+  if (
+    !headerData ||
+    (headerData.effectiveRole ?? headerData.userMembership?.role) !==
+      'ORGANIZER'
+  ) {
     return (
       <DetailScreenTemplate title='Poll Attendees'>
         <EmptyState

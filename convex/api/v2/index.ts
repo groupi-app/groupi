@@ -138,6 +138,7 @@ export function createApiV2App(
         [
           'UNAUTHORIZED',
           'VALIDATION_ERROR',
+          'CONFIRMATION_REQUIRED',
           'FORBIDDEN',
           'ONBOARDING_REQUIRED',
           'STALE_REVISION',
@@ -325,6 +326,8 @@ All errors return a consistent JSON format with an appropriate HTTP status code:
         groupQuestionnaire: { version: 2 },
         discussion: { version: 1 },
         eventWrites: { version: 1 },
+        groupEventCreation: { version: 1 },
+        groupEventGuestInvites: { version: 1, policy: true },
         imageWrites: { version: 1 },
         eventManagement: { version: 1, pendingRsvpJoin: true },
         eventTransfers: { version: 1 },

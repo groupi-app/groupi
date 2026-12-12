@@ -30,7 +30,8 @@ export function AttendeesContent() {
   // Redirect if user lacks viewAttendeeList permission
   useEffect(() => {
     if (headerData) {
-      const userRole = headerData.userMembership?.role;
+      const userRole =
+        headerData.effectiveRole ?? headerData.userMembership?.role;
       const perms = headerData.permissions;
       if (userRole && perms && !canViewAttendeeList(userRole, perms)) {
         router.replace(`/event/${eventId}`);
@@ -41,7 +42,8 @@ export function AttendeesContent() {
   useEffect(() => {
     if (headerData && membersData && currentUser && availabilityData) {
       const event = headerData.event;
-      const userRole = headerData.userMembership?.role;
+      const userRole =
+        headerData.effectiveRole ?? headerData.userMembership?.role;
       const hasPollActive = !event?.chosenDateTime;
       const isUserOrganizer = userRole && isOrganizer(userRole);
 
@@ -89,7 +91,7 @@ export function AttendeesContent() {
   }
 
   // Handle case where event not found (userMembership would be null)
-  if (!headerData.userMembership) {
+  if (!headerData.userMembership && !headerData.effectiveRole) {
     return (
       <div className='container max-w-4xl py-4'>
         <div className='text-center py-8'>

@@ -5,7 +5,12 @@ import type { Id } from '../../../_generated/dataModel';
 import { internal } from '../../../_generated/api';
 import { ErrorResponseSchema, EventIdParamSchema } from '../schemas/common';
 import * as schema from '../schemas/invites';
-type Variables = { ctx: ActionCtx; userId: string; personId: string };
+type Variables = {
+  ctx: ActionCtx;
+  userId: string;
+  personId: string;
+  credential: import('../../middleware/auth').CredentialContext;
+};
 const errors = {
   400: {
     description: 'Invalid input',
@@ -28,6 +33,202 @@ export function createInviteRoutes() {
   const app = new OpenAPIHono<{ Variables: Variables }>({
     defaultHook: createValidationHook<{ Variables: Variables }>(),
   });
+  const managerPath = '/invites/group-events/{eventId}';
+  const managerParams = EventIdParamSchema.extend({ inviteId: z.string() });
+  const managerActor = (
+    c: import('hono').Context<{ Variables: Variables }>
+  ) => {
+    const credential = c.get('credential');
+    if (!credential || credential.kind !== 'legacy-api-key')
+      throw new Error('Unsupported Group guest credential');
+    return {
+      personId: c.get('personId') as Id<'persons'>,
+      userId: c.get('userId'),
+      credentialId: credential.credentialId,
+    };
+  };
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: managerPath,
+      tags: ['Invites'],
+      summary: 'List named Group Event guest invitations',
+      description:
+        'Current human manager only; invites read permission required. Paginated records never include invitation tokens.',
+      security: [{ apiKey: [] }],
+      request: {
+        params: EventIdParamSchema,
+        query: z.object({
+          limit: z.coerce.number().int().min(1).max(50).default(20),
+          cursor: z.string().optional(),
+        }),
+      },
+      responses: {
+        200: {
+          description: 'Token-free manager page',
+          content: {
+            'application/json': { schema: schema.GroupGuestManagerListSchema },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      if (c.get('credential')?.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Legacy human credential required.',
+            },
+          },
+          403
+        );
+      const query = c.req.valid('query');
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.list, {
+          ...managerActor(c),
+          eventId: c.req.valid('param').eventId as Id<'events'>,
+          limit: query.limit,
+          cursor: query.cursor ?? null,
+        });
+      return c.json(result, 200);
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: managerPath,
+      tags: ['Invites'],
+      summary: 'Send named Group Event guest invitation',
+      description:
+        'Current human manager only; invites write permission required. Same idempotency key reuses the canonical invitation and delivery attempt.',
+      security: [{ apiKey: [] }],
+      request: {
+        params: EventIdParamSchema,
+        headers: z.object({ 'idempotency-key': z.string().min(1).max(200) }),
+        body: {
+          required: true,
+          content: {
+            'application/json': { schema: schema.GroupGuestManagerSendSchema },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: 'Queued invitation identity without token',
+          content: {
+            'application/json': { schema: z.object({ inviteId: z.string() }) },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      if (c.get('credential')?.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Legacy human credential required.',
+            },
+          },
+          403
+        );
+      const inviteId = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.send, {
+          ...managerActor(c),
+          eventId: c.req.valid('param').eventId as Id<'events'>,
+          ...c.req.valid('json'),
+          operationId: c.req.valid('header')['idempotency-key'],
+        });
+      return c.json({ inviteId }, 200);
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: managerPath + '/{inviteId}/retry',
+      tags: ['Invites'],
+      summary: 'Retry named Group guest invitation delivery',
+      security: [{ apiKey: [] }],
+      request: { params: managerParams },
+      responses: {
+        200: {
+          description: 'Canonical delivery retry checked',
+          content: {
+            'application/json': {
+              schema: z.object({ requested: z.literal(true) }),
+            },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      if (c.get('credential')?.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Legacy human credential required.',
+            },
+          },
+          403
+        );
+      const { eventId, inviteId } = c.req.valid('param');
+      await c.get('ctx').runMutation(internal.invites.groupGuestRest.retry, {
+        ...managerActor(c),
+        eventId: eventId as Id<'events'>,
+        inviteId: inviteId as Id<'groupEventGuestInvites'>,
+      });
+      return c.json({ requested: true as const }, 200);
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'delete',
+      path: managerPath + '/{inviteId}',
+      tags: ['Invites'],
+      summary: 'Revoke named Group Event guest invitation',
+      security: [{ apiKey: [] }],
+      request: { params: managerParams },
+      responses: {
+        200: {
+          description: 'Invitation revoked',
+          content: {
+            'application/json': {
+              schema: z.object({ revoked: z.literal(true) }),
+            },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      if (c.get('credential')?.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Legacy human credential required.',
+            },
+          },
+          403
+        );
+      const { eventId, inviteId } = c.req.valid('param');
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.revoke, {
+          ...managerActor(c),
+          eventId: eventId as Id<'events'>,
+          inviteId: inviteId as Id<'groupEventGuestInvites'>,
+        });
+      return c.json(result, 200);
+    }
+  );
   app.openapi(
     createRoute({
       method: 'get',
@@ -377,6 +578,94 @@ export function createInviteRoutes() {
         }),
         200
       );
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: '/invites/{token}/group-event/verify',
+      tags: ['Invites'],
+      summary: 'Verify own Group Event guest invitation',
+      description:
+        'Requires a current legacy user key with invites write scope. Binds the verified intended recipient before returning essential logistics. Unavailable invitations and other accounts receive neutral state. Verification does not join or change RSVP. Scoped credentials have no supported invitation consent for this operation.',
+      security: [{ apiKey: [] }],
+      request: { params: schema.InviteTokenParamSchema },
+      responses: {
+        200: {
+          description: 'Recipient-safe invitation state',
+          content: {
+            'application/json': { schema: schema.GroupEventGuestPreviewSchema },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      const credential = c.get('credential');
+      if (!credential || credential.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Current invitation write credential required.',
+            },
+          },
+          403
+        );
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.verify, {
+          personId: c.get('personId') as Id<'persons'>,
+          userId: c.get('userId'),
+          credentialId: credential.credentialId,
+          token: c.req.valid('param').token,
+        });
+      return c.json(result, 200);
+    }
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: '/invites/{token}/group-event/accept',
+      tags: ['Invites'],
+      summary: 'Accept own Group Event guest invitation',
+      description:
+        'Requires a current legacy user key with invites write scope and the intended verified recipient. Explicit acceptance joins this Event with Pending RSVP. Repeating an accepted invitation returns current participation without resetting RSVP. No Group membership or additional credential scope is granted. Scoped credentials have no supported invitation consent for this operation.',
+      security: [{ apiKey: [] }],
+      request: { params: schema.InviteTokenParamSchema },
+      responses: {
+        200: {
+          description: 'Current accepted Event participation',
+          content: {
+            'application/json': {
+              schema: schema.GroupEventGuestAcceptanceSchema,
+            },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async c => {
+      const credential = c.get('credential');
+      if (!credential || credential.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Current invitation write credential required.',
+            },
+          },
+          403
+        );
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.accept, {
+          personId: c.get('personId') as Id<'persons'>,
+          userId: c.get('userId'),
+          credentialId: credential.credentialId,
+          token: c.req.valid('param').token,
+        });
+      return c.json(result, 200);
     }
   );
   app.openapi(

@@ -4,7 +4,12 @@ import { setAddonDataForPerson, deleteAddonDataForPerson } from './data';
 import { mutation, type MutationCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
-import { requireAuth, requireEventRole, authComponent } from '../auth';
+import {
+  requireAuth,
+  requireEventRole,
+  getEventMembershipForPerson,
+  authComponent,
+} from '../auth';
 import type { AuthUserId } from '../auth';
 import { getAddonHandler } from './registry';
 import { dispatchSingleAddonLifecycle } from './lifecycle';
@@ -426,12 +431,11 @@ export const toggleAddonOptOut = mutation({
     }
 
     // Check membership
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', person._id).eq('eventId', eventId)
-      )
-      .first();
+    const membership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      person._id
+    );
 
     if (!membership) {
       throw new Error('You are not a member of this event');
@@ -538,12 +542,7 @@ export async function executeFieldActionsForPerson(
   }: { eventId: Id<'events'>; addonType: string; fieldId: string }
 ) {
   // Verify membership
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', personId).eq('eventId', eventId)
-    )
-    .first();
+  const membership = await getEventMembershipForPerson(ctx, eventId, personId);
   if (!membership) {
     throw new Error('You are not a member of this event');
   }

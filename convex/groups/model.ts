@@ -1,4 +1,6 @@
 import { handBackConnection } from '../groupDiscord/teardown';
+import { isEventComplete } from '../events/lifecycle';
+import { recordGroupMembershipDeparture } from '../groupEvents/departures';
 import { isGroupExcludedForPerson } from './exclusions';
 import { anonymizeAudienceActor } from '../groupEventAudiences/cleanup';
 import { canShare } from '../groupEventAudiences/model';
@@ -159,7 +161,25 @@ export async function remove(
   groupId: Id<'groups'>,
   acknowledgeDiscordHandback = false
 ) {
-  await requireOwner(ctx, groupId, personId);
+  const group = await requireOwner(ctx, groupId, personId);
+  const now = Date.now();
+  let preserveEventHistory = false;
+  for await (const event of ctx.db
+    .query('events')
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
+    if (event.category === 'GROUP' && !isEventComplete(event, now))
+      fail(
+        'CONFLICT',
+        'Resolve active Group Events before deleting this Group.'
+      );
+    if (event.category === 'GROUP') {
+      preserveEventHistory = true;
+      await ctx.db.patch(event._id, {
+        formerGroupName: group.name,
+        groupDeletedAt: now,
+      });
+    }
+  }
   await handBackConnection(
     ctx,
     groupId,
@@ -167,7 +187,7 @@ export async function remove(
     acknowledgeDiscordHandback,
     true
   );
-  await cascadeDeleteGroupData(ctx, groupId);
+  await cascadeDeleteGroupData(ctx, groupId, preserveEventHistory);
   return null;
 }
 export async function detail(
@@ -262,6 +282,7 @@ export async function removeGroupMembershipsForPerson(
         memberCount: group.memberCount - 1,
         updatedAt: Date.now(),
       });
+    await recordGroupMembershipDeparture(ctx, membership);
     await ctx.db.delete(membership._id);
   }
 }

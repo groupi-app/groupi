@@ -47,6 +47,7 @@ export interface VisualEventCardProps {
   organizer: OrganizerData;
   /** Additional class names */
   className?: string;
+  historyOnly?: boolean;
 }
 
 // Gradient patterns for events without images
@@ -67,6 +68,7 @@ export function VisualEventCard({
   userRole,
   eventId,
   organizer,
+  historyOnly = false,
   className,
 }: VisualEventCardProps) {
   const now = useLifecycleClock([
@@ -360,18 +362,25 @@ export function VisualEventCard({
 
   const cardContent = (
     <Card treatment='interactive' className='relative group'>
+      {historyOnly && (
+        <p className='px-6 pt-4 text-sm text-muted-foreground'>
+          Read-only history
+        </p>
+      )}
       {/* Action menu button */}
-      <CardActions className='absolute top-2 right-2'>
-        <ActionMenuButton
-          label={`Actions for event ${event.title}`}
-          onClick={handleMoreClick}
-          onContextMenu={handleContextMenu}
-          className='size-8 bg-card/80 backdrop-blur-sm hover:bg-card transition-colors rounded-md flex items-center justify-center'
-          dropdownContent={dropdownContent}
-        >
-          <Icons.more className='size-4' />
-        </ActionMenuButton>
-      </CardActions>
+      {!historyOnly && (
+        <CardActions className='absolute top-2 right-2'>
+          <ActionMenuButton
+            label={`Actions for event ${event.title}`}
+            onClick={handleMoreClick}
+            onContextMenu={handleContextMenu}
+            className='size-8 bg-card/80 backdrop-blur-sm hover:bg-card transition-colors rounded-md flex items-center justify-center'
+            dropdownContent={dropdownContent}
+          >
+            <Icons.more className='size-4' />
+          </ActionMenuButton>
+        </CardActions>
+      )}
 
       <CardAction asChild>
         <Link href={`/event/${eventId}`}>
@@ -516,6 +525,8 @@ export function VisualEventCard({
       </CardAction>
     </Card>
   );
+
+  if (historyOnly) return cardContent;
 
   return (
     <>

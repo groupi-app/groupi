@@ -91,7 +91,11 @@ export default function EventSingleDateSettingsScreen() {
     );
   }
 
-  if (!headerData || headerData.userMembership.role !== 'ORGANIZER') {
+  if (
+    !headerData ||
+    (headerData.effectiveRole ?? headerData.userMembership?.role) !==
+      'ORGANIZER'
+  ) {
     return (
       <DetailScreenTemplate title='Choose a Date'>
         <EmptyState

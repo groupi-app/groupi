@@ -14,7 +14,13 @@ import { useLeaveEvent } from '@/hooks/mutations/use-leave-event';
 import { useState } from 'react';
 import { Id } from '@/convex/_generated/dataModel';
 
-export function LeaveEventDialog({ eventId }: { eventId: Id<'events'> }) {
+export function LeaveEventDialog({
+  eventId,
+  isGroupEvent = false,
+}: {
+  eventId: Id<'events'>;
+  isGroupEvent?: boolean;
+}) {
   const router = useRouter();
   const leaveEvent = useLeaveEvent();
   const [isLeaving, setIsLeaving] = useState(false);
@@ -37,8 +43,9 @@ export function LeaveEventDialog({ eventId }: { eventId: Id<'events'> }) {
       <DialogHeader>
         <DialogTitle>Leave Event?</DialogTitle>
         <DialogDescription>
-          Are you sure you want to leave this event? If you wish to rejoin, you
-          will need to be re-invited.
+          {isGroupEvent
+            ? 'Leave this Event and remove your RSVP and named Event roles? Your Group membership and any Group manager access will stay unchanged.'
+            : 'Are you sure you want to leave this event? If you wish to rejoin, you will need to be re-invited.'}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>

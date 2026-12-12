@@ -18,6 +18,7 @@ import { FocalImage } from '@/components/events/focal-image';
 interface ReviewStepProps {
   onBack: () => void;
   group?: { id: Id<'groups'>; name: string };
+  category?: 'INDEPENDENT' | 'GROUP';
 }
 
 function formatDate(date: Date): string {
@@ -86,7 +87,7 @@ const REMINDER_OFFSET_MS: Record<string, number> = {
   '4_WEEKS': 28 * 24 * 60 * 60 * 1000,
 };
 
-export function ReviewStep({ onBack, group }: ReviewStepProps) {
+export function ReviewStep({ onBack, group, category }: ReviewStepProps) {
   const { formState } = useCreateEventForm();
   const {
     title,
@@ -184,6 +185,9 @@ export function ReviewStep({ onBack, group }: ReviewStepProps) {
         location: location.trim() || undefined,
         visibility: group ? 'PRIVATE' : formState.visibility,
         ...(group ? { groupId: group.id } : {}),
+        ...(group && category === 'GROUP'
+          ? { category: 'GROUP' as const }
+          : {}),
         imageStorageId,
         imageFocalPoint: imageStorageId
           ? (imageFocalPoint ?? undefined)
@@ -212,7 +216,9 @@ export function ReviewStep({ onBack, group }: ReviewStepProps) {
           data.code === 'FORBIDDEN';
         setSubmitError(
           forbidden
-            ? 'You no longer have permission to share events with this group.'
+            ? category === 'GROUP'
+              ? 'You no longer have permission to create Group Events for this group.'
+              : 'You no longer have permission to share events with this group.'
             : 'Could not create the event. Please try again.'
         );
       } else {
@@ -295,7 +301,9 @@ export function ReviewStep({ onBack, group }: ReviewStepProps) {
             />
             <Text className='text-sm text-foreground'>
               {group
-                ? `Shared with ${group.name}`
+                ? category === 'GROUP'
+                  ? `Private Group Event · ${group.name}`
+                  : `Shared with ${group.name}`
                 : formState.visibility === 'PUBLIC'
                   ? 'Public'
                   : formState.visibility === 'FRIENDS'

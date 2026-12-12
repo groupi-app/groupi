@@ -42,7 +42,7 @@ export function useEventHeaderData(eventId: Id<'events'>) {
 export function useEventAttendeesData(eventId: Id<'events'>) {
   const header = useEventHeaderData(eventId);
   const canView = canViewAttendeeList(
-    header?.userMembership?.role,
+    header?.effectiveRole ?? header?.userMembership?.role,
     header?.permissions
   );
   const attendees = useQuery(
@@ -168,6 +168,7 @@ export function useCreateEvent() {
     async (data: {
       title: string;
       groupId?: Id<'groups'>;
+      category?: 'INDEPENDENT' | 'GROUP';
       description?: string;
       location?: string;
       imageStorageId?: string; // Optional cover image storage ID
@@ -189,6 +190,7 @@ export function useCreateEvent() {
       return await createEvent({
         title: data.title,
         ...(data.groupId ? { groupId: data.groupId } : {}),
+        ...(data.category ? { category: data.category } : {}),
         timezone:
           data.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         description: data.description,

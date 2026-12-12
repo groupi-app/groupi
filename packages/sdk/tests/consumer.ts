@@ -11,6 +11,17 @@ const created: Promise<EventCreateResponse> = client.createEvent({
   body: { title: 'Dinner' },
 });
 const events: AsyncIterable<EventSummary> = client.iterateEvents({ limit: 20 });
+client.createEvent({
+  body: {
+    title: 'Community plans',
+    category: 'GROUP',
+    groupId: 'selected-group',
+  },
+});
+client.createEvent({
+  // @ts-expect-error creation categories are a closed public enum
+  body: { title: 'Invalid category', category: 'PUBLIC_GROUP' },
+});
 // @ts-expect-error an event title must be a string
 client.createEvent({ body: { title: 123 } });
 // @ts-expect-error event IDs are explicit path parameters
@@ -101,4 +112,47 @@ client.explicitlyDeleteAGroupAsOwner({
   path: { groupId: 'group' },
   // @ts-expect-error Handback acknowledgement uses the explicit supported query literals.
   query: { acknowledgeDiscordHandback: 'yes' },
+});
+
+client
+  .verifyOwnGroupEventGuestInvitation({ path: { token: 'named-guest-token' } })
+  .then(preview => {
+    if (preview.state === 'READY') return preview.event.title;
+    if (preview.state === 'JOINED') return preview.rsvpStatus;
+    return preview.state;
+  });
+client.acceptOwnGroupEventGuestInvitation({
+  path: { token: 'named-guest-token' },
+});
+client.acceptOwnGroupEventGuestInvitation({
+  // @ts-expect-error a verified recipient is derived from credentials, not a path person ID
+  path: { personId: 'someone-else' },
+});
+client.setGroupEventGuestPolicy({
+  path: { eventId: 'event' },
+  body: { enabled: false, confirmGuestRemoval: true },
+});
+client.setGroupEventGuestPolicy({
+  path: { eventId: 'event' },
+  // @ts-expect-error guest policy is an explicit boolean
+  body: { enabled: 'false' },
+});
+client
+  .listGroupEventGuestInvitations({
+    path: { eventId: 'event' },
+    query: { limit: 20 },
+  })
+  .then(result => result.page.map(row => row.email));
+client.sendGroupEventGuestInvitation(
+  {
+    path: { eventId: 'event' },
+    body: { email: 'guest@example.com' },
+  },
+  { idempotencyKey: 'stable' }
+);
+client.retryGroupEventGuestInvitation({
+  path: { eventId: 'event', inviteId: 'invite' },
+});
+client.revokeGroupEventGuestInvitation({
+  path: { eventId: 'event', inviteId: 'invite' },
 });

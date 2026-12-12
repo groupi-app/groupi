@@ -44,6 +44,7 @@ export function createEventHooks(api: ConvexApi) {
 
 export { createGroupHooks } from './useGroups';
 export { createEventTransferHooks } from './useEventTransfers';
+export { createGroupEventOrganizerHooks } from './useGroupEventOrganizers';
 export { createEventAdmissionHooks } from './useEventAdmission';
 export { createGroupInvitationHooks } from './useGroupInvitations';
 
@@ -64,6 +65,11 @@ export { createAccountResolutionHooks } from './useAccountResolution';
 export { AccountResolutionBoundary } from './account-resolution-boundary';
 
 export { createGroupEventAudienceHooks } from './useGroupEventAudiences';
+export {
+  createGroupUpcomingEventHooks,
+  combineGroupUpcomingEvents,
+} from './useGroupUpcomingEvents';
+export type { GroupUpcomingEventsCursor } from './useGroupUpcomingEvents';
 
 export { createGroupFormHooks } from './useGroupForms';
 export { groupFormTemplates } from '../utils/group-form-templates';
@@ -82,3 +88,11 @@ export { createGroupPostHooks } from './useGroupPosts';
 export { useLifecycleClock } from './useLifecycleClock';
 export { createEventSettingsHooks } from './useEventSettings';
 export { createPostControlHooks } from './usePostControls';
+export {
+  createEventHistoryHooks,
+  isEventHistoryAccessError,
+} from './useEventHistory';
+export {
+  createGroupEventGuestHooks,
+  guestInvitationStatus,
+} from './useGroupEventGuests';

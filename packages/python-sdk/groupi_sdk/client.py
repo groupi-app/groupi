@@ -1,5 +1,7 @@
 from .types import (
     ErrorResponse,
+    GroupGuestPolicyResponse,
+    GroupGuestPolicyRequest,
     EventListResponse,
     EventSummary,
     EventPageResponse,
@@ -58,8 +60,12 @@ from .types import (
     SetThemePreferenceRequest,
     CreateCustomThemeRequest,
     UpdateCustomThemeRequest,
+    GroupGuestManagerList,
+    GroupGuestManagerSend,
     InviteSummary,
     InvitePublic,
+    GroupEventGuestPreview,
+    GroupEventGuestAcceptance,
     InviteListSendResult,
     InviteListSend,
     InviteListDetail,
@@ -84,6 +90,8 @@ from .types import (
     TokenProvider,
     Object3f70f6db216f,
     Object044ce32ee4b4,
+    Object919d2d423820,
+    Objectd0afb52d1c08,
     Objectce98b1903941,
     Object0775184639f6,
     Object4add9dfd0c54,
@@ -108,6 +116,10 @@ from .types import (
     Object8747d622a8ab,
     Object0c58cdddeef8,
     Object7388a1973d88,
+    Objectcb76ab481031,
+    Objecta48e04e60c19,
+    Object164e3c15c12f,
+    Object2b515a5f875d,
     Objecta40edc26256c,
     Object028edd10051b,
     Objectf0baf57f0dd1,
@@ -131,7 +143,7 @@ from .types import (
     Object4a648d6fd5f5,
     Objectf0fd2ef7e5a4,
     Object6bb7463cee3b,
-    Object1d3bbf168039,
+    Object3db123563dcc,
     Objecte5a809dc5829,
     Objectddbcd2fd4c82,
     Object37a4e2d22e60,
@@ -347,6 +359,10 @@ from .types import (
     Object3b39eec5432f,
     Objectdbdbd17de31d,
     Object9e77b95ad3bf,
+    Object7625fe562caf,
+    Object4be4d8df39e5,
+    Objectfdd90527ede3,
+    Object51207e03ec04,
     Object731c934869a4,
     Objecta640a0ba8b43,
     Object9022e42a11be,
@@ -358,7 +374,6 @@ from .types import (
     Object99130a4c6676,
     Objectfa7a7c11cfbb,
     Object4f3c5a171fbb,
-    Object4be4d8df39e5,
     Objected266440fefc,
     Object69a2ba95f89c,
     Object56c24524625c,
@@ -367,11 +382,13 @@ from .types import (
     Object977c52831acc,
     Objectb3ad4a317683,
     Object8ecd2a9b43ab,
+    Objectf986e7b9893b,
     Objectf6ca76572e97,
     Object3cd40e9719f2,
     Object356518753784,
     Objectd3056924d246,
     Object9f4a98fa38c1,
+    Object7b725f73d9f0,
     Object65bba3d62a1c,
     Objecte86accd2d51f,
     Object5b24a1db1824,
@@ -544,6 +561,10 @@ class Groupi(Transport):
     def post_event_applications_application_id_decision(self, *, path=None, query=None, body=None, idempotency_key=None):
         """."""
         return self.request('POST', '/event-applications/{applicationId}/decision', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def set_group_event_guest_policy(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Set Group Event outside guest policy."""
+        return self.request('PUT', '/events/{eventId}/group-guest-policy', path=path, query=query, body=body, idempotency_key=idempotency_key)
 
     def list_events(self, *, path=None, query=None, body=None, idempotency_key=None):
         """List events."""
@@ -1445,6 +1466,25 @@ class Groupi(Transport):
         """Delete custom theme."""
         return self.request('DELETE', '/themes/{themeId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
 
+    def list_group_event_guest_invitations(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """List named Group Event guest invitations."""
+        return self.request('GET', '/invites/group-events/{eventId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def list_group_event_guest_invitations_items(self, *, path=None, query=None, max_pages=10000):
+        return self.iterate('/invites/group-events/{eventId}', path=path, query=query, adapter={'items': 'page', 'cursor': 'continueCursor', 'done': 'isDone'}, max_pages=max_pages)
+
+    def send_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Send named Group Event guest invitation."""
+        return self.request('POST', '/invites/group-events/{eventId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def retry_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Retry named Group guest invitation delivery."""
+        return self.request('POST', '/invites/group-events/{eventId}/{inviteId}/retry', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def revoke_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Revoke named Group Event guest invitation."""
+        return self.request('DELETE', '/invites/group-events/{eventId}/{inviteId}', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
     def list_link_and_email_invites(self, *, path=None, query=None, body=None, idempotency_key=None):
         """List link and email invites."""
         return self.request('GET', '/events/{eventId}/invites', path=path, query=query, body=body, idempotency_key=idempotency_key)
@@ -1490,6 +1530,14 @@ class Groupi(Transport):
     def accept_bearer_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
         """Accept bearer invitation."""
         return self.request('POST', '/invites/{token}/accept', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def verify_own_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Verify own Group Event guest invitation."""
+        return self.request('POST', '/invites/{token}/group-event/verify', path=path, query=query, body=body, idempotency_key=idempotency_key)
+
+    def accept_own_group_event_guest_invitation(self, *, path=None, query=None, body=None, idempotency_key=None):
+        """Accept own Group Event guest invitation."""
+        return self.request('POST', '/invites/{token}/group-event/accept', path=path, query=query, body=body, idempotency_key=idempotency_key)
 
     def list_username_invitations_member_invites(self, *, path=None, query=None, body=None, idempotency_key=None):
         """List username invitations."""
@@ -1691,6 +1739,10 @@ class AsyncGroupi(AsyncTransport):
     async def post_event_applications_application_id_decision(self, **kwargs):
         """."""
         return await self.request('POST', '/event-applications/{applicationId}/decision', **kwargs)
+
+    async def set_group_event_guest_policy(self, **kwargs):
+        """Set Group Event outside guest policy."""
+        return await self.request('PUT', '/events/{eventId}/group-guest-policy', **kwargs)
 
     def list_events_items(self, **kwargs):
         return self.iterate('/events', adapter={'items': 'items', 'cursor': 'nextCursor', 'mode': 'cursor'}, **kwargs)
@@ -2592,6 +2644,25 @@ class AsyncGroupi(AsyncTransport):
         """Delete custom theme."""
         return await self.request('DELETE', '/themes/{themeId}', **kwargs)
 
+    def list_group_event_guest_invitations_items(self, **kwargs):
+        return self.iterate('/invites/group-events/{eventId}', adapter={'items': 'page', 'cursor': 'continueCursor', 'done': 'isDone'}, **kwargs)
+
+    async def list_group_event_guest_invitations(self, **kwargs):
+        """List named Group Event guest invitations."""
+        return await self.request('GET', '/invites/group-events/{eventId}', **kwargs)
+
+    async def send_group_event_guest_invitation(self, **kwargs):
+        """Send named Group Event guest invitation."""
+        return await self.request('POST', '/invites/group-events/{eventId}', **kwargs)
+
+    async def retry_group_event_guest_invitation(self, **kwargs):
+        """Retry named Group guest invitation delivery."""
+        return await self.request('POST', '/invites/group-events/{eventId}/{inviteId}/retry', **kwargs)
+
+    async def revoke_group_event_guest_invitation(self, **kwargs):
+        """Revoke named Group Event guest invitation."""
+        return await self.request('DELETE', '/invites/group-events/{eventId}/{inviteId}', **kwargs)
+
     def list_link_and_email_invites_items(self, **kwargs):
         return self.iterate('/events/{eventId}/invites', adapter={'items': 'items', 'cursor': 'nextCursor', 'mode': 'cursor'}, **kwargs)
 
@@ -2637,6 +2708,14 @@ class AsyncGroupi(AsyncTransport):
     async def accept_bearer_invitation(self, **kwargs):
         """Accept bearer invitation."""
         return await self.request('POST', '/invites/{token}/accept', **kwargs)
+
+    async def verify_own_group_event_guest_invitation(self, **kwargs):
+        """Verify own Group Event guest invitation."""
+        return await self.request('POST', '/invites/{token}/group-event/verify', **kwargs)
+
+    async def accept_own_group_event_guest_invitation(self, **kwargs):
+        """Accept own Group Event guest invitation."""
+        return await self.request('POST', '/invites/{token}/group-event/accept', **kwargs)
 
     def list_username_invitations_member_invites_items(self, **kwargs):
         return self.iterate('/member-invites', adapter={'items': 'items', 'cursor': 'nextCursor', 'mode': 'cursor'}, **kwargs)

@@ -1,3 +1,8 @@
+import {
+  groupEventAccessForPerson,
+  hasCurrentGroupEventParticipation,
+} from '../groupEvents/access';
+import { isEventComplete } from './lifecycle';
 import { nextParticipationRevision } from '../events/participationRevision';
 import {
   requireNoEventExclusion,
@@ -15,6 +20,10 @@ import { checkIsBlocked } from '../lib/privacy';
 import { getOrComputeMemberCount } from '../lib/memberCount';
 import { cascadeDeleteEventData } from '../lib/cascade';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
+import { bindGuestRecipientForPerson } from '../invites/groupGuestRecipients';
+import { groupGuestRecipientCanParticipate } from '../groupEvents/guestAccess';
+import { membershipFor } from '../groups/policy';
+import { getEventMembershipForPerson } from '../auth';
 export async function deleteEventForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>,
@@ -58,6 +67,37 @@ export async function updateMemberRoleForPerson(
   // Require organizer or moderator role in this event (single auth call)
   const currentPerson = { _id: personId };
   await requireWriteRole(ctx, membership.eventId, personId, 'MODERATOR');
+
+  const event = await ctx.db.get(membership.eventId);
+  if (event?.category === 'GROUP') {
+    if (membership.role === 'ORGANIZER' || newRole === 'ORGANIZER')
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message:
+          'Use named Organizer offers or role resignation for Group Events.',
+      });
+    if (newRole === 'MODERATOR') {
+      const groupAccess = await groupEventAccessForPerson(
+        ctx,
+        event,
+        membership.personId
+      );
+      if (
+        !groupAccess?.eligible ||
+        !groupAccess.groupMembership ||
+        !(await getEventMembershipForPerson(
+          ctx,
+          event._id,
+          membership.personId
+        ))
+      )
+        throw new ConvexError({
+          code: 'FORBIDDEN',
+          message:
+            'Only a current Group participant can become an Event Moderator.',
+        });
+    }
+  }
 
   if (membership.role === 'ORGANIZER' || newRole === 'ORGANIZER') {
     throw new ConvexError({
@@ -112,6 +152,17 @@ export async function removeMemberForPerson(
     'MODERATOR'
   );
 
+  const ownedEvent = await ctx.db.get(membership.eventId);
+  if (
+    ownedEvent?.category === 'GROUP' &&
+    (await groupEventAccessForPerson(ctx, ownedEvent, membership.personId))
+      ?.isManager
+  )
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message: 'Change the Group management role before removing this person.',
+    });
+
   if (
     membership.role === 'ORGANIZER' &&
     currentMembership.role !== 'ORGANIZER'
@@ -123,7 +174,7 @@ export async function removeMemberForPerson(
   }
 
   // Prevent removing the last organizer
-  if (membership.role === 'ORGANIZER') {
+  if (membership.role === 'ORGANIZER' && ownedEvent?.category !== 'GROUP') {
     const organizers = await ctx.db
       .query('memberships')
       .withIndex('by_event_role', q =>
@@ -201,8 +252,10 @@ export async function leaveEventForPerson(
     });
   }
 
+  const ownedEvent = await ctx.db.get(eventId);
+
   // Prevent the last organizer from leaving
-  if (membership.role === 'ORGANIZER') {
+  if (membership.role === 'ORGANIZER' && ownedEvent?.category !== 'GROUP') {
     const organizers = await ctx.db
       .query('memberships')
       .withIndex('by_event_role', q =>
@@ -269,6 +322,50 @@ export async function joinDiscoverableEventForPerson(
   const event = await ctx.db.get(eventId);
   if (!event) {
     throw new ConvexError({ code: 'FORBIDDEN', message: 'Event not found' });
+  }
+
+  if (event.category === 'GROUP') {
+    const access = await groupEventAccessForPerson(ctx, event, personId);
+    if (
+      !access?.eligible ||
+      !access.groupMembership ||
+      isEventComplete(event, Date.now())
+    )
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Current Group eligibility is required to join this Event.',
+      });
+    const existing = await ctx.db
+      .query('memberships')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', personId).eq('eventId', eventId)
+      )
+      .unique();
+    if (existing) {
+      if (!(await hasCurrentGroupEventParticipation(ctx, event, existing)))
+        throw new ConvexError({
+          code: 'CONFLICT',
+          message:
+            'Previous Event participation cleanup must finish before joining again.',
+        });
+      return {
+        membershipId: existing._id,
+        success: true,
+        role: existing.role,
+        rsvpStatus: existing.rsvpStatus,
+      };
+    }
+    const result = await admitAttendeeForPerson(
+      ctx,
+      personId,
+      eventId,
+      access.groupMembership._id
+    );
+    return {
+      ...result,
+      role: 'ATTENDEE' as const,
+      rsvpStatus: 'PENDING' as const,
+    };
   }
 
   if (resolveAdmissionPolicy(event) !== 'DIRECT') {
@@ -398,18 +495,75 @@ export async function canDiscoverEventForPerson(
 export async function admitAttendeeForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>,
-  eventId: Id<'events'>
+  eventId: Id<'events'>,
+  groupMembershipId?: Id<'groupMemberships'>,
+  groupGuestInviteId?: Id<'groupEventGuestInvites'>
 ) {
-  await requireNoEventExclusion(ctx, eventId, personId);
+  if (!groupGuestInviteId)
+    await requireNoEventExclusion(ctx, eventId, personId);
+  const event = await ctx.db.get(eventId);
+  if (!event) throw new Error('Event not found');
   const existing = await ctx.db
     .query('memberships')
     .withIndex('by_person_event', q =>
       q.eq('personId', personId).eq('eventId', eventId)
     )
     .first();
-  if (existing) return { membershipId: existing._id, success: true };
-  const event = await ctx.db.get(eventId);
-  if (!event) throw new Error('Event not found');
+  let admissionGroupMembershipId = groupMembershipId;
+  if (groupGuestInviteId) {
+    const invitation = await ctx.db.get(groupGuestInviteId);
+    if (!invitation || invitation.eventId !== eventId)
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Invitation is unavailable.',
+      });
+    if (invitation.acceptedAt !== undefined) {
+      if (
+        !existing ||
+        existing._id !== invitation.acceptedMembershipId ||
+        invitation.recipientPersonId !== personId ||
+        !(await hasCurrentGroupEventParticipation(ctx, event, existing))
+      )
+        throw new ConvexError({
+          code: 'INVITE_UNAVAILABLE',
+          message: 'This accepted invitation no longer grants participation.',
+        });
+      return { membershipId: existing._id, success: true };
+    }
+    const actor = await requirePerson(ctx, personId);
+    if (
+      !actor.user.emailVerified ||
+      !(await bindGuestRecipientForPerson(ctx, personId, invitation.token))
+        .bound ||
+      !(await groupGuestRecipientCanParticipate(ctx, event, personId))
+    )
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Invitation is unavailable.',
+      });
+    if (
+      existing &&
+      !(await hasCurrentGroupEventParticipation(ctx, event, existing))
+    )
+      throw new ConvexError({
+        code: 'CONFLICT',
+        message:
+          'Previous Event participation cleanup must finish before joining again.',
+      });
+    if (event.groupId)
+      admissionGroupMembershipId = (
+        await membershipFor(ctx, event.groupId, personId)
+      )?._id;
+  }
+  if (existing) {
+    if (groupGuestInviteId)
+      await ctx.db.patch(groupGuestInviteId, {
+        acceptedAt: Date.now(),
+        acceptedMembershipId: existing._id,
+        updatedAt: Date.now(),
+      });
+    return { membershipId: existing._id, success: true };
+  }
   const countBeforeInsert = await getOrComputeMemberCount(ctx, eventId, event);
 
   const now = Date.now();
@@ -419,12 +573,22 @@ export async function admitAttendeeForPerson(
       eventId,
       personId
     ),
+    ...(admissionGroupMembershipId
+      ? { groupMembershipId: admissionGroupMembershipId }
+      : {}),
+    ...(groupGuestInviteId ? { groupGuestInviteId } : {}),
     personId: personId,
     eventId: eventId,
     role: 'ATTENDEE',
     rsvpStatus: 'PENDING',
     updatedAt: now,
   });
+  if (groupGuestInviteId)
+    await ctx.db.patch(groupGuestInviteId, {
+      acceptedAt: now,
+      acceptedMembershipId: membershipId,
+      updatedAt: now,
+    });
   await ctx.db.patch(eventId, {
     memberCount: countBeforeInsert + 1,
   });

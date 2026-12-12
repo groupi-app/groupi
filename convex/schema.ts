@@ -564,6 +564,8 @@ export default defineSchema({
     .index('by_person', ['personId'])
     .index('by_actor', ['actorId']),
   communityExclusions: defineTable({
+    ownedEventCursor: v.optional(v.string()),
+    ownedEventScanComplete: v.optional(v.boolean()),
     groupId: v.id('groups'),
     personId: v.id('persons'),
     actorId: v.optional(v.id('persons')),
@@ -650,6 +652,10 @@ export default defineSchema({
     .index('by_offeredBy', ['offeredById'])
     .index('by_recipient', ['recipientId']),
   groups: defineTable({
+    admissionRevision: v.optional(v.number()),
+    eventCreationPolicy: v.optional(
+      v.union(v.literal('MANAGERS'), v.literal('MEMBERS'))
+    ),
     eventSharingPolicy: v.optional(
       v.union(v.literal('MANAGERS'), v.literal('MEMBERS'))
     ),
@@ -665,6 +671,8 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_ownerId', ['ownerId']),
   groupMemberships: defineTable({
+    joinedAfterDepartureId: v.optional(v.id('groupMembershipDepartures')),
+    admissionRevision: v.optional(v.number()),
     groupId: v.id('groups'),
     personId: v.id('persons'),
     role: v.union(
@@ -678,6 +686,85 @@ export default defineSchema({
     .index('by_personId', ['personId'])
     .index('by_groupId_and_personId', ['groupId', 'personId'])
     .index('by_groupId_and_role', ['groupId', 'role']),
+  groupMembershipDepartures: defineTable({
+    admissionRevision: v.optional(v.number()),
+    joinedAt: v.optional(v.number()),
+    joinedAfterDepartureId: v.optional(v.id('groupMembershipDepartures')),
+    groupId: v.id('groups'),
+    personId: v.id('persons'),
+    groupMembershipId: v.id('groupMemberships'),
+    endedAt: v.number(),
+    cleanup: v.optional(v.union(v.literal('PENDING'), v.literal('COMPLETE'))),
+    cleanupCursor: v.optional(v.id('events')),
+    cleanupCompletedAt: v.optional(v.number()),
+  })
+    .index('by_groupMembershipId', ['groupMembershipId'])
+    .index('by_groupId_and_personId', ['groupId', 'personId']),
+  groupEventHistoryRestrictions: defineTable({
+    groupId: v.id('groups'),
+    personId: v.id('persons'),
+    groupBanActive: v.optional(v.boolean()),
+    exclusionGeneration: v.optional(v.number()),
+    memberContentDenied: v.optional(v.boolean()),
+    hadGroupMembership: v.optional(v.boolean()),
+    priorDepartureId: v.optional(v.id('groupMembershipDepartures')),
+  })
+    .index('by_groupId_and_personId', ['groupId', 'personId'])
+    .index('by_groupId', ['groupId'])
+    .index('by_personId', ['personId']),
+  groupEventParticipationHistory: defineTable({
+    membershipId: v.id('memberships'),
+    departureId: v.optional(v.id('groupMembershipDepartures')),
+    groupId: v.id('groups'),
+    groupMembershipId: v.optional(v.id('groupMemberships')),
+    guestInviteId: v.optional(v.id('groupEventGuestInvites')),
+    guestRetirementId: v.optional(v.id('groupEventGuestRetirements')),
+    disposition: v.optional(
+      v.union(v.literal('ACTIVE'), v.literal('COMPLETED'))
+    ),
+    rsvpNote: v.optional(v.string()),
+    eventId: v.id('events'),
+    personId: v.id('persons'),
+    role: v.union(
+      v.literal('ORGANIZER'),
+      v.literal('MODERATOR'),
+      v.literal('ATTENDEE')
+    ),
+    rsvpStatus: v.union(
+      v.literal('YES'),
+      v.literal('MAYBE'),
+      v.literal('NO'),
+      v.literal('PENDING')
+    ),
+    joinedAt: v.number(),
+    retiredAt: v.number(),
+  })
+    .index('by_membershipId', ['membershipId'])
+    .index('by_eventId', ['eventId'])
+    .index('by_personId_and_disposition', ['personId', 'disposition'])
+    .index('by_eventId_and_personId', ['eventId', 'personId']),
+  groupEventGuestRetirements: defineTable({
+    eventId: v.id('events'),
+    groupId: v.id('groups'),
+    kind: v.union(v.literal('DISABLED'), v.literal('REVOKED')),
+    policyEpoch: v.number(),
+    invitationEpoch: v.number(),
+    admissionRevision: v.optional(v.number()),
+    inviteId: v.optional(v.id('groupEventGuestInvites')),
+    endedAt: v.number(),
+    completedAtInvalidation: v.boolean(),
+    cleanup: v.union(v.literal('PENDING'), v.literal('COMPLETE')),
+    cursor: v.optional(v.id('groupEventGuestInvites')),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    cleanupCompletedAt: v.optional(v.number()),
+  })
+    .index('by_eventId', ['eventId'])
+    .index('by_eventId_and_kind_and_policyEpoch', [
+      'eventId',
+      'kind',
+      'policyEpoch',
+    ]),
   // Private saved selections contain stable identities, never profile snapshots.
   inviteLists: defineTable({
     creatorId: v.id('persons'),
@@ -856,6 +943,24 @@ export default defineSchema({
     ),
   }).index('by_person', ['personId']),
 
+  groupEventOrganizerOffers: defineTable({
+    eventId: v.id('events'),
+    recipientId: v.id('persons'),
+    offeredById: v.id('persons'),
+    membershipId: v.id('memberships'),
+    groupMembershipId: v.id('groupMemberships'),
+    status: v.union(
+      v.literal('PENDING'),
+      v.literal('ACCEPTED'),
+      v.literal('DECLINED'),
+      v.literal('REVOKED')
+    ),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_eventId', ['eventId'])
+    .index('by_eventId_and_recipientId', ['eventId', 'recipientId']),
+
   eventTransfers: defineTable({
     eventId: v.id('events'),
     offeredById: v.id('persons'),
@@ -904,6 +1009,13 @@ export default defineSchema({
     .index('by_groupId_and_eventId', ['groupId', 'eventId'])
     .index('by_sharedById', ['sharedById']),
   events: defineTable({
+    groupDeletedAt: v.optional(v.number()),
+    formerGroupName: v.optional(v.string()),
+    category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+    groupId: v.optional(v.id('groups')),
+    allowExternalGuests: v.optional(v.boolean()),
+    guestPolicyEpoch: v.optional(v.number()),
+    guestInvitationEpoch: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     friendsAudienceEnabled: v.optional(v.boolean()),
     title: v.string(),
@@ -976,7 +1088,9 @@ export default defineSchema({
       })
     ),
   })
+    .index('by_groupId', ['groupId'])
     .index('by_creator', ['creatorId'])
+    .index('by_creator_category', ['creatorId', 'category'])
     .index('by_creator_visibility', ['creatorId', 'visibility']),
 
   participationRevisions: defineTable({
@@ -988,6 +1102,8 @@ export default defineSchema({
     .index('by_event', ['eventId']),
 
   memberships: defineTable({
+    groupMembershipId: v.optional(v.id('groupMemberships')),
+    groupGuestInviteId: v.optional(v.id('groupEventGuestInvites')),
     participationRevision: v.optional(v.number()),
     personId: v.id('persons'),
     eventId: v.id('events'),
@@ -1005,6 +1121,15 @@ export default defineSchema({
     rsvpNote: v.optional(v.string()), // Optional RSVP note (max 200 chars, visible to author + organizers/moderators)
     updatedAt: v.optional(v.number()), // Unix timestamp
   })
+    .index('by_person_and_groupGuestInviteId', [
+      'personId',
+      'groupGuestInviteId',
+    ])
+    .index('by_eventId_and_groupGuestInviteId', [
+      'eventId',
+      'groupGuestInviteId',
+    ])
+    .index('by_groupMembershipId_and_eventId', ['groupMembershipId', 'eventId'])
     .index('by_person', ['personId'])
     .index('by_event', ['eventId'])
     .index('by_event_role', ['eventId', 'role'])
@@ -1091,6 +1216,48 @@ export default defineSchema({
     .index('by_creator', ['createdById'])
     .index('by_token', ['token'])
     .index('by_event_email', ['eventId', 'email']),
+
+  groupEventGuestInvites: defineTable({
+    eventId: v.id('events'),
+    issuerPersonId: v.optional(v.id('persons')),
+    operationId: v.optional(v.string()),
+    payloadHash: v.optional(v.string()),
+    token: v.string(),
+    policyEpoch: v.number(),
+    invitationEpoch: v.optional(v.number()),
+    exclusionGeneration: v.optional(v.number()),
+    acceptedAt: v.optional(v.number()),
+    acceptedMembershipId: v.optional(v.id('memberships')),
+    retirementId: v.optional(v.id('groupEventGuestRetirements')),
+    delivery: v.optional(
+      v.object({
+        state: v.union(
+          v.literal('QUEUED'),
+          v.literal('SENDING'),
+          v.literal('SENT'),
+          v.literal('FAILED'),
+          v.literal('SUPPRESSED')
+        ),
+        firstQueuedAt: v.number(),
+        updatedAt: v.number(),
+        attempt: v.number(),
+      })
+    ),
+    recipientEmail: v.string(),
+    recipientPersonId: v.optional(v.id('persons')),
+    departureId: v.optional(v.id('groupMembershipDepartures')),
+    expiresAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_token', ['token'])
+    .index('by_event_issuer_operation', [
+      'eventId',
+      'issuerPersonId',
+      'operationId',
+    ])
+    .index('by_event', ['eventId']),
 
   notifications: defineTable({
     discussionDispatched: v.optional(v.boolean()),
@@ -1390,6 +1557,7 @@ export default defineSchema({
 
   addonData: defineTable({
     eventId: v.id('events'),
+    membershipId: v.optional(v.id('memberships')),
     addonType: v.string(),
     key: v.string(), // addon-defined key (e.g. 'vote:option1', 'expense:123')
     data: addonData, // Answers, claims, votes, toggles and service metadata

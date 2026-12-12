@@ -188,7 +188,8 @@ function RecipientReview({
     people.map(person => person.personId)
   );
   const event = useQuery(api.events.queries.getEventHeader, { eventId });
-  const canModerate = event?.userMembership.role === 'ORGANIZER';
+  const canModerate =
+    (event?.effectiveRole ?? event?.userMembership?.role) === 'ORGANIZER';
   const effectiveRole =
     (sending || uncertain) && lockedRole
       ? lockedRole

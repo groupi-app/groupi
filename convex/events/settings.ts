@@ -146,7 +146,7 @@ export async function settingsForPerson(
       .collect(),
   ]);
   const currentAudiences =
-    member.role === 'ORGANIZER'
+    member.role === 'ORGANIZER' && event.category !== 'GROUP'
       ? await audiences.audiences(ctx, personId, eventId)
       : { friendsShared: null, canManageEvent: false, groups: [] };
   const snapshot = {

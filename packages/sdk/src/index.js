@@ -200,6 +200,15 @@ export class Groupi extends Transport {
       options
     );
   }
+  /** Set Group Event outside guest policy */
+  setGroupEventGuestPolicy(input = {}, options = {}) {
+    return this.request(
+      'PUT',
+      '/events/{eventId}/group-guest-policy',
+      input,
+      options
+    );
+  }
   /** List events */
   listEvents(input = {}, options = {}) {
     return this.request('GET', '/events', input, options);
@@ -1837,6 +1846,50 @@ export class Groupi extends Transport {
   deleteCustomTheme(input = {}, options = {}) {
     return this.request('DELETE', '/themes/{themeId}', input, options);
   }
+  /** List named Group Event guest invitations */
+  listGroupEventGuestInvitations(input = {}, options = {}) {
+    return this.request(
+      'GET',
+      '/invites/group-events/{eventId}',
+      input,
+      options
+    );
+  }
+  listGroupEventGuestInvitationsItems(input = {}, options = {}) {
+    return this.iterate(
+      '/invites/group-events/{eventId}',
+      input,
+      { items: 'page', cursor: 'continueCursor', done: 'isDone' },
+      options
+    );
+  }
+  /** Send named Group Event guest invitation */
+  sendGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'POST',
+      '/invites/group-events/{eventId}',
+      input,
+      options
+    );
+  }
+  /** Retry named Group guest invitation delivery */
+  retryGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'POST',
+      '/invites/group-events/{eventId}/{inviteId}/retry',
+      input,
+      options
+    );
+  }
+  /** Revoke named Group Event guest invitation */
+  revokeGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'DELETE',
+      '/invites/group-events/{eventId}/{inviteId}',
+      input,
+      options
+    );
+  }
   /** List link and email invites */
   listLinkAndEmailInvites(input = {}, options = {}) {
     return this.request('GET', '/events/{eventId}/invites', input, options);
@@ -1912,6 +1965,24 @@ export class Groupi extends Transport {
   /** Accept bearer invitation */
   acceptBearerInvitation(input = {}, options = {}) {
     return this.request('POST', '/invites/{token}/accept', input, options);
+  }
+  /** Verify own Group Event guest invitation */
+  verifyOwnGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'POST',
+      '/invites/{token}/group-event/verify',
+      input,
+      options
+    );
+  }
+  /** Accept own Group Event guest invitation */
+  acceptOwnGroupEventGuestInvitation(input = {}, options = {}) {
+    return this.request(
+      'POST',
+      '/invites/{token}/group-event/accept',
+      input,
+      options
+    );
   }
   /** List username invitations */
   listUsernameInvitationsMemberInvites(input = {}, options = {}) {

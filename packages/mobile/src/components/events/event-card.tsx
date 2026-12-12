@@ -35,6 +35,7 @@ interface EventCardProps {
     user: { name: string | null };
   } | null;
   isMuted?: boolean;
+  historyOnly?: boolean;
 }
 
 function formatDate(dateStr: string | undefined): string | null {
@@ -70,6 +71,7 @@ export function EventCard({
   membership,
   organizer,
   isMuted = false,
+  historyOnly = false,
 }: EventCardProps) {
   const formattedDate = formatDate(event.chosenDateTime);
   const toggleMute = useToggleEventMute();
@@ -139,12 +141,21 @@ export function EventCard({
   return (
     <Pressable
       onPress={() => router.push(`/event/${event._id}`)}
-      onLongPress={handleLongPress}
+      onLongPress={historyOnly ? undefined : handleLongPress}
       accessibilityRole='button'
-      accessibilityLabel={`${event.title}, ${membership.rsvpStatus.toLowerCase()} RSVP${event.location ? `, ${event.location}` : ''}${isMuted ? ', notifications muted' : ''}`}
-      accessibilityHint='Opens event. Long press for event actions.'
+      accessibilityLabel={`${event.title}, ${historyOnly ? 'read-only history' : `${membership.rsvpStatus.toLowerCase()} RSVP`}${event.location ? `, ${event.location}` : ''}${isMuted ? ', notifications muted' : ''}`}
+      accessibilityHint={
+        historyOnly
+          ? 'Opens read-only Event history.'
+          : 'Opens event. Long press for event actions.'
+      }
     >
       <Card className='mb-3 gap-0 overflow-hidden p-0'>
+        {historyOnly && (
+          <Text className='px-4 pt-4 text-muted-foreground'>
+            Read-only history
+          </Text>
+        )}
         <View className='aspect-video w-full items-center justify-center overflow-hidden bg-primary/10'>
           {event.imageUrl ? (
             <FocalImage

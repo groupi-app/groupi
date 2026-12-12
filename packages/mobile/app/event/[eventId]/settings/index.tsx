@@ -73,7 +73,7 @@ export default function EventSettingsScreen() {
     );
   }
 
-  const role = headerData?.userMembership?.role;
+  const role = headerData?.effectiveRole ?? headerData?.userMembership?.role;
   if (!headerData || (role !== 'ORGANIZER' && role !== 'MODERATOR')) {
     return (
       <DetailScreenTemplate title='Event Settings'>
@@ -87,55 +87,81 @@ export default function EventSettingsScreen() {
   }
 
   const isOrganizer = role === 'ORGANIZER';
+  const isGroupEvent = headerData.event.category === 'GROUP';
 
   return (
     <DetailScreenTemplate title='Event Settings'>
       <View className='overflow-hidden rounded-card border border-border bg-card'>
-        {SETTINGS.map((item, index) => {
-          const disabled = Boolean(
-            'organizerOnly' in item && item.organizerOnly && !isOrganizer
-          );
-          const destination =
-            item.key === 'details'
-              ? `/event/${eventId}/edit`
-              : item.key === 'applications'
-                ? `/event/${eventId}/applications`
-                : `/event/${eventId}/settings/${item.key}`;
+        {(isGroupEvent && isOrganizer
+          ? [
+              ...SETTINGS,
+              {
+                key: 'guests',
+                label: 'External guests',
+                description: 'Manage named Event guest invitations',
+                icon: 'person-add-outline' as const,
+              },
+            ]
+          : SETTINGS
+        )
+          .filter(
+            item =>
+              !isGroupEvent ||
+              !['admission', 'applications', 'sharing'].includes(item.key)
+          )
+          .map((item, index, items) => {
+            const description =
+              isGroupEvent && item.key === 'details'
+                ? 'Title, description, location, and cover image'
+                : item.description;
+            const disabled = Boolean(
+              'organizerOnly' in item && item.organizerOnly && !isOrganizer
+            );
+            const destination =
+              item.key === 'details'
+                ? `/event/${eventId}/edit`
+                : item.key === 'applications'
+                  ? `/event/${eventId}/applications`
+                  : `/event/${eventId}/settings/${item.key}`;
 
-          return (
-            <Pressable
-              key={item.key}
-              onPress={() => router.push(destination)}
-              disabled={disabled}
-              accessibilityRole='button'
-              accessibilityLabel={item.label}
-              accessibilityHint={
-                disabled
-                  ? 'Only the organizer can change this setting'
-                  : item.description
-              }
-              accessibilityState={{ disabled }}
-              className={`flex-row items-center gap-3 px-4 py-4 ${
-                index < SETTINGS.length - 1 ? 'border-b border-border' : ''
-              } ${disabled ? 'opacity-50' : ''}`}
-            >
-              <View className='h-10 w-10 items-center justify-center rounded-card bg-muted'>
-                <Ionicons name={item.icon} size={20} color={iconColor} />
-              </View>
-              <View className='flex-1'>
-                <Text className='text-base font-semibold text-foreground'>
-                  {item.label}
-                </Text>
-                <Text className='mt-0.5 text-sm text-muted-foreground'>
-                  {disabled ? 'Organizer only' : item.description}
-                </Text>
-              </View>
-              {!disabled ? (
-                <Ionicons name='chevron-forward' size={18} color={iconColor} />
-              ) : null}
-            </Pressable>
-          );
-        })}
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => router.push(destination)}
+                disabled={disabled}
+                accessibilityRole='button'
+                accessibilityLabel={item.label}
+                accessibilityHint={
+                  disabled
+                    ? 'Only the organizer can change this setting'
+                    : description
+                }
+                accessibilityState={{ disabled }}
+                className={`flex-row items-center gap-3 px-4 py-4 ${
+                  index < items.length - 1 ? 'border-b border-border' : ''
+                } ${disabled ? 'opacity-50' : ''}`}
+              >
+                <View className='h-10 w-10 items-center justify-center rounded-card bg-muted'>
+                  <Ionicons name={item.icon} size={20} color={iconColor} />
+                </View>
+                <View className='flex-1'>
+                  <Text className='text-base font-semibold text-foreground'>
+                    {item.label}
+                  </Text>
+                  <Text className='mt-0.5 text-sm text-muted-foreground'>
+                    {disabled ? 'Organizer only' : description}
+                  </Text>
+                </View>
+                {!disabled ? (
+                  <Ionicons
+                    name='chevron-forward'
+                    size={18}
+                    color={iconColor}
+                  />
+                ) : null}
+              </Pressable>
+            );
+          })}
       </View>
     </DetailScreenTemplate>
   );

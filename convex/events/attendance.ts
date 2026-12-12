@@ -1,4 +1,4 @@
-import { requireNoEventExclusion } from '../groups/exclusions';
+import { getEventMembershipForPerson, hasEventRoleForPerson } from '../auth';
 import { ConvexError } from 'convex/values';
 import type { Id, Doc } from '../_generated/dataModel';
 import type { QueryCtx, MutationCtx } from '../_generated/server';
@@ -9,33 +9,45 @@ export function attendanceError(
 ): never {
   throw new ConvexError({ code, message });
 }
+export async function eventAuthorityViewer(
+  ctx: QueryCtx | MutationCtx,
+  eventId: Id<'events'>,
+  personId: Id<'persons'>
+) {
+  const event = await ctx.db.get(eventId);
+  if (!event)
+    attendanceError('FORBIDDEN', 'You are not a member of this event');
+  const membership = await getEventMembershipForPerson(ctx, eventId, personId);
+  const organizer = await hasEventRoleForPerson(
+    ctx,
+    eventId,
+    personId,
+    'ORGANIZER'
+  );
+  const role = organizer ? 'ORGANIZER' : membership?.role;
+  if (!role) attendanceError('FORBIDDEN', 'You are not a member of this event');
+  return {
+    event,
+    membership,
+    role,
+    personId,
+    canViewAttendance: canViewAttendance(event, { role }),
+  };
+}
+
 export async function eventViewer(
   ctx: QueryCtx | MutationCtx,
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {
-  await requireNoEventExclusion(ctx, eventId, personId);
-  const [event, membership] = await Promise.all([
-    ctx.db.get(eventId),
-    ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', personId).eq('eventId', eventId)
-      )
-      .first(),
-  ]);
-  if (!membership)
-    attendanceError('FORBIDDEN', 'You are not a member of this event');
-  if (!event) attendanceError('NOT_FOUND', 'Event not found');
-  return {
-    event,
-    membership,
-    canViewAttendance: canViewAttendance(event, membership),
-  };
+  const viewer = await eventAuthorityViewer(ctx, eventId, personId);
+  if (!viewer.membership)
+    attendanceError('FORBIDDEN', 'Event participation required');
+  return { ...viewer, membership: viewer.membership };
 }
 export function canViewAttendance(
   event: Doc<'events'>,
-  viewer: Doc<'memberships'>
+  viewer: Pick<Doc<'memberships'>, 'role'>
 ) {
   const ranks = { EVERYONE: 1, ATTENDEE: 1, MODERATOR: 2, ORGANIZER: 3 };
   return (
@@ -52,7 +64,7 @@ export function requireAttendanceVisibility(viewer: {
     );
 }
 export function canReadResponseNote(
-  viewer: Doc<'memberships'>,
+  viewer: Pick<Doc<'memberships'>, 'role' | 'personId'>,
   author: Doc<'memberships'>
 ) {
   return (
@@ -63,7 +75,7 @@ export function canReadResponseNote(
 }
 export function privateNote(
   note: string | undefined,
-  viewer: Doc<'memberships'>,
+  viewer: Pick<Doc<'memberships'>, 'role' | 'personId'>,
   author: Doc<'memberships'>
 ) {
   return canReadResponseNote(viewer, author) ? note : undefined;

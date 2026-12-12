@@ -12,6 +12,11 @@ export const dateSelectionSourceValidator = v.union(
 );
 
 export const eventDocumentValidator = v.object({
+  category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+  groupId: v.optional(v.id('groups')),
+  allowExternalGuests: v.optional(v.boolean()),
+  guestPolicyEpoch: v.optional(v.number()),
+  guestInvitationEpoch: v.optional(v.number()),
   completedAt: v.optional(v.number()),
   friendsAudienceEnabled: v.optional(v.boolean()),
   _id: v.id('events'),

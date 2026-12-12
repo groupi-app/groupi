@@ -1,3 +1,5 @@
+import { getEventMembershipForPerson } from '../../auth';
+import { participantPersonKey } from '../participationAccess';
 import { StoredAddonDataSchema } from '../../addonTemplates/definition';
 import type { AutomationAction, VariableContext } from './types';
 import type { TrustedAddonContext } from '../context';
@@ -247,6 +249,24 @@ async function dispatchSingleAction(
           ? resolveTemplate(action.data, variableCtx)
           : action.data;
 
+      const event = await ctx.rawCtx.db.get(ctx.eventId);
+      const personKey = participantPersonKey(resolvedKey);
+      const participantId = personKey
+        ? ctx.rawCtx.db.normalizeId('persons', personKey)
+        : null;
+      const membership =
+        event?.category === 'GROUP' && participantId
+          ? await getEventMembershipForPerson(
+              ctx.rawCtx,
+              ctx.eventId,
+              participantId
+            )
+          : null;
+      if (event?.category === 'GROUP' && personKey && !membership) break;
+      const participation =
+        event?.category === 'GROUP' && personKey
+          ? { membershipId: membership?._id }
+          : {};
       const now = Date.now();
 
       // Check if entry exists
@@ -262,6 +282,7 @@ async function dispatchSingleAction(
 
       if (existing) {
         await ctx.rawCtx.db.patch(existing._id, {
+          ...participation,
           data: StoredAddonDataSchema.parse(resolvedData),
           updatedAt: now,
         });
@@ -270,6 +291,7 @@ async function dispatchSingleAction(
           eventId: ctx.eventId,
           addonType: ctx.addonType,
           key: resolvedKey,
+          ...participation,
           data: StoredAddonDataSchema.parse(resolvedData),
           createdBy: authorId,
           createdAt: now,

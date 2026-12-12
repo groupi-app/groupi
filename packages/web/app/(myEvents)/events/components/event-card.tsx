@@ -38,11 +38,13 @@ export function EventCard({
   userRole,
   eventId,
   organizer,
+  historyOnly = false,
 }: {
   event: Doc<'events'>;
   userRole: string;
   eventId: Id<'events'>;
   organizer: OrganizerData;
+  historyOnly?: boolean;
 }) {
   const now = useLifecycleClock([
     event.chosenEndDateTime,
@@ -292,17 +294,24 @@ export function EventCard({
 
   const cardContent = (
     <Card treatment='interactive' className='relative group'>
-      <CardActions className='absolute top-2 right-2'>
-        <ActionMenuButton
-          label={`Actions for event ${title}`}
-          onClick={handleMoreClick}
-          onContextMenu={handleContextMenu}
-          className='size-8 transition-all rounded-md flex items-center justify-center'
-          dropdownContent={dropdownContent}
-        >
-          <Icons.more className='size-4' />
-        </ActionMenuButton>
-      </CardActions>
+      {historyOnly && (
+        <p className='px-6 pt-4 text-sm text-muted-foreground'>
+          Read-only history
+        </p>
+      )}
+      {!historyOnly && (
+        <CardActions className='absolute top-2 right-2'>
+          <ActionMenuButton
+            label={`Actions for event ${title}`}
+            onClick={handleMoreClick}
+            onContextMenu={handleContextMenu}
+            className='size-8 transition-all rounded-md flex items-center justify-center'
+            dropdownContent={dropdownContent}
+          >
+            <Icons.more className='size-4' />
+          </ActionMenuButton>
+        </CardActions>
+      )}
       <CardAction asChild>
         <Link href={`/event/${id}`}>
           <div className='flex flex-col gap-2 p-4 px-6 transition-all cursor-pointer rounded-card'>
@@ -383,6 +392,8 @@ export function EventCard({
       </CardAction>
     </Card>
   );
+
+  if (historyOnly) return cardContent;
 
   return (
     <>

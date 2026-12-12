@@ -1,5 +1,6 @@
 import { z, extendZodWithOpenApi } from '@hono/zod-openapi';
 import { EventListQuerySchema } from './events';
+import { RoleSchema, RsvpStatusSchema } from './common';
 extendZodWithOpenApi(z);
 const nullableString = z.string().nullable();
 export const InviteSummarySchema = z
@@ -110,3 +111,53 @@ export const AcceptInviteResponseSchema = z.object({
   eventId: z.string(),
   membershipId: z.string(),
 });
+
+const groupGuestLogistics = z.object({
+  eventId: z.string(),
+  title: z.string(),
+  description: nullableString,
+  location: nullableString,
+  chosenDateTime: z.number().nullable(),
+  chosenEndDateTime: z.number().nullable(),
+  timezone: z.string(),
+});
+export const GroupEventGuestPreviewSchema = z
+  .union([
+    z.object({ state: z.literal('UNAVAILABLE') }),
+    z.object({ state: z.literal('READY'), event: groupGuestLogistics }),
+    z.object({
+      state: z.literal('JOINED'),
+      event: groupGuestLogistics,
+      rsvpStatus: RsvpStatusSchema,
+    }),
+  ])
+  .openapi('GroupEventGuestPreview');
+export const GroupEventGuestAcceptanceSchema = z
+  .object({
+    eventId: z.string(),
+    membershipId: z.string(),
+    role: RoleSchema,
+    rsvpStatus: RsvpStatusSchema,
+  })
+  .openapi('GroupEventGuestAcceptance');
+
+export const GroupGuestManagerListSchema = z
+  .object({
+    enabled: z.boolean(),
+    canInvite: z.boolean(),
+    page: z.array(
+      z.object({
+        inviteId: z.string(),
+        email: z.string(),
+        status: z.string(),
+        delivery: z.string().nullable(),
+      })
+    ),
+    isDone: z.boolean(),
+    continueCursor: z.string(),
+  })
+  .openapi('GroupGuestManagerList');
+export const GroupGuestManagerSendSchema = z
+  .object({ email: z.string().email(), expiresAt: z.number().optional() })
+  .strict()
+  .openapi('GroupGuestManagerSend');

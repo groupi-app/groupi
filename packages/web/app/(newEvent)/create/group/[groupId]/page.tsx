@@ -10,7 +10,7 @@ export default function Page() {
   const id = groupId as Id<'groups'>;
   return (
     <CreateGroupEvent key={id} groupId={id}>
-      {name => <CreateWizard group={{ id, name }} />}
+      {(name, category) => <CreateWizard group={{ id, name, category }} />}
     </CreateGroupEvent>
   );
 }
