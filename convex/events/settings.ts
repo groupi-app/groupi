@@ -248,7 +248,7 @@ export async function saveSettingsForPerson(
       fields.locationPlace &&
       ('location' in changed || 'locationPlace' in changed)
     ) {
-      changed.location = fields.location;
+      if (fields.location !== undefined) changed.location = fields.location;
       changed.locationPlace = fields.locationPlace;
     }
     if (Object.keys(changed).length)
