@@ -489,25 +489,25 @@ export function EventHeader({ data }: EventHeaderProps) {
             {location && (
               <div className='flex items-center gap-2.5'>
                 <StickerIcon icon={Icons.location} size='sm' color='success' />
-                <div className='flex min-w-0 flex-wrap items-center gap-x-2'>
+                {directionsUrl ? (
+                  <a
+                    data-test='event-location'
+                    href={directionsUrl}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    aria-label={`Get directions to ${location}`}
+                    className='min-w-0 break-words font-semibold text-primary underline underline-offset-4'
+                  >
+                    {location}
+                  </a>
+                ) : (
                   <span
                     data-test='event-location'
-                    className='break-words font-semibold'
+                    className='min-w-0 break-words font-semibold'
                   >
                     {location}
                   </span>
-                  {directionsUrl && (
-                    <Button asChild variant='outline' size='sm'>
-                      <a
-                        href={directionsUrl}
-                        target='_blank'
-                        rel='noopener noreferrer'
-                      >
-                        Directions
-                      </a>
-                    </Button>
-                  )}
-                </div>
+                )}
               </div>
             )}
             {eventDateStr != null ? (
