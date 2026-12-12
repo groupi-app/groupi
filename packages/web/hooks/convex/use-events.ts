@@ -4,7 +4,7 @@
 
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
-import { Id } from '@/convex/_generated/dataModel';
+import type { Doc, Id } from '@/convex/_generated/dataModel';
 import { useCallback, useMemo, useRef } from 'react';
 import { useIsActive } from '@/providers/visibility-provider';
 import { canViewAttendeeList } from '@/lib/event-permissions';
@@ -170,6 +170,7 @@ export function useCreateEvent() {
       groupId?: Id<'groups'>;
       description?: string;
       location?: string;
+      locationPlace?: Doc<'events'>['locationPlace'];
       imageStorageId?: string; // Optional cover image storage ID
       imageFocalPoint?: FocalPoint; // Optional focal point for image cropping
       potentialDateTimes?: string[]; // ISO date strings for multi-date events (legacy)
@@ -193,6 +194,7 @@ export function useCreateEvent() {
           data.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         description: data.description,
         location: data.location,
+        locationPlace: data.locationPlace,
         imageStorageId: data.imageStorageId as Id<'_storage'> | undefined,
         imageFocalPoint: data.imageFocalPoint,
         potentialDateTimes: data.potentialDateTimes,
@@ -221,6 +223,7 @@ export function useUpdateEvent() {
       title?: string;
       description?: string;
       location?: string;
+      locationPlace?: Doc<'events'>['locationPlace'] | null;
       imageStorageId?: string | null; // Optional cover image storage ID (null to remove)
       imageFocalPoint?: FocalPoint | null; // Optional focal point (null to clear)
       visibility?: 'PRIVATE' | 'FRIENDS' | 'PUBLIC' | null;
@@ -230,6 +233,7 @@ export function useUpdateEvent() {
         title: data.title,
         description: data.description,
         location: data.location,
+        locationPlace: data.locationPlace,
         imageStorageId:
           data.imageStorageId === null
             ? null
@@ -333,6 +337,7 @@ export function useEventManagement(eventId: Id<'events'>) {
       title?: string;
       description?: string;
       location?: string;
+      locationPlace?: Doc<'events'>['locationPlace'] | null;
     }) => {
       return updateEvent({ eventId, ...data });
     },

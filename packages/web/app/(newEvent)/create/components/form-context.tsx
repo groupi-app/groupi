@@ -1,5 +1,6 @@
 'use client';
 
+import type { Doc } from '@/convex/_generated/dataModel';
 import {
   createContext,
   useContext,
@@ -27,6 +28,7 @@ export interface FormState {
   title: string;
   description?: string;
   location?: string;
+  locationPlace?: Doc<'events'>['locationPlace'];
   visibility?: Visibility;
   /** Generic addon config storage keyed by addon id */
   addonConfigs?: Record<string, Record<string, unknown>>;

@@ -1,6 +1,20 @@
 import { admissionPolicyValidator } from './admissionContracts';
 import { v } from 'convex/values';
-import { reminderOffsetValidator } from './writes';
+export const eventLocationPlace = v.object({ placeId: v.string() });
+
+export const reminderOffsetValidator = v.union(
+  v.literal('30_MINUTES'),
+  v.literal('1_HOUR'),
+  v.literal('2_HOURS'),
+  v.literal('4_HOURS'),
+  v.literal('1_DAY'),
+  v.literal('2_DAYS'),
+  v.literal('3_DAYS'),
+  v.literal('1_WEEK'),
+  v.literal('2_WEEKS'),
+  v.literal('4_WEEKS')
+);
+
 const permissionLevelValidator = v.union(
   v.literal('EVERYONE'),
   v.literal('MODERATOR'),
@@ -19,6 +33,7 @@ export const eventDocumentValidator = v.object({
   title: v.string(),
   description: v.optional(v.string()),
   location: v.optional(v.string()),
+  locationPlace: v.optional(eventLocationPlace),
   imageStorageId: v.optional(v.id('_storage')),
   imageFocalPoint: v.optional(
     v.object({

@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useRef, useState } from 'react';
 import { ConfirmationDialog } from '@/components/molecules/confirmation-dialog';
 import { Dialog } from '@/components/ui/dialog';
@@ -9,8 +10,13 @@ import { Label } from '@/components/ui/label';
 import { EventImageUpload } from '@/components/event-image-upload';
 import { useEventSettingsDraft } from './draft';
 
+const LocationInput = dynamic(
+  () => import('@/components/location-input').then(mod => mod.LocationInput),
+  { ssr: false }
+);
+
 export function EventDetailsFields() {
-  const { values, setSection, busy, imageFile, setImageFile } =
+  const { snapshot, values, setSection, busy, imageFile, setImageFile } =
     useEventSettingsDraft();
   const details = values.details;
   const [confirmRemoval, setConfirmRemoval] = useState(false);
@@ -71,12 +77,18 @@ export function EventDetailsFields() {
       </div>
       <div className='space-y-2'>
         <Label htmlFor='event-settings-location'>Location</Label>
-        <Input
+        <LocationInput
           id='event-settings-location'
+          dataTest='edit-event-location'
           maxLength={500}
-          value={details.location ?? ''}
-          onChange={event =>
-            setSection('details', { ...details, location: event.target.value })
+          value={details.location}
+          onLocationChange={(location, place) =>
+            setSection('details', {
+              ...details,
+              location,
+              locationPlace:
+                place ?? (snapshot.details.locationPlace ? null : undefined),
+            })
           }
         />
       </div>

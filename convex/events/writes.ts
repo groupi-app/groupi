@@ -5,6 +5,8 @@ import { AddonConfigSchema } from '../addons/schemas';
 import { addonConfig } from '../addons/contracts';
 import { claimUpload } from '../files/uploads';
 import { validateImageMetadata } from '../files/imageRules';
+import { eventLocationPlace, reminderOffsetValidator } from './validators';
+export { reminderOffsetValidator } from './validators';
 import { z } from '@hono/zod-openapi';
 import { v, ConvexError, type Infer } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
@@ -32,6 +34,22 @@ export function parseEventDate(value: string) {
     );
   return Date.parse(value);
 }
+function validateLocationPlace(
+  location: string | undefined,
+  place: Infer<typeof eventLocationPlace> | null | undefined
+) {
+  if (!place) return;
+  if (!location?.trim()) {
+    throw eventValidationError('A Google place ID requires an event location');
+  }
+
+  const placeId = place.placeId.trim();
+  if (!placeId) {
+    throw eventValidationError('A Google place ID cannot be empty');
+  }
+  return { placeId };
+}
+
 function validateBasicFields(
   title: string | undefined,
   description: string | undefined,
@@ -78,19 +96,6 @@ const dateTimeOptionValidator = v.object({
   note: v.optional(v.string()),
 });
 
-export const reminderOffsetValidator = v.union(
-  v.literal('30_MINUTES'),
-  v.literal('1_HOUR'),
-  v.literal('2_HOURS'),
-  v.literal('4_HOURS'),
-  v.literal('1_DAY'),
-  v.literal('2_DAYS'),
-  v.literal('3_DAYS'),
-  v.literal('1_WEEK'),
-  v.literal('2_WEEKS'),
-  v.literal('4_WEEKS')
-);
-
 const permissionLevelValidator = v.union(
   v.literal('EVERYONE'),
   v.literal('MODERATOR'),
@@ -119,6 +124,7 @@ export const createEventArgs = v.object({
   title: v.string(),
   description: v.optional(v.string()),
   location: v.optional(v.string()),
+  locationPlace: v.optional(eventLocationPlace),
   imageStorageId: v.optional(v.id('_storage')), // Optional cover image
   imageFocalPoint: v.optional(
     v.object({
@@ -161,6 +167,7 @@ export async function createEventForPerson(
     timezone,
     description,
     location,
+    locationPlace,
     imageStorageId,
     imageFocalPoint,
     potentialDateTimes,
@@ -292,6 +299,7 @@ export async function createEventForPerson(
     title: title.trim(),
     description: description?.trim() || '',
     location: location?.trim() || '',
+    locationPlace: validateLocationPlace(location, locationPlace),
     imageStorageId: imageStorageId,
     imageFocalPoint: imageFocalPoint,
     creatorId: personId,
@@ -408,6 +416,7 @@ export const updateEventArgs = v.object({
   title: v.optional(v.string()),
   description: v.optional(v.string()),
   location: v.optional(v.string()),
+  locationPlace: v.optional(v.union(eventLocationPlace, v.null())),
   imageStorageId: v.optional(
     v.union(
       v.id('_storage'),
@@ -441,6 +450,7 @@ export async function updateEventForPerson(
     title,
     description,
     location,
+    locationPlace,
     imageStorageId,
     imageFocalPoint,
     visibility,
@@ -492,6 +502,12 @@ export async function updateEventForPerson(
 
   if (location !== undefined) {
     updateData.location = location.trim();
+    if (updateData.location !== event.location) {
+      updateData.locationPlace = undefined;
+    }
+  }
+  if (locationPlace !== undefined) {
+    updateData.locationPlace = validateLocationPlace(location, locationPlace);
   }
 
   // Handle image updates

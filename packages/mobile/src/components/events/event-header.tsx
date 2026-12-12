@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { getEventDirectionsUrl } from '@groupi/shared/utils';
+import { Linking, View, Pressable } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -84,6 +85,10 @@ export function EventHeader({
   const title = event?.title ?? 'Untitled Event';
   const description = event?.description;
   const location = event?.location;
+  const directionsUrl = getEventDirectionsUrl(
+    location,
+    event?.locationPlace?.placeId
+  );
   const chosenDateTime = event?.chosenDateTime;
   const chosenEndDateTime = event?.chosenEndDateTime;
   const visibility = event?.visibility;
@@ -299,7 +304,23 @@ export function EventHeader({
         {location ? (
           <View className='mt-2 flex-row items-center gap-2'>
             <Ionicons name='location-outline' size={16} color={mutedColor} />
-            <Text className='text-base text-muted-foreground'>{location}</Text>
+            <Text className='flex-1 text-base text-muted-foreground'>
+              {location}
+            </Text>
+            {directionsUrl ? (
+              <Pressable
+                accessibilityRole='link'
+                accessibilityLabel='Directions in Google Maps'
+                className='min-h-11 justify-center px-2'
+                onPress={() =>
+                  Linking.openURL(directionsUrl).catch(() =>
+                    toast.error('Could not open Google Maps')
+                  )
+                }
+              >
+                <Text className='font-semibold text-primary'>Directions</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 

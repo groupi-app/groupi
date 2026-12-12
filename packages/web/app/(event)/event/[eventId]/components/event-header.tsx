@@ -8,6 +8,7 @@ import React, {
   useMemo,
 } from 'react';
 import { Globe } from 'lucide-react';
+import { getEventDirectionsUrl } from '@groupi/shared/utils';
 import { Icons } from '@/components/icons';
 import { StickerIcon } from '@/components/atoms';
 import {
@@ -191,6 +192,11 @@ export function EventHeader({ data }: EventHeaderProps) {
     description,
     visibility,
   } = event;
+
+  const directionsUrl = getEventDirectionsUrl(
+    location,
+    event.locationPlace?.placeId
+  );
 
   const visibilityLabel =
     visibility === 'FRIENDS'
@@ -483,9 +489,25 @@ export function EventHeader({ data }: EventHeaderProps) {
             {location && (
               <div className='flex items-center gap-2.5'>
                 <StickerIcon icon={Icons.location} size='sm' color='success' />
-                <span data-test='event-location' className='font-semibold'>
-                  {location}
-                </span>
+                <div className='flex min-w-0 flex-wrap items-center gap-x-2'>
+                  <span
+                    data-test='event-location'
+                    className='break-words font-semibold'
+                  >
+                    {location}
+                  </span>
+                  {directionsUrl && (
+                    <Button asChild variant='outline' size='sm'>
+                      <a
+                        href={directionsUrl}
+                        target='_blank'
+                        rel='noopener noreferrer'
+                      >
+                        Directions
+                      </a>
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
             {eventDateStr != null ? (
