@@ -45,7 +45,7 @@ function reportSignedPreviewVerification() {
     sentVerificationError ||
     process.env.EXPO_PUBLIC_GROUPI_SENTRY_VERIFICATION !== 'true' ||
     Updates.channel !== 'sentry-verification' ||
-    !Sentry.isInitialized()
+    !Sentry.getClient()
   ) {
     return;
   }
