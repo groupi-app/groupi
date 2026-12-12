@@ -47,6 +47,18 @@
       "environment": "production",
       "channel": "acceptance"
     },
+    "sentry-verification": {
+      "extends": "preview",
+      "channel": "sentry-verification",
+      "env": {
+        "EXPO_PUBLIC_GROUPI_SENTRY_VERIFICATION": "true"
+      },
+      "android": {
+        "env": {
+          "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a"
+        }
+      }
+    },
     "production": {
       "autoIncrement": true,
       "distribution": "store",

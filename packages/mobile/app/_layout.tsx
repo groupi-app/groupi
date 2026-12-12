@@ -38,6 +38,28 @@ import { getAuthRouteDecision } from '@/lib/auth-route-policy';
 import { ActivityIndicator, Platform, View } from 'react-native';
 
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
+let sentVerificationError = false;
+
+function reportSignedPreviewVerification() {
+  if (
+    sentVerificationError ||
+    process.env.EXPO_PUBLIC_GROUPI_SENTRY_VERIFICATION !== 'true' ||
+    Updates.channel !== 'sentry-verification' ||
+    !Sentry.isInitialized()
+  ) {
+    return;
+  }
+
+  sentVerificationError = true;
+  const eventId = Sentry.captureException(
+    new Error(
+      `Groupi signed preview Sentry verification (2026-12-12 ${Platform.OS})`
+    ),
+    { fingerprint: ['groupi-signed-preview-sentry-20261212', Platform.OS] }
+  );
+  console.info('Groupi Sentry signed preview event', eventId);
+  void Sentry.flush(10000);
+}
 
 if (!__DEV__ && Platform.OS !== 'web' && sentryDsn) {
   Sentry.init({
@@ -204,6 +226,7 @@ function RootLayout() {
   useEffect(() => {
     const cleanup = setupPlatformAdapters();
     SplashScreen.hideAsync();
+    reportSignedPreviewVerification();
     return cleanup;
   }, []);
 
