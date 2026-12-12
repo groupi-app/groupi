@@ -1,5 +1,6 @@
 import '../global.css';
 
+import * as Sentry from '@sentry/react-native';
 import { useEffect } from 'react';
 import {
   Redirect,
@@ -10,6 +11,7 @@ import {
   useSegments,
 } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Updates from 'expo-updates';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -33,7 +35,32 @@ import {
 } from '@/context/push-notification-context';
 import { configureForegroundNotifications } from '@/lib/push-notifications';
 import { getAuthRouteDecision } from '@/lib/auth-route-policy';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
+
+const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
+
+if (!__DEV__ && Platform.OS !== 'web' && sentryDsn) {
+  Sentry.init({
+    dsn: sentryDsn,
+    environment: Updates.channel ?? 'local',
+    sendDefaultPii: false,
+  });
+  const scope = Sentry.getGlobalScope();
+  scope.setTag('expo-is-embedded-update', Updates.isEmbeddedLaunch);
+  if (Updates.updateId) {
+    scope.setTag('expo-update-id', Updates.updateId);
+  }
+  const manifest = Updates.manifest;
+  const metadata =
+    manifest && 'metadata' in manifest ? manifest.metadata : null;
+  if (
+    metadata &&
+    'updateGroup' in metadata &&
+    typeof metadata.updateGroup === 'string'
+  ) {
+    scope.setTag('expo-update-group-id', metadata.updateGroup);
+  }
+}
 
 SplashScreen.preventAutoHideAsync();
 configureForegroundNotifications();
@@ -173,7 +200,7 @@ function RootNavigator() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   useEffect(() => {
     const cleanup = setupPlatformAdapters();
     SplashScreen.hideAsync();
@@ -207,3 +234,5 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+export default Sentry.wrap(RootLayout);

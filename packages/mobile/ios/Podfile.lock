@@ -2383,6 +2383,30 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - RNSentry (7.11.0):
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-hermes
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Sentry/HybridSDK (= 8.58.0)
+    - Yoga
   - RNSVG (15.15.3):
     - hermes-engine
     - RCTRequired
@@ -2510,6 +2534,7 @@ PODS:
   - SDWebImageWebPCoder (0.14.6):
     - libwebp (~> 1.0)
     - SDWebImage/Core (~> 5.17)
+  - Sentry/HybridSDK (8.58.0)
   - tentap (1.0.1):
     - hermes-engine
     - RCTRequired
@@ -2650,6 +2675,7 @@ DEPENDENCIES:
   - "RNGestureHandler (from `../../../node_modules/.pnpm/react-native-gesture-handler@2.30.1_react-native@0.83.10_@babel+core@7.29.0_@react-nati_2e7e0321f15e21a10d09b4ed5182bde9/node_modules/react-native-gesture-handler`)"
   - "RNReanimated (from `../../../node_modules/.pnpm/react-native-reanimated@4.2.1_react-native-worklets@0.7.4_@babel+core@7.29.0_react-nati_22bc0dbaaf578f2527fa63dbe6a701b4/node_modules/react-native-reanimated`)"
   - "RNScreens (from `../../../node_modules/.pnpm/react-native-screens@4.23.0_react-native@0.83.10_@babel+core@7.29.0_@react-native-commu_25c8e66ea6712e306e871574ad0c06d5/node_modules/react-native-screens`)"
+  - "RNSentry (from `../../../node_modules/.pnpm/@sentry+react-native@7.11.0_expo@55.0.31_react-native@0.83.10_@babel+core@7.29.0_@react_7437b22ed88194b07218a582b93689f3/node_modules/@sentry/react-native`)"
   - "RNSVG (from `../../../node_modules/.pnpm/react-native-svg@15.15.3_react-native@0.83.10_@babel+core@7.29.0_@react-native-communit_1bca5a82225540e8646f361e036f6dae/node_modules/react-native-svg`)"
   - "RNWorklets (from `../../../node_modules/.pnpm/react-native-worklets@0.7.4_@babel+core@7.29.0_react-native@0.83.10_@babel+core@7.29.0__6b90823ff1d265bb43413f9ad2e9c09e/node_modules/react-native-worklets`)"
   - "tentap (from `../../../node_modules/.pnpm/@10play+tentap-editor@1.0.1_@types+react-dom@19.2.2_@types+react@19.2.14__@types+react@_c49e4d656522c144b9c5c184174d5611/node_modules/@10play/tentap-editor`)"
@@ -2665,6 +2691,7 @@ SPEC REPOS:
     - SDWebImageAVIFCoder
     - SDWebImageSVGCoder
     - SDWebImageWebPCoder
+    - Sentry
 
 EXTERNAL SOURCES:
   BetterAuthReactNativePasskey:
@@ -2896,6 +2923,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/.pnpm/react-native-reanimated@4.2.1_react-native-worklets@0.7.4_@babel+core@7.29.0_react-nati_22bc0dbaaf578f2527fa63dbe6a701b4/node_modules/react-native-reanimated"
   RNScreens:
     :path: "../../../node_modules/.pnpm/react-native-screens@4.23.0_react-native@0.83.10_@babel+core@7.29.0_@react-native-commu_25c8e66ea6712e306e871574ad0c06d5/node_modules/react-native-screens"
+  RNSentry:
+    :path: "../../../node_modules/.pnpm/@sentry+react-native@7.11.0_expo@55.0.31_react-native@0.83.10_@babel+core@7.29.0_@react_7437b22ed88194b07218a582b93689f3/node_modules/@sentry/react-native"
   RNSVG:
     :path: "../../../node_modules/.pnpm/react-native-svg@15.15.3_react-native@0.83.10_@babel+core@7.29.0_@react-native-communit_1bca5a82225540e8646f361e036f6dae/node_modules/react-native-svg"
   RNWorklets:
@@ -3024,12 +3053,14 @@ SPEC CHECKSUMS:
   RNGestureHandler: 0ea8153746a92b3744d4eaadade647debedf646e
   RNReanimated: f385cb8b130f4191dc4a6310e721ed22ce90e0fb
   RNScreens: 02e62f995ceb94ea465864b3bf4d4767b87f0362
+  RNSentry: fbdf0705a341b40f9c78cce0cb3adf7fdcc895cf
   RNSVG: 0bd149b873018bc6e0e3321e2f6435bdba294460
   RNWorklets: f1ee008ef6dad4ea8ae1c0c0410ee1a6e310aebc
   SDWebImage: e9fc87c1aab89a8ab1bbd74eba378c6f53be8abf
   SDWebImageAVIFCoder: afe194a084e851f70228e4be35ef651df0fc5c57
   SDWebImageSVGCoder: 15a300a97ec1c8ac958f009c02220ac0402e936c
   SDWebImageWebPCoder: e38c0a70396191361d60c092933e22c20d5b1380
+  Sentry: d587a8fe91ca13503ecd69a1905f3e8a0fcf61be
   tentap: 60c7b42c6b4c3e91ebccb9917a0217a8009b8112
   Yoga: 3a3ee5afb97f3a990839cfae6092b0540c7441a4
 

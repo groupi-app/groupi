@@ -32,14 +32,14 @@ describe('native app-link configuration', () => {
   });
 
   it('is linked to the production Expo project', () => {
-    expect(appConfig.owner).toBe('theiasurette');
+    expect(appConfig.owner).toBe('groupi-app');
     expect(appConfig.extra.eas.projectId).toBe(
       '15aeaffd-755c-4f24-96b9-dd9f1bc25e6f'
     );
   });
 
   it('accepts only native-compatible over-the-air updates', () => {
-    expect(appConfig.runtimeVersion).toBe('2');
+    expect(appConfig.runtimeVersion).toBe('3');
     expect(appConfig.updates).toEqual({
       url: 'https://u.expo.dev/15aeaffd-755c-4f24-96b9-dd9f1bc25e6f',
       checkAutomatically: 'ON_LOAD',

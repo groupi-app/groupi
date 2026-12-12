@@ -19,6 +19,9 @@
     "e2e-test": {
       "withoutCredentials": true,
       "environment": "preview",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
       "android": {
         "buildType": "apk"
       },

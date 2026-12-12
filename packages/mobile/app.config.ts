@@ -71,12 +71,12 @@ if (productionBackedProfiles.has(process.env.EAS_BUILD_PROFILE ?? '')) {
 export default {
   name: 'Groupi',
   slug: 'groupi-mobile',
-  owner: 'theiasurette',
+  owner: 'groupi-app',
   version: '0.4.1',
   // This native runtime is intentionally independent from the app/package
   // version. Keep it stable for JavaScript-only OTA releases and increment it
   // whenever native dependencies or native configuration change.
-  runtimeVersion: '2',
+  runtimeVersion: '3',
   updates: {
     url: `https://u.expo.dev/${easProjectId}`,
     checkAutomatically: 'ON_LOAD' as const,
@@ -117,6 +117,10 @@ export default {
     })),
   },
   plugins: [
+    [
+      '@sentry/react-native/expo',
+      { organization: 'groupi', project: 'groupi-mobile' },
+    ],
     'expo-router',
     'expo-secure-store',
     '@react-native-community/datetimepicker',

@@ -33,7 +33,7 @@ server/update/native boundary.
 ## One-time Expo and signing setup
 
 The app is linked to
-[`@theiasurette/groupi-mobile`](https://expo.dev/accounts/theiasurette/projects/groupi-mobile)
+[`@groupi-app/groupi-mobile`](https://expo.dev/accounts/groupi-app/projects/groupi-mobile)
 with project ID `15aeaffd-755c-4f24-96b9-dd9f1bc25e6f`. Install EAS CLI and
 sign in to the Groupi Expo owner account. Do not commit access tokens, signing
 keys, provisioning profiles, or store service-account JSON files.
@@ -79,6 +79,16 @@ the matching Convex deployment with this project ID in
 For GitHub dispatch, add the repository secrets `EXPO_TOKEN` and
 `EAS_PROJECT_ID`. Connect the EAS project to this GitHub repository if the
 `mobile-e2e` pull-request label trigger should run directly in EAS.
+
+## Mobile error reporting
+
+Native release builds report errors to the `groupi/groupi-mobile` Sentry
+project. Set `EXPO_PUBLIC_SENTRY_DSN` and the sensitive `SENTRY_AUTH_TOKEN`
+on the EAS `preview` and `production` environments. The signed build phases
+upload JavaScript source maps and platform debug symbols. The unsigned E2E
+profiles skip these uploads. Expo Update publishes separately, so run
+`sentry-expo-upload-sourcemaps` on the exported update directory after publishing
+an update. Runtime `3` is the first mobile runtime with the Sentry native SDK.
 
 ## Automated pipelines
 

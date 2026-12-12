@@ -1,11 +1,12 @@
-const { getDefaultConfig } = require('expo/metro-config');
+const { getSentryExpoConfig } = require('@sentry/react-native/metro');
 const { withUniwindConfig } = require('uniwind/metro');
 const path = require('path');
 
 const projectRoot = __dirname;
 const monorepoRoot = path.resolve(projectRoot, '../..');
 
-const config = getDefaultConfig(projectRoot);
+const config = getSentryExpoConfig(projectRoot, { includeWebReplay: false });
+const sentryResolveRequest = config.resolver.resolveRequest;
 
 // Monorepo: preserve Expo's defaults while also watching shared workspace code.
 config.watchFolders = [...new Set([...config.watchFolders, monorepoRoot])];
@@ -43,7 +44,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     );
   }
 
-  return context.resolveRequest(context, moduleName, platform);
+  return sentryResolveRequest(context, moduleName, platform);
 };
 
 module.exports = withUniwindConfig(config, {

@@ -115,7 +115,7 @@ assert(
 );
 
 assert(
-  appConfig.includes("owner: 'theiasurette'") &&
+  appConfig.includes("owner: 'groupi-app'") &&
     appConfig.includes("'15aeaffd-755c-4f24-96b9-dd9f1bc25e6f'") &&
     appConfig.includes("bundleIdentifier: 'com.groupi.mobile'") &&
     appConfig.includes("package: 'com.groupi.mobile'"),
