@@ -262,6 +262,9 @@ Global options are inherited by commands. Live defaults can reflect `GROUPI_PROF
 - [groupi invites links revoke](#groupi-invites-links-revoke)
 - [groupi invites links get](#groupi-invites-links-get)
 - [groupi invites links list](#groupi-invites-links-list)
+- [groupi invites group-guest](#groupi-invites-group-guest)
+- [groupi invites group-guest verify](#groupi-invites-group-guest-verify)
+- [groupi invites group-guest accept](#groupi-invites-group-guest-accept)
 - [groupi invites email](#groupi-invites-email)
 - [groupi invites email send](#groupi-invites-email-send)
 - [groupi invites email send-pending](#groupi-invites-email-send-pending)
@@ -323,7 +326,7 @@ Commands:
                      formatting on edits
   replies            Read/write safe discussion content; use explicit HTML files to preserve rich
                      formatting on edits
-  invites            Manage bearer link/email and recipient-bound username invitations
+  invites            Manage bearer invitations and recipient-bound invitations
   invite-lists       Create and inspect private saved selections of existing people
   notifications      Read and clear your notifications
 ```
@@ -3762,13 +3765,14 @@ Options:
 ```text
 Usage: groupi invites [options] [command]
 
-Manage bearer link/email and recipient-bound username invitations
+Manage bearer invitations and recipient-bound invitations
 
 Options:
   -h, --help      display help for command
 
 Commands:
   links           Create, inspect and manage link/email bearer invitations
+  group-guest     Verify or accept a named invitation to a Group Event
   email           Create email bearer invitations and queue delivery
   members         Send and respond to recipient-bound username invitations
   help [command]  display help for command
@@ -3871,6 +3875,44 @@ Options:
   --all              Retrieve all pages explicitly
   --kind <kind>      Filter bearer invitation kind (choices: "link", "email", "all")
   -h, --help         display help for command
+```
+
+## groupi invites group-guest
+
+```text
+Usage: groupi invites group-guest [options] [command]
+
+Verify or accept a named invitation to a Group Event
+
+Options:
+  -h, --help      display help for command
+
+Commands:
+  verify <token>  Show Event details if this profile is the intended recipient
+  accept <token>  Join the Event using a verified recipient invitation
+  help [command]  display help for command
+```
+
+## groupi invites group-guest verify
+
+```text
+Usage: groupi invites group-guest verify [options] <token>
+
+Show Event details if this profile is the intended recipient
+
+Options:
+  -h, --help  display help for command
+```
+
+## groupi invites group-guest accept
+
+```text
+Usage: groupi invites group-guest accept [options] <token>
+
+Join the Event using a verified recipient invitation
+
+Options:
+  -h, --help  display help for command
 ```
 
 ## groupi invites email
