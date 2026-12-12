@@ -2,6 +2,27 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Group Events #401 candidate (2026-12-12)
+
+The candidate targets `test` at `58e2b329`. On Android 16, the app and
+isolated Convex runtime both used source `5cc479e8`. Signed-out and wrong-account
+invitation previews withheld the private Event title and acceptance action.
+The intended recipient explicitly accepted and became an Attendee with RSVP
+Pending and no Group access.
+
+A derived Group manager with no Event membership edited Event details and
+offered Organizer to a participating Group member. The member accepted and
+later resigned in the native app. The role returned to Attendee with the same
+Event membership and RSVP Yes throughout.
+
+The [live email checkpoint](https://github.com/groupi-app/groupi/issues/401#issuecomment-7393783471)
+records real delivery and authenticated acceptance. Automated checks passed
+for 882 Convex contracts, 1,617 Convex tests, 1,748 web tests, 778 mobile tests,
+406 CLI tests, and 29 developer portal tests. SDK and installed-package
+checks passed. The CLI and portal references were regenerated from the
+candidate. Native runtime evidence covers Android. Staging acceptance remains
+pending review, merge and deployment.
+
 ## Groups specification continuation (2026-12-03)
 
 Private Invite Lists #254 and its inline editor task #258 are closed. The
