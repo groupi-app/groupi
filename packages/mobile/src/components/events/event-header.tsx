@@ -301,26 +301,28 @@ export function EventHeader({
         ) : null}
 
         {/* Location */}
-        {location ? (
+        {directionsUrl ? (
+          <Pressable
+            accessibilityRole='link'
+            accessibilityLabel={`Get directions to ${location}`}
+            className='mt-2 min-h-11 flex-row items-center gap-2'
+            onPress={() =>
+              Linking.openURL(directionsUrl).catch(() =>
+                toast.error('Could not open Google Maps')
+              )
+            }
+          >
+            <Ionicons name='location-outline' size={16} color={primaryColor} />
+            <Text className='flex-1 text-base font-semibold text-primary underline'>
+              {location}
+            </Text>
+          </Pressable>
+        ) : location ? (
           <View className='mt-2 flex-row items-center gap-2'>
             <Ionicons name='location-outline' size={16} color={mutedColor} />
             <Text className='flex-1 text-base text-muted-foreground'>
               {location}
             </Text>
-            {directionsUrl ? (
-              <Pressable
-                accessibilityRole='link'
-                accessibilityLabel='Directions in Google Maps'
-                className='min-h-11 justify-center px-2'
-                onPress={() =>
-                  Linking.openURL(directionsUrl).catch(() =>
-                    toast.error('Could not open Google Maps')
-                  )
-                }
-              >
-                <Text className='font-semibold text-primary'>Directions</Text>
-              </Pressable>
-            ) : null}
           </View>
         ) : null}
 
