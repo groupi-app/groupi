@@ -31,8 +31,14 @@ type Snapshot = NonNullable<ReturnType<typeof useEventSettings>>;
 type Patch = Parameters<ReturnType<typeof useSaveEventSettings>>[0]['patch'];
 type EditableKey = keyof Patch;
 type Values = Omit<Snapshot, 'details' | 'audiences'> & {
-  details: Omit<Snapshot['details'], 'imageStorageId' | 'imageFocalPoint'> &
-    Pick<NonNullable<Patch['details']>, 'imageStorageId' | 'imageFocalPoint'>;
+  details: Omit<
+    Snapshot['details'],
+    'imageStorageId' | 'imageFocalPoint' | 'locationPlace'
+  > &
+    Pick<
+      NonNullable<Patch['details']>,
+      'imageStorageId' | 'imageFocalPoint' | 'locationPlace'
+    >;
   audiences: Snapshot['audiences'] & { groupIds?: Id<'groups'>[] };
 };
 export type EventDateDraft = {
@@ -368,6 +374,7 @@ function LoadedDraft({
           title,
           description,
           location,
+          locationPlace,
           visibility,
           imageStorageId,
           imageFocalPoint,
@@ -378,6 +385,7 @@ function LoadedDraft({
             title,
             description,
             location,
+            locationPlace,
             visibility,
             imageStorageId,
             imageFocalPoint,

@@ -3,6 +3,7 @@ import { type QueryCtx, type MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { resolveEventPermissions } from '../auth';
 import { requireDiscussionRole } from '../lib/discussionAccess';
+import { eventLocationPlace } from './validators';
 import { updateEventArgs, updateEventForPerson } from './writes';
 import { updateEventPermissionsForPerson } from './management';
 import {
@@ -33,6 +34,7 @@ const details = v.object({
   title: v.string(),
   description: v.string(),
   location: v.string(),
+  locationPlace: v.optional(eventLocationPlace),
   visibility: v.union(
     v.literal('PRIVATE'),
     v.literal('FRIENDS'),
@@ -155,6 +157,7 @@ export async function settingsForPerson(
       title: event.title,
       description: event.description ?? '',
       location: event.location ?? '',
+      locationPlace: event.locationPlace,
       visibility: event.visibility ?? 'PRIVATE',
       imageStorageId: event.imageStorageId,
       imageFocalPoint: event.imageFocalPoint,
@@ -239,6 +242,15 @@ export async function saveSettingsForPerson(
           canonical(before.details[key as keyof typeof before.details])
       )
     );
+    // A selected prediction's label and place ID must reach the domain write together,
+    // even if just one of them differs from the previous selection.
+    if (
+      fields.locationPlace &&
+      ('location' in changed || 'locationPlace' in changed)
+    ) {
+      changed.location = fields.location;
+      changed.locationPlace = fields.locationPlace;
+    }
     if (Object.keys(changed).length)
       await updateEventForPerson(ctx, person._id, { ...changed, eventId });
   }

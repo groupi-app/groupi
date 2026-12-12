@@ -41,6 +41,7 @@ import {
   decisionValidator,
 } from './eventApplications/contracts';
 import { admissionPolicyValidator } from './events/admissionContracts';
+import { eventLocationPlace } from './events/validators';
 import { creationResult } from './invites/contracts';
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -909,6 +910,7 @@ export default defineSchema({
     title: v.string(),
     description: v.optional(v.string()),
     location: v.optional(v.string()),
+    locationPlace: v.optional(eventLocationPlace),
     imageStorageId: v.optional(v.id('_storage')), // Optional cover image
     imageFocalPoint: v.optional(
       v.object({

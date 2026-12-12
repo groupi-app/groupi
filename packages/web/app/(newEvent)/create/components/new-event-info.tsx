@@ -34,7 +34,9 @@ import {
 
 const LocationInput = dynamic(
   () =>
-    import('./location-input').then(mod => ({ default: mod.LocationInput })),
+    import('@/components/location-input').then(mod => ({
+      default: mod.LocationInput,
+    })),
   {
     ssr: false,
     loading: () => (
@@ -85,6 +87,7 @@ const formSchema = z.object({
     .string()
     .max(200, { message: 'Location must be less than 200 characters.' })
     .optional(),
+  locationPlace: z.object({ placeId: z.string().min(1) }).optional(),
   visibility: z.enum(['PRIVATE', 'FRIENDS', 'PUBLIC']).optional(),
 });
 
@@ -112,6 +115,7 @@ export default function NewEventInfo({ onNext, groupName }: NewEventInfoProps) {
       title: formState.title,
       description: formState.description,
       location: formState.location,
+      locationPlace: formState.locationPlace,
       visibility: formState.visibility ?? 'PRIVATE',
     },
     mode: 'onChange',
@@ -123,12 +127,14 @@ export default function NewEventInfo({ onNext, groupName }: NewEventInfoProps) {
       title: formState.title || '',
       description: formState.description || '',
       location: formState.location || '',
+      locationPlace: formState.locationPlace,
       visibility: formState.visibility ?? 'PRIVATE',
     });
   }, [
     formState.title,
     formState.description,
     formState.location,
+    formState.locationPlace,
     formState.visibility,
     form,
   ]);
@@ -214,7 +220,17 @@ export default function NewEventInfo({ onNext, groupName }: NewEventInfoProps) {
               <FormItem>
                 <FormLabel>Location</FormLabel>
                 <FormControl>
-                  <LocationInput dataTest='new-event-location' field={field} />
+                  <LocationInput
+                    dataTest='new-event-location'
+                    value={field.value}
+                    name={field.name}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    onLocationChange={(label, place) => {
+                      field.onChange(label);
+                      form.setValue('locationPlace', place);
+                    }}
+                  />
                 </FormControl>
                 <FormDescription>
                   The location where your event is taking place.
