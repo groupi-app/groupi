@@ -1380,6 +1380,12 @@ export default defineSchema({
     .index('by_event', ['eventId'])
     .index('by_event_addon', ['eventId', 'addonType']),
 
+  discordActivitySessions: defineTable({
+    instanceId: v.string(),
+    starterDiscordUserId: v.string(),
+    eventId: v.optional(v.id('events')),
+  }).index('by_instance', ['instanceId']),
+
   discordGuildAuthorizations: defineTable({
     personId: v.id('persons'),
     guildId: v.string(),

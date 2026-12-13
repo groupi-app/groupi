@@ -193,6 +193,8 @@ import type * as discord_permissions from "../discord/permissions.js";
 import type * as discord_providerFailure from "../discord/providerFailure.js";
 import type * as discord_queries from "../discord/queries.js";
 import type * as discord_userApi from "../discord/userApi.js";
+import type * as discordActivity_http from "../discordActivity/http.js";
+import type * as discordActivity_sessions from "../discordActivity/sessions.js";
 import type * as discussion_integrations from "../discussion/integrations.js";
 import type * as discussion_rest from "../discussion/rest.js";
 import type * as e2e_mutations from "../e2e/mutations.js";
@@ -646,6 +648,8 @@ declare const fullApi: ApiFromModules<{
   "discord/providerFailure": typeof discord_providerFailure;
   "discord/queries": typeof discord_queries;
   "discord/userApi": typeof discord_userApi;
+  "discordActivity/http": typeof discordActivity_http;
+  "discordActivity/sessions": typeof discordActivity_sessions;
   "discussion/integrations": typeof discussion_integrations;
   "discussion/rest": typeof discussion_rest;
   "e2e/mutations": typeof e2e_mutations;
