@@ -201,6 +201,10 @@ import type * as discordInteractions_identity from "../discordInteractions/ident
 import type * as discordInteractions_link from "../discordInteractions/link.js";
 import type * as discordInteractions_linkState from "../discordInteractions/linkState.js";
 import type * as discordInteractions_queries from "../discordInteractions/queries.js";
+import type * as discordInteractions_receipts from "../discordInteractions/receipts.js";
+import type * as discordInteractions_rsvp from "../discordInteractions/rsvp.js";
+import type * as discordInteractions_rsvpControls from "../discordInteractions/rsvpControls.js";
+import type * as discordInteractions_rsvpHttp from "../discordInteractions/rsvpHttp.js";
 import type * as discordInteractions_signature from "../discordInteractions/signature.js";
 import type * as discussion_integrations from "../discussion/integrations.js";
 import type * as discussion_rest from "../discussion/rest.js";
@@ -665,6 +669,10 @@ declare const fullApi: ApiFromModules<{
   "discordInteractions/link": typeof discordInteractions_link;
   "discordInteractions/linkState": typeof discordInteractions_linkState;
   "discordInteractions/queries": typeof discordInteractions_queries;
+  "discordInteractions/receipts": typeof discordInteractions_receipts;
+  "discordInteractions/rsvp": typeof discordInteractions_rsvp;
+  "discordInteractions/rsvpControls": typeof discordInteractions_rsvpControls;
+  "discordInteractions/rsvpHttp": typeof discordInteractions_rsvpHttp;
   "discordInteractions/signature": typeof discordInteractions_signature;
   "discussion/integrations": typeof discussion_integrations;
   "discussion/rest": typeof discussion_rest;

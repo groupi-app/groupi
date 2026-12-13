@@ -58,6 +58,13 @@ import { v } from 'convex/values';
  */
 
 export default defineSchema({
+  discordInteractionReceipts: defineTable({
+    interactionId: v.string(),
+    personId: v.id('persons'),
+    command: v.string(),
+    result: v.string(),
+  }).index('by_interaction_id', ['interactionId']),
+
   groupDiscordJourneys: defineTable({
     stateHash: v.string(),
     credentialId: v.id('authorizationCredentials'),

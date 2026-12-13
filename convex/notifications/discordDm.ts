@@ -153,10 +153,18 @@ export const beginTest = internalMutation({
         updatedAt: Date.now(),
       }));
     const generation = crypto.randomUUID();
+    const recovering =
+      method?.discordDm?.status === 'paused' &&
+      method.discordDm.linkedAccountId === linkedAccountId &&
+      method.value === account.discordUserId;
     const patch = {
       enabled: false,
       value: account.discordUserId,
-      discordDm: { linkedAccountId, generation, status: 'testing' as const },
+      discordDm: {
+        linkedAccountId,
+        generation,
+        status: recovering ? ('paused' as const) : ('testing' as const),
+      },
       updatedAt: Date.now(),
     };
     const methodId =
@@ -188,8 +196,12 @@ export const finishDelivery = internalMutation({
   handler: async (ctx, { methodId, generation, status, channelId }) => {
     const method = await ctx.db.get(methodId);
     if (method?.discordDm?.generation !== generation) return false;
-    const expected = status === 'paused' ? 'active' : 'testing';
-    if (method.discordDm.status !== expected) return false;
+    const currentStatus = method.discordDm.status;
+    const canFinish =
+      status === 'paused'
+        ? currentStatus === 'active'
+        : currentStatus === 'testing' || currentStatus === 'paused';
+    if (!canFinish) return false;
     const settings = await ctx.db.get(method.settingsId);
     const person = settings && (await ctx.db.get(settings.personId));
     if (!person) return false;
@@ -207,7 +219,12 @@ export const finishDelivery = internalMutation({
     }
     await ctx.db.patch(methodId, {
       enabled: status === 'active',
-      discordDm: { ...method.discordDm, status, channelId },
+      discordDm: {
+        ...method.discordDm,
+        status:
+          status === 'failed' && currentStatus === 'paused' ? 'paused' : status,
+        channelId,
+      },
       updatedAt: Date.now(),
     });
     return true;
