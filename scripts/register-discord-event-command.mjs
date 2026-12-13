@@ -11,6 +11,11 @@ const eventCommand = {
   contexts: [0, 1, 2], // Guild, bot DM, and private channels (including group DMs)
   options: [
     { type: 1, name: 'list', description: 'Privately list your Groupi events' },
+    {
+      type: 1,
+      name: 'availability',
+      description: 'Privately review and edit your proposed dates',
+    },
   ],
 };
 

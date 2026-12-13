@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { internal } from '../_generated/api';
 import { httpAction } from '../_generated/server';
+import { handleAvailability } from './availabilityHttp';
 import { createListLink } from './linkState';
 import { verifyDiscordInteractionSignature } from './signature';
 
@@ -9,12 +10,14 @@ const user = z.object({ id: snowflake });
 const refreshListId = 'groupi:event:list';
 const interaction = z.object({
   type: z.number(),
+  id: z.string().optional(),
   user: user.optional(),
   member: z.object({ user }).optional(),
   data: z
     .object({
       name: z.string().optional(),
       custom_id: z.string().optional(),
+      values: z.array(z.string()).optional(),
       options: z
         .array(z.object({ type: z.number(), name: z.string() }))
         .optional(),
@@ -55,6 +58,20 @@ export const interactions = httpAction(async (ctx, request) => {
   const { type, data, user, member } = parsed.data;
   if (type === 1) return Response.json({ type: 1 });
   const discordUserId = member?.user.id ?? user?.id;
+  if (discordUserId) {
+    const availability = await handleAvailability(ctx, {
+      discordUserId,
+      interactionId: parsed.data.id,
+      issuedAt: Number(request.headers.get('X-Signature-Timestamp')) * 1000,
+      command:
+        type === 2 && data?.name === 'event' && data.options?.[0]?.type === 1
+          ? data.options[0].name
+          : undefined,
+      customId: type === 3 ? data?.custom_id : undefined,
+      values: data?.values,
+    });
+    if (availability) return availability;
+  }
   const listCommand =
     type === 2 &&
     data?.name === 'event' &&

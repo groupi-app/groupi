@@ -193,6 +193,8 @@ import type * as discord_permissions from "../discord/permissions.js";
 import type * as discord_providerFailure from "../discord/providerFailure.js";
 import type * as discord_queries from "../discord/queries.js";
 import type * as discord_userApi from "../discord/userApi.js";
+import type * as discordInteractions_availabilityDrafts from "../discordInteractions/availabilityDrafts.js";
+import type * as discordInteractions_availabilityHttp from "../discordInteractions/availabilityHttp.js";
 import type * as discordInteractions_encoding from "../discordInteractions/encoding.js";
 import type * as discordInteractions_http from "../discordInteractions/http.js";
 import type * as discordInteractions_identity from "../discordInteractions/identity.js";
@@ -655,6 +657,8 @@ declare const fullApi: ApiFromModules<{
   "discord/providerFailure": typeof discord_providerFailure;
   "discord/queries": typeof discord_queries;
   "discord/userApi": typeof discord_userApi;
+  "discordInteractions/availabilityDrafts": typeof discordInteractions_availabilityDrafts;
+  "discordInteractions/availabilityHttp": typeof discordInteractions_availabilityHttp;
   "discordInteractions/encoding": typeof discordInteractions_encoding;
   "discordInteractions/http": typeof discordInteractions_http;
   "discordInteractions/identity": typeof discordInteractions_identity;
