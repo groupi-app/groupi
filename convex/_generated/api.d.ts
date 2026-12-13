@@ -406,6 +406,7 @@ import type * as muting_queries from "../muting/queries.js";
 import type * as muting_rest from "../muting/rest.js";
 import type * as notifications_actions from "../notifications/actions.js";
 import type * as notifications_contracts from "../notifications/contracts.js";
+import type * as notifications_discordDm from "../notifications/discordDm.js";
 import type * as notifications_discussionDispatch from "../notifications/discussionDispatch.js";
 import type * as notifications_model from "../notifications/model.js";
 import type * as notifications_mutations from "../notifications/mutations.js";
@@ -859,6 +860,7 @@ declare const fullApi: ApiFromModules<{
   "muting/rest": typeof muting_rest;
   "notifications/actions": typeof notifications_actions;
   "notifications/contracts": typeof notifications_contracts;
+  "notifications/discordDm": typeof notifications_discordDm;
   "notifications/discussionDispatch": typeof notifications_discussionDispatch;
   "notifications/model": typeof notifications_model;
   "notifications/mutations": typeof notifications_mutations;

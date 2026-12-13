@@ -628,6 +628,11 @@ it('does not query private ban or invitation records for an ordinary member', as
 });
 it('saves removal and ban preferences independently of invitation and Event preferences', async () => {
   const { client, mutation } = fixtureClient({
+    'notifications/discordDm:getSettings': {
+      status: 'off',
+      accounts: [],
+      types: [],
+    },
     'settings/queries:getNotificationSettings': {
       notificationMethods: [
         {

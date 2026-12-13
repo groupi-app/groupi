@@ -7,6 +7,7 @@ import { internal } from '../_generated/api';
 import { authComponent, AuthUserId } from '../auth';
 import { makeFunctionReference } from 'convex/server';
 import { MAX_ACTIVE_PUSH_DEVICES } from '../pushNotifications/constants';
+import { scheduleDiscordDm } from '../notifications/discordDm';
 
 /**
  * Check if a person has muted an event
@@ -1714,6 +1715,7 @@ export async function createNotification(
       notificationData,
       preFetched?.messageContext
     ),
+    scheduleDiscordDm(ctx, notificationId, notificationData),
   ]);
 
   if (emails.length > 0 || webhooks.length > 0) {

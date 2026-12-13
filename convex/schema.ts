@@ -1166,7 +1166,26 @@ export default defineSchema({
 
   notificationMethods: defineTable({
     settingsId: v.id('personSettings'),
-    type: v.union(v.literal('EMAIL'), v.literal('PUSH'), v.literal('WEBHOOK')),
+    type: v.union(
+      v.literal('EMAIL'),
+      v.literal('PUSH'),
+      v.literal('WEBHOOK'),
+      v.literal('DISCORD_DM')
+    ),
+    discordDm: v.optional(
+      v.object({
+        linkedAccountId: v.string(),
+        generation: v.string(),
+        channelId: v.optional(v.string()),
+        status: v.union(
+          v.literal('off'),
+          v.literal('testing'),
+          v.literal('failed'),
+          v.literal('active'),
+          v.literal('paused')
+        ),
+      })
+    ),
     enabled: v.boolean(),
     name: v.optional(v.string()), // "Work Email", "Personal Webhook"
     value: v.string(), // Email address, webhook URL, etc.
@@ -1183,7 +1202,9 @@ export default defineSchema({
       )
     ),
     updatedAt: v.optional(v.number()), // Unix timestamp
-  }).index('by_settings', ['settingsId']),
+  })
+    .index('by_settings', ['settingsId'])
+    .index('by_settings_type', ['settingsId', 'type']),
 
   notificationSettings: defineTable({
     notificationType: v.union(
