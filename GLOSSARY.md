@@ -161,6 +161,11 @@ A claim is distinct from checklist completion or an Event RSVP.
 An optional event capability, such as reminders, a questionnaire, or the legacy
 Event Bring List.
 
+**Discord DM notification method**:
+A person's choice to receive selected Groupi notifications in a direct message
+from Groupi on Discord. It applies across their events independently of each
+event's Discord add-on.
+
 **Add-on template**:
 A reusable definition of a custom add-on. Editing it does not automatically
 change event add-ons already created from it.
