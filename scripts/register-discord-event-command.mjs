@@ -13,6 +13,38 @@ const eventCommand = {
   options: [
     { type: 1, name: 'list', description: 'Privately list your Groupi events' },
     rsvpCommand,
+    {
+      type: 1,
+      name: 'availability',
+      description: 'Privately review and edit your proposed dates',
+    },
+    {
+      type: 1,
+      name: 'invite',
+      description: 'Create and share an invite in this conversation',
+      options: [
+        {
+          type: 3,
+          name: 'event',
+          description: 'The Groupi event to invite people to',
+          required: true,
+          autocomplete: true,
+        },
+        {
+          type: 3,
+          name: 'expires',
+          description:
+            'Optional expiry with a timezone, for example 2027-01-01T18:00:00Z',
+        },
+        {
+          type: 4,
+          name: 'max_uses',
+          description: 'Optional maximum number of people who can use the link',
+          min_value: 1,
+          max_value: 10000,
+        },
+      ],
+    },
   ],
 };
 

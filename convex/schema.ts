@@ -1019,6 +1019,34 @@ export default defineSchema({
     .index('by_event_role', ['eventId', 'role'])
     .index('by_person_event', ['personId', 'eventId']),
 
+  discordAvailabilityDrafts: defineTable({
+    eventId: v.id('events'),
+    membershipId: v.id('memberships'),
+    discordUserId: v.string(),
+    openedBy: v.string(),
+    expiresAt: v.number(),
+    revision: v.number(),
+    page: v.number(),
+    lastInteractionId: v.optional(v.string()),
+    saved: v.boolean(),
+    proposals: v.array(
+      v.object({
+        id: v.id('potentialDateTimes'),
+        startsAt: v.number(),
+        endsAt: v.optional(v.number()),
+        status: v.union(
+          v.literal('YES'),
+          v.literal('MAYBE'),
+          v.literal('NO'),
+          v.literal('PENDING')
+        ),
+        edit: v.optional(
+          v.union(v.literal('YES'), v.literal('MAYBE'), v.literal('NO'))
+        ),
+      })
+    ),
+  }).index('by_opened_by', ['openedBy']),
+
   potentialDateTimes: defineTable({
     eventId: v.id('events'),
     // Date/time range for a potential event option
