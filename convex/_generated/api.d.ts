@@ -196,6 +196,8 @@ import type * as discord_userApi from "../discord/userApi.js";
 import type * as discordInteractions_encoding from "../discordInteractions/encoding.js";
 import type * as discordInteractions_http from "../discordInteractions/http.js";
 import type * as discordInteractions_identity from "../discordInteractions/identity.js";
+import type * as discordInteractions_inviteOptions from "../discordInteractions/inviteOptions.js";
+import type * as discordInteractions_invites from "../discordInteractions/invites.js";
 import type * as discordInteractions_link from "../discordInteractions/link.js";
 import type * as discordInteractions_linkState from "../discordInteractions/linkState.js";
 import type * as discordInteractions_queries from "../discordInteractions/queries.js";
@@ -658,6 +660,8 @@ declare const fullApi: ApiFromModules<{
   "discordInteractions/encoding": typeof discordInteractions_encoding;
   "discordInteractions/http": typeof discordInteractions_http;
   "discordInteractions/identity": typeof discordInteractions_identity;
+  "discordInteractions/inviteOptions": typeof discordInteractions_inviteOptions;
+  "discordInteractions/invites": typeof discordInteractions_invites;
   "discordInteractions/link": typeof discordInteractions_link;
   "discordInteractions/linkState": typeof discordInteractions_linkState;
   "discordInteractions/queries": typeof discordInteractions_queries;
