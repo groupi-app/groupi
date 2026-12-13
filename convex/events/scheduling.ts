@@ -78,6 +78,8 @@ export async function updateRSVPForPerson(
 
   return { membership: updatedMembership };
 }
+export const EVENT_SCHEDULING_ROLE = 'ORGANIZER';
+
 export const chooseEventDateArgs = v.object({
   eventId: v.id('events'),
   chosenDateTime: v.number(), // Unix timestamp
@@ -100,7 +102,7 @@ export async function chooseEventDateForPerson(
   }: Infer<typeof chooseEventDateArgs>
 ) {
   // Require organizer role (single auth call)
-  await requireWriteRole(ctx, eventId, personId, 'ORGANIZER');
+  await requireWriteRole(ctx, eventId, personId, EVENT_SCHEDULING_ROLE);
   await guardEventReactivation(ctx, eventId);
   const person = { _id: personId };
 
@@ -284,7 +286,7 @@ export async function resetEventDateForPerson(
   { eventId }: Infer<typeof resetEventDateArgs>
 ) {
   // Require organizer role (single auth call)
-  await requireWriteRole(ctx, eventId, personId, 'ORGANIZER');
+  await requireWriteRole(ctx, eventId, personId, EVENT_SCHEDULING_ROLE);
   await guardEventReactivation(ctx, eventId);
   const person = { _id: personId };
 

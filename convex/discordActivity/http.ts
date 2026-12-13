@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from 'jose';
+import { ConvexError } from 'convex/values';
 import { z } from 'zod';
 import { internal } from '../_generated/api';
 import { httpAction } from '../_generated/server';
@@ -16,6 +17,17 @@ const requestSchema = z.discriminatedUnion('action', [
   }),
   z.object({ action: z.literal('read') }),
   z.object({ action: z.literal('select'), eventId: z.string().min(1).max(64) }),
+  z.object({
+    action: z.literal('vote'),
+    optionId: z.string().min(1).max(64),
+    status: z.enum(['YES', 'MAYBE', 'NO']),
+  }),
+  z.object({
+    action: z.literal('confirm'),
+    optionId: z.string().min(1).max(64),
+    dateTime: z.number(),
+    endDateTime: z.number().nullable(),
+  }),
 ]);
 const oauthSchema = z.object({
   access_token: z.string().min(1),
@@ -40,14 +52,20 @@ async function discordRequest(
   init?: RequestInit,
   timeoutMs = 8000
 ) {
-  const response = await fetch(`${discord}${path}`, {
-    ...init,
-    redirect: 'error',
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (response.status === 429 || response.status >= 500)
-    throw new Error('Discord unavailable');
-  return response.ok ? (response.json() as Promise<unknown>) : null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${discord}${path}`, {
+      ...init,
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (response.status === 429 || response.status >= 500)
+      throw new Error('Discord unavailable');
+    return response.ok ? ((await response.json()) as unknown) : null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export const handler = httpAction(async (ctx, request) => {
@@ -71,12 +89,13 @@ export const handler = httpAction(async (ctx, request) => {
       const credentials = oauthSchema.safeParse(
         await discordRequest('/oauth2/token', {
           method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({
             client_id: appId,
             client_secret: appSecret,
             grant_type: 'authorization_code',
             code: body.code,
-          }),
+          }).toString(),
         })
       );
       if (!credentials.success)
@@ -174,19 +193,71 @@ export const handler = httpAction(async (ctx, request) => {
     return reply(
       await ctx.runQuery(internal.discordActivity.sessions.read, actor)
     );
-  const selected = await ctx.runMutation(
-    internal.discordActivity.sessions.select,
-    {
-      ...actor,
-      eventId: body.eventId,
-    }
-  );
-  return selected
-    ? reply({ selected })
-    : reply(
-        { message: 'You cannot select this event for the planning session.' },
-        403
+  try {
+    if (body.action === 'vote') {
+      const saved = await ctx.runMutation(
+        internal.discordActivity.sessions.vote,
+        {
+          ...actor,
+          optionId: body.optionId,
+          status: body.status,
+        }
       );
+      return saved
+        ? reply({ saved })
+        : reply(
+            { message: 'You cannot update availability for this session.' },
+            403
+          );
+    }
+    if (body.action === 'confirm') {
+      const result = await ctx.runMutation(
+        internal.discordActivity.sessions.confirm,
+        {
+          ...actor,
+          optionId: body.optionId,
+          dateTime: body.dateTime,
+          endDateTime: body.endDateTime,
+        }
+      );
+      if (result === 'confirmed') return reply({ confirmed: true });
+      if (result === 'denied')
+        return reply(
+          { message: 'You do not have permission to confirm a date.' },
+          403
+        );
+      return reply(
+        {
+          message:
+            'This proposal changed. Review the current event dates and try again.',
+        },
+        409
+      );
+    }
+    const selected = await ctx.runMutation(
+      internal.discordActivity.sessions.select,
+      {
+        ...actor,
+        eventId: body.eventId,
+      }
+    );
+    return selected
+      ? reply({ selected })
+      : reply(
+          { message: 'You cannot select this event for the planning session.' },
+          403
+        );
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    const domain = z
+      .object({ code: z.string(), message: z.string() })
+      .safeParse(error.data);
+    if (!domain.success) throw error;
+    return reply(
+      { message: domain.data.message },
+      domain.data.code === 'FORBIDDEN' ? 403 : 409
+    );
+  }
 });
 
 const interactionSchema = z.discriminatedUnion('type', [
