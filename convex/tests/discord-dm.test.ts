@@ -233,6 +233,7 @@ it('retries a rate limit, pauses on a definitive refusal, then resumes without r
       types,
     });
 
+    faults.block = false;
     await chooseDate();
     await enableReminder();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -243,7 +244,7 @@ it('retries a rate limit, pauses on a definitive refusal, then resumes without r
     expect(inbox.notifications).toContainEqual(
       expect.objectContaining({ type: 'EVENT_REMINDER' })
     );
-    faults.block = false;
+    expect(messages).toHaveLength(2);
     expect(await attendee.auth.action(testDelivery, selection)).toEqual({
       success: true,
     });
