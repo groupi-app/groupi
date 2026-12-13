@@ -33,4 +33,11 @@ crons.interval(
   {}
 );
 
+crons.interval(
+  'prune Discord interaction receipts',
+  { hours: 1 },
+  internal.discordInteractions.receipts.prune,
+  {}
+);
+
 export default crons;
