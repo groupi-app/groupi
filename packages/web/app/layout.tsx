@@ -25,6 +25,7 @@ import { GoogleOneTap } from '@/components/google-one-tap';
 import { GlobalPresenceTracker } from '@/components/global-presence-tracker';
 import { ThemeSync } from '@/components/theme-sync';
 import { AuthenticatedOnly } from '@/components/authenticated-only';
+import { DiscordActivityLayoutScope } from '@/features/discord-activity';
 import { navigationHistoryBootstrapScript } from '@/lib/navigation-history';
 
 const fontSans = FontSans({
@@ -164,52 +165,60 @@ export default function RootLayout({
           fontHeading.variable
         )}
       >
-        <ThemeProvider>
-          <ConvexClientProvider>
-            <VisibilityProvider>
-              <GlobalUserProvider>
-                <TooltipProvider>
-                  <NavigationGuardProvider>
-                    <Suspense fallback={null}>
-                      <GlobalNavigationGuard />
-                    </Suspense>
-                    <Suspense fallback={null}>
-                      <GoogleOneTap />
-                    </Suspense>
-                    <AuthenticatedOnly>
-                      <Suspense fallback={null}>
-                        <OnboardingRedirectWrapper />
-                      </Suspense>
-                      <Suspense fallback={null}>
-                        <GlobalPresenceTracker />
-                      </Suspense>
-                      <Suspense fallback={null}>
-                        <ThemeSync />
-                      </Suspense>
-                    </AuthenticatedOnly>
-                    <div className='flex flex-col min-h-screen'>
-                      {/* Static header shell - renders immediately */}
-                      <header className='z-sticky w-full bg-primary text-primary-foreground'>
-                        <MainNavStatic
-                          dynamicContent={
-                            <Suspense fallback={<MainNavDynamicSkeleton />}>
-                              <NavigationWrapper items={navConfig.mainNav} />
-                            </Suspense>
-                          }
-                        />
-                      </header>
-                      {/* Static main content area */}
-                      <main className='grow'>{children}</main>
-                      {/* Static footer */}
-                      <SiteFooter />
-                    </div>
-                  </NavigationGuardProvider>
-                </TooltipProvider>
-              </GlobalUserProvider>
-            </VisibilityProvider>
-          </ConvexClientProvider>
-          <AppProviders />
-        </ThemeProvider>
+        <DiscordActivityLayoutScope
+          site={
+            <ThemeProvider>
+              <ConvexClientProvider>
+                <VisibilityProvider>
+                  <GlobalUserProvider>
+                    <TooltipProvider>
+                      <NavigationGuardProvider>
+                        <Suspense fallback={null}>
+                          <GlobalNavigationGuard />
+                        </Suspense>
+                        <Suspense fallback={null}>
+                          <GoogleOneTap />
+                        </Suspense>
+                        <AuthenticatedOnly>
+                          <Suspense fallback={null}>
+                            <OnboardingRedirectWrapper />
+                          </Suspense>
+                          <Suspense fallback={null}>
+                            <GlobalPresenceTracker />
+                          </Suspense>
+                          <Suspense fallback={null}>
+                            <ThemeSync />
+                          </Suspense>
+                        </AuthenticatedOnly>
+                        <div className='flex flex-col min-h-screen'>
+                          {/* Static header shell - renders immediately */}
+                          <header className='z-sticky w-full bg-primary text-primary-foreground'>
+                            <MainNavStatic
+                              dynamicContent={
+                                <Suspense fallback={<MainNavDynamicSkeleton />}>
+                                  <NavigationWrapper
+                                    items={navConfig.mainNav}
+                                  />
+                                </Suspense>
+                              }
+                            />
+                          </header>
+                          {/* Static main content area */}
+                          <main className='grow'>{children}</main>
+                          {/* Static footer */}
+                          <SiteFooter />
+                        </div>
+                      </NavigationGuardProvider>
+                    </TooltipProvider>
+                  </GlobalUserProvider>
+                </VisibilityProvider>
+              </ConvexClientProvider>
+              <AppProviders />
+            </ThemeProvider>
+          }
+        >
+          {children}
+        </DiscordActivityLayoutScope>
       </body>
     </html>
   );

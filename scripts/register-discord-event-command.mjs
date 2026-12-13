@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { rsvpCommand } from './discord-event-commands/rsvp.mjs';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean' } } });
 
@@ -11,6 +12,7 @@ const eventCommand = {
   contexts: [0, 1, 2], // Guild, bot DM, and private channels (including group DMs)
   options: [
     { type: 1, name: 'list', description: 'Privately list your Groupi events' },
+    rsvpCommand,
     {
       type: 1,
       name: 'invite',

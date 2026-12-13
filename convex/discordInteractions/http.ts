@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { internal } from '../_generated/api';
 import { httpAction } from '../_generated/server';
 import { canPostInvitePublicly, parseInviteExpiry } from './inviteOptions';
+import { rsvpAutocomplete, rsvpResponse } from './rsvpHttp';
 import { createListLink } from './linkState';
 import { verifyDiscordInteractionSignature } from './signature';
 
@@ -69,18 +70,20 @@ export const interactions = httpAction(async (ctx, request) => {
   const parsed = interaction.safeParse(payload);
   if (!parsed.success)
     return new Response('Invalid interaction', { status: 400 });
-  const { type, data, user, member } = parsed.data;
+  const { type, id, data, user, member } = parsed.data;
   if (type === 1) return Response.json({ type: 1 });
   const discordUserId = member?.user.id ?? user?.id;
-  const subcommand = data?.name === 'event' ? data.options?.[0] : undefined;
+  const firstOption = data?.name === 'event' ? data.options?.[0] : undefined;
+  const subcommand = firstOption?.type === 1 ? firstOption : undefined;
   if (type === 4) {
+    if (subcommand?.name === 'rsvp')
+      return rsvpAutocomplete(ctx, discordUserId, subcommand.options);
     const eventOption = subcommand?.options?.find(
       option => option.type === 3 && option.name === 'event' && option.focused
     );
     const choices =
       discordUserId &&
-      subcommand?.type === 1 &&
-      subcommand.name === 'invite' &&
+      subcommand?.name === 'invite' &&
       typeof eventOption?.value === 'string'
         ? await ctx.runQuery(
             internal.discordInteractions.queries.inviteChoices,
@@ -92,16 +95,11 @@ export const interactions = httpAction(async (ctx, request) => {
         : [];
     return Response.json({ type: 8, data: { choices } });
   }
-  if (
-    type === 2 &&
-    discordUserId &&
-    subcommand?.type === 1 &&
-    subcommand.name === 'invite'
-  ) {
+  if (type === 2 && discordUserId && subcommand?.name === 'invite') {
     const selectedEvent = subcommand.options?.find(
       option => option.type === 3 && option.name === 'event'
     )?.value;
-    const interactionId = snowflake.safeParse(parsed.data.id);
+    const interactionId = snowflake.safeParse(id);
     if (typeof selectedEvent !== 'string' || !interactionId.success)
       return privateReply('Choose an event from the invite suggestions.');
 
@@ -165,11 +163,19 @@ export const interactions = httpAction(async (ctx, request) => {
       },
     });
   }
-  const listCommand =
-    type === 2 &&
-    data?.name === 'event' &&
-    data.options?.[0]?.type === 1 &&
-    data.options[0].name === 'list';
+  const rsvpButton =
+    type === 3 && data?.custom_id?.startsWith('groupi:event:rsvp:');
+  if (
+    discordUserId &&
+    ((type === 2 && subcommand?.name === 'rsvp') || rsvpButton)
+  )
+    return rsvpResponse(ctx, privateReply, {
+      discordUserId,
+      interactionId: snowflake.safeParse(id).data,
+      options: subcommand?.options,
+      customId: rsvpButton ? data?.custom_id : undefined,
+    });
+  const listCommand = type === 2 && subcommand?.name === 'list';
   const refreshList = type === 3 && data?.custom_id === refreshListId;
   if (!discordUserId || (!listCommand && !refreshList))
     return privateReply('This Groupi command is unavailable.');
