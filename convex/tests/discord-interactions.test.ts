@@ -296,3 +296,216 @@ it('continues the private list only after Groupi confirms the same Discord ident
     );
   }
 });
+
+function inviteInteraction(
+  type: 2 | 4,
+  discordUserId: string,
+  options: Array<{
+    name: string;
+    type: number;
+    value: string | number;
+    focused?: boolean;
+  }>
+) {
+  return {
+    type,
+    id: '333333333333333333',
+    user: { id: discordUserId },
+    context: 2,
+    data: { name: 'event', options: [{ type: 1, name: 'invite', options }] },
+  };
+}
+
+it('privately suggests only matching events the invoking account can invite to', async () => {
+  const { t, link, requestInteraction } = await setup();
+  const allowed = await createTestEventWithUser(t, {
+    eventTitle: 'Picnic Alpha',
+  });
+  const restricted = await createTestEventWithUser(t, {
+    eventTitle: 'Picnic Beta',
+  });
+  const first = await createAuthAccount(t, 'invite-first', allowed.personId);
+  const second = await createAuthAccount(
+    t,
+    'invite-second',
+    restricted.personId
+  );
+  await link(firstDiscordId, first.user._id);
+  await link(secondDiscordId, second.user._id);
+  await t.run(async ctx => {
+    await ctx.db.patch(restricted.eventId, {
+      permissions: { inviteMembers: 'ORGANIZER' },
+    });
+    await ctx.db.insert('memberships', {
+      eventId: restricted.eventId,
+      personId: allowed.personId,
+      role: 'ATTENDEE',
+      rsvpStatus: 'PENDING',
+    });
+  });
+  for (const [discordId, event, expected] of [
+    [firstDiscordId, allowed, 'Picnic Alpha'],
+    [secondDiscordId, restricted, 'Picnic Beta'],
+  ] as const) {
+    const reply = await requestInteraction(
+      inviteInteraction(4, discordId, [
+        { type: 3, name: 'event', value: 'picn', focused: true },
+      ])
+    );
+    await expect(reply.json()).resolves.toEqual({
+      type: 8,
+      data: { choices: [{ name: expected, value: event.eventId }] },
+    });
+  }
+});
+
+it('shares a fresh unlimited invite publicly and reuses it on concurrent delivery', async () => {
+  const { t, link, requestInteraction } = await setup();
+  const event = await createTestEventWithUser(t, { eventTitle: 'Board games' });
+  const host = await createAuthAccount(t, 'public-invite-host', event.personId);
+  const guest = await createAuthAccount(t, 'public-invite-guest');
+  await link(firstDiscordId, host.user._id);
+  const payload = inviteInteraction(2, firstDiscordId, [
+    { name: 'event', type: 3, value: event.eventId },
+  ]);
+  const [first, retry] = await Promise.all([
+    requestInteraction(payload).then(reply => reply.json()),
+    requestInteraction(payload).then(reply => reply.json()),
+  ]);
+  expect(first).toEqual({
+    type: 4,
+    data: {
+      content: expect.stringMatching(
+        /^Board games\n<https:\/\/groupi\.example\/invite\/[^>]+>$/
+      ),
+      allowed_mentions: { parse: [] },
+    },
+  });
+  expect(retry).toEqual(first);
+  const token = first.data.content.match(/\/invite\/([^>]+)>/)[1];
+  const { invites } = await host.auth.query(
+    api.invites.queries.getEventInvites,
+    {
+      eventId: event.eventId,
+    }
+  );
+  expect(invites).toHaveLength(1);
+  expect(invites[0].usesTotal).toBeUndefined();
+  expect(invites[0].expiresAt).toBeUndefined();
+  await expect(
+    host.auth.mutation(api.invites.mutations.acceptInvite, { token })
+  ).resolves.toMatchObject({
+    alreadyMember: true,
+    event: { id: event.eventId },
+  });
+  await expect(
+    guest.auth.mutation(api.invites.mutations.acceptInvite, { token })
+  ).resolves.toMatchObject({
+    alreadyMember: false,
+    event: { id: event.eventId },
+  });
+});
+
+it('hands back a private copyable link when a server disallows public external app responses', async () => {
+  const { t, link, requestInteraction } = await setup();
+  const event = await createTestEventWithUser(t, { eventTitle: 'Dinner' });
+  const host = await createAuthAccount(
+    t,
+    'private-invite-host',
+    event.personId
+  );
+  const firstGuest = await createAuthAccount(t, 'limited-invite-first');
+  const secondGuest = await createAuthAccount(t, 'limited-invite-second');
+  await link(firstDiscordId, host.user._id);
+  const expiresAt = Date.now() + 600_000;
+  const payload = inviteInteraction(2, firstDiscordId, [
+    { name: 'event', type: 3, value: event.eventId },
+    { name: 'max_uses', type: 4, value: 1 },
+    { name: 'expires', type: 3, value: new Date(expiresAt).toISOString() },
+  ]);
+  const reply = await requestInteraction({
+    ...payload,
+    user: undefined,
+    member: { user: payload.user, permissions: '2048' },
+    context: 0,
+    app_permissions: '2048',
+    authorizing_integration_owners: { '1': firstDiscordId },
+  }).then(response => response.json());
+  expect(reply).toMatchObject({
+    type: 4,
+    data: {
+      flags: 64,
+      content: expect.stringContaining('was not posted'),
+    },
+  });
+  const url = new URL(reply.data.content.match(/<([^>]+)>/)[1]);
+  const token = url.pathname.split('/').at(-1)!;
+  const { invites } = await host.auth.query(
+    api.invites.queries.getEventInvites,
+    {
+      eventId: event.eventId,
+    }
+  );
+  expect(invites).toMatchObject([{ token, usesTotal: 1, expiresAt }]);
+  await expect(
+    firstGuest.auth.mutation(api.invites.mutations.acceptInvite, { token })
+  ).resolves.toMatchObject({
+    alreadyMember: false,
+    event: { id: event.eventId },
+  });
+  await expect(
+    secondGuest.auth.mutation(api.invites.mutations.acceptInvite, { token })
+  ).rejects.toThrow('Invite has no uses remaining');
+});
+
+it('rechecks event permission when submitting a previously suggested invite', async () => {
+  const { t, link, requestInteraction } = await setup();
+  const event = await createTestEventWithUser(t, {
+    eventTitle: 'Private concert',
+  });
+  const organizer = await createAuthAccount(
+    t,
+    'invite-organizer',
+    event.personId
+  );
+  const attendee = await createAuthAccount(t, 'invite-attendee');
+  await link(firstDiscordId, attendee.user._id);
+  await t.run(async ctx => {
+    await ctx.db.patch(event.eventId, {
+      permissions: { inviteMembers: 'EVERYONE' },
+    });
+    await ctx.db.insert('memberships', {
+      eventId: event.eventId,
+      personId: attendee.personId,
+      role: 'ATTENDEE',
+      rsvpStatus: 'PENDING',
+    });
+  });
+  const choice = { name: 'event', type: 3, value: event.eventId };
+  const picks = await requestInteraction(
+    inviteInteraction(4, firstDiscordId, [
+      { ...choice, value: 'concert', focused: true },
+    ])
+  );
+  await expect(picks.json()).resolves.toMatchObject({
+    data: { choices: [{ value: event.eventId }] },
+  });
+  await t.run(ctx =>
+    ctx.db.patch(event.eventId, { permissions: { inviteMembers: 'ORGANIZER' } })
+  );
+  const submission = await requestInteraction(
+    inviteInteraction(2, firstDiscordId, [choice])
+  );
+  await expect(submission.json()).resolves.toMatchObject({
+    type: 4,
+    data: {
+      flags: 64,
+      content: 'Choose an event you have permission to invite people to.',
+    },
+  });
+  await expect(
+    organizer.auth.query(api.invites.queries.getEventInvites, {
+      eventId: event.eventId,
+    })
+  ).resolves.toMatchObject({ invites: [] });
+});

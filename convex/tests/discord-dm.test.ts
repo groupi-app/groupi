@@ -69,10 +69,10 @@ it('requires a successful test before enabling Discord delivery and supports ret
   });
 });
 
-async function setupEventDelivery() {
+async function setupEventDelivery(types = ['DATE_CHOSEN', 'DATE_RESET']) {
   const { t, owner, event } = await setup();
   const attendee = await createAuthAccount(t, 'discord-attendee');
-  const firstDate = Date.now() + 86_400_000;
+  const firstDate = Date.now() + 31 * 60_000;
   const dateOption = await t.run(async ctx => {
     await ctx.db.insert('memberships', {
       eventId: event.eventId,
@@ -101,7 +101,8 @@ async function setupEventDelivery() {
   });
   vi.stubEnv('DISCORD_BOT_TOKEN', 'test-bot-token');
   const messages: Record<string, unknown>[] = [];
-  const faults = { rateLimit: false, block: false };
+  const attempts: Record<string, unknown>[] = [];
+  const faults = { retryAfterSeconds: 0, block: false };
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
@@ -114,18 +115,24 @@ async function setupEventDelivery() {
       expect(String(input)).toMatch(
         /\/channels\/987654321987654321\/messages$/
       );
+      const message = JSON.parse(String(init?.body));
+      attempts.push(message);
       if (faults.block) return Response.json({ code: 50007 }, { status: 403 });
-      if (faults.rateLimit) {
-        faults.rateLimit = false;
-        return Response.json({ retry_after: 1 }, { status: 429 });
+      if (faults.retryAfterSeconds) {
+        const retryAfterSeconds = faults.retryAfterSeconds;
+        faults.retryAfterSeconds = 0;
+        return Response.json(
+          { retry_after: retryAfterSeconds },
+          { status: 429 }
+        );
       }
-      messages.push(JSON.parse(String(init?.body)));
+      messages.push(message);
       return Response.json({ id: '987654321987654322' });
     })
   );
   await attendee.auth.action(testDelivery, {
     linkedAccountId: linked._id,
-    types: ['DATE_CHOSEN', 'DATE_RESET'],
+    types,
   });
   const chooseDate = () =>
     owner.auth.mutation(api.events.mutations.chooseEventDate, {
@@ -137,7 +144,23 @@ async function setupEventDelivery() {
     owner.auth.mutation(api.events.mutations.resetEventDate, {
       eventId: event.eventId,
     });
-  return { t, attendee, linked, chooseDate, resetDate, messages, faults };
+  const enableReminder = () =>
+    owner.auth.mutation(api.addons.mutations.enableAddon, {
+      eventId: event.eventId,
+      addonType: 'reminders',
+      config: { reminderOffset: '30_MINUTES' },
+    });
+  return {
+    t,
+    attendee,
+    linked,
+    chooseDate,
+    resetDate,
+    enableReminder,
+    messages,
+    attempts,
+    faults,
+  };
 }
 
 it('delivers a selected date confirmation without an add-on and suppresses pending DMs after opt-out', async () => {
@@ -171,12 +194,21 @@ it('delivers a selected date confirmation without an add-on and suppresses pendi
   }
 });
 
-it('retries a rate limit, pauses on a definitive refusal, then resumes without replaying missed events', async () => {
-  const { t, attendee, linked, chooseDate, resetDate, messages, faults } =
-    await setupEventDelivery();
+it('retries a rate limit, pauses on a definitive refusal, then resumes without replaying missed reminders', async () => {
+  const types = ['DATE_CHOSEN', 'DATE_RESET', 'EVENT_REMINDER'];
+  const {
+    t,
+    attendee,
+    linked,
+    chooseDate,
+    resetDate,
+    enableReminder,
+    messages,
+    faults,
+  } = await setupEventDelivery(types);
   vi.useFakeTimers();
   try {
-    faults.rateLimit = true;
+    faults.retryAfterSeconds = 1;
     await chooseDate();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(messages).toHaveLength(2);
@@ -186,20 +218,83 @@ it('retries a rate limit, pauses on a definitive refusal, then resumes without r
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await attendee.auth.query(getSettings, {})).toMatchObject({
       status: 'paused',
-      types: ['DATE_CHOSEN', 'DATE_RESET'],
+      types,
     });
 
-    await chooseDate();
-    faults.block = false;
-    await attendee.auth.action(testDelivery, {
+    const selection = {
       linkedAccountId: linked._id,
-      types: ['DATE_CHOSEN', 'DATE_RESET'],
+      types,
+    };
+    expect(await attendee.auth.action(testDelivery, selection)).toEqual({
+      success: false,
+    });
+    expect(await attendee.auth.query(getSettings, {})).toMatchObject({
+      status: 'paused',
+      types,
+    });
+
+    faults.block = false;
+    await chooseDate();
+    await enableReminder();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const inbox = await attendee.auth.query(
+      api.notifications.queries.fetchNotificationsForPerson,
+      {}
+    );
+    expect(inbox.notifications).toContainEqual(
+      expect.objectContaining({ type: 'EVENT_REMINDER' })
+    );
+    expect(messages).toHaveLength(2);
+    expect(await attendee.auth.action(testDelivery, selection)).toEqual({
+      success: true,
+    });
+    expect(await attendee.auth.query(getSettings, {})).toMatchObject({
+      status: 'active',
+      types,
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(messages).toHaveLength(3);
     await resetDate();
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(messages[3].content).toContain('voting again');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not retry after Discord asks Groupi to wait past the delivery window', async () => {
+  const { t, attendee, chooseDate, attempts, faults } =
+    await setupEventDelivery();
+  vi.useFakeTimers();
+  try {
+    faults.retryAfterSeconds = 301;
+    await chooseDate();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].content).toContain('confirmed');
+    expect(await attendee.auth.query(getSettings, {})).toMatchObject({
+      status: 'active',
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not retry a rate-limited delivery after the recipient turns off Discord DMs', async () => {
+  const { t, attendee, chooseDate, attempts, faults } =
+    await setupEventDelivery();
+  vi.useFakeTimers();
+  try {
+    faults.retryAfterSeconds = 30;
+    await chooseDate();
+    await vi.advanceTimersByTimeAsync(1);
+    await t.finishInProgressScheduledFunctions();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].content).toContain('confirmed');
+
+    await attendee.auth.mutation(disableDelivery, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(attempts).toHaveLength(2);
   } finally {
     vi.useRealTimers();
   }

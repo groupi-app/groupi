@@ -1,0 +1,196 @@
+import { v } from 'convex/values';
+import type { Id } from '../_generated/dataModel';
+import { internal } from '../_generated/api';
+import {
+  internalMutation,
+  internalQuery,
+  type QueryCtx,
+  type MutationCtx,
+} from '../_generated/server';
+import { latestResponses } from '../availability/reads';
+import { resolveDiscordPerson } from '../discordInteractions/identity';
+import { canViewAttendance } from '../events/attendance';
+import { isEventExcludedForPerson } from '../groups/exclusions';
+
+const sessionActor = { instanceId: v.string(), discordUserId: v.string() };
+const denied = {
+  status: 'denied' as const,
+  message:
+    'You do not have access to the event selected for this planning session.',
+};
+const unlinked = {
+  status: 'denied' as const,
+  message:
+    'Link this Discord account in Groupi settings, then reopen the Activity.',
+};
+
+function findSession(ctx: QueryCtx | MutationCtx, instanceId: string) {
+  return ctx.db
+    .query('discordActivitySessions')
+    .withIndex('by_instance', q => q.eq('instanceId', instanceId))
+    .unique();
+}
+
+export const checkLink = internalQuery({
+  args: { discordUserId: v.string() },
+  handler: async (ctx, { discordUserId }) =>
+    Boolean(await resolveDiscordPerson(ctx, discordUserId)),
+});
+
+export const recordLaunch = internalMutation({
+  args: sessionActor,
+  handler: async (ctx, { instanceId, discordUserId }) => {
+    // Discord may route another invocation to a running instance.
+    if (await findSession(ctx, instanceId)) return;
+    const sessionId = await ctx.db.insert('discordActivitySessions', {
+      instanceId,
+      starterDiscordUserId: discordUserId,
+    });
+    await ctx.scheduler.runAfter(
+      7 * 24 * 60 * 60 * 1000,
+      internal.discordActivity.sessions.expire,
+      { sessionId }
+    );
+  },
+});
+
+export const expire = internalMutation({
+  args: { sessionId: v.id('discordActivitySessions') },
+  handler: async (ctx, { sessionId }) => {
+    await ctx.db.delete(sessionId);
+  },
+});
+
+async function eventMember(
+  ctx: QueryCtx | MutationCtx,
+  eventId: Id<'events'>,
+  personId: Id<'persons'>
+) {
+  const [event, membership, excluded] = await Promise.all([
+    ctx.db.get(eventId),
+    ctx.db
+      .query('memberships')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', personId).eq('eventId', eventId)
+      )
+      .first(),
+    isEventExcludedForPerson(ctx, eventId, personId),
+  ]);
+  if (
+    !event ||
+    !membership ||
+    excluded ||
+    !canViewAttendance(event, membership)
+  )
+    return null;
+  return { event, membership };
+}
+
+function dates(ctx: QueryCtx | MutationCtx, eventId: Id<'events'>) {
+  return ctx.db
+    .query('potentialDateTimes')
+    .withIndex('by_event', q => q.eq('eventId', eventId));
+}
+
+export const read = internalQuery({
+  args: sessionActor,
+  handler: async (ctx, { instanceId, discordUserId }) => {
+    const [session, person] = await Promise.all([
+      findSession(ctx, instanceId),
+      resolveDiscordPerson(ctx, discordUserId),
+    ]);
+    if (!person) return unlinked;
+    if (!session) return { status: 'waiting' as const };
+    if (!session.eventId) {
+      if (session.starterDiscordUserId !== discordUserId)
+        return { status: 'waiting' as const };
+      const events = [];
+      for await (const membership of ctx.db
+        .query('memberships')
+        .withIndex('by_person', q => q.eq('personId', person._id))) {
+        const viewer = await eventMember(ctx, membership.eventId, person._id);
+        if (
+          viewer &&
+          viewer.event.chosenDateTime === undefined &&
+          (await dates(ctx, viewer.event._id).first())
+        )
+          events.push({ id: viewer.event._id, title: viewer.event.title });
+      }
+      return { status: 'select' as const, events };
+    }
+
+    const viewer = await eventMember(ctx, session.eventId, person._id);
+    if (!viewer) return denied;
+    const { event } = viewer;
+    const [options, members] = await Promise.all([
+      dates(ctx, event._id).collect(),
+      ctx.db
+        .query('memberships')
+        .withIndex('by_event', q => q.eq('eventId', event._id))
+        .collect(),
+    ]);
+    const memberIds = new Set(members.map(member => member._id));
+    return {
+      status: 'ready' as const,
+      event: { id: event._id, title: event.title, timezone: event.timezone },
+      options: await Promise.all(
+        options.map(async option => {
+          const responses = latestResponses(
+            await ctx.db
+              .query('availabilities')
+              .withIndex('by_potential_date', q =>
+                q.eq('potentialDateTimeId', option._id)
+              )
+              .collect()
+          );
+          const summary = { yes: 0, maybe: 0, no: 0, pending: members.length };
+          for (const response of responses) {
+            if (
+              !memberIds.has(response.membershipId) ||
+              response.status === 'PENDING'
+            )
+              continue;
+            if (response.status === 'YES') summary.yes++;
+            if (response.status === 'MAYBE') summary.maybe++;
+            if (response.status === 'NO') summary.no++;
+            summary.pending--;
+          }
+          return {
+            id: option._id,
+            dateTime: option.dateTime,
+            endDateTime: option.endDateTime ?? null,
+            summary,
+          };
+        })
+      ),
+    };
+  },
+});
+
+export const select = internalMutation({
+  args: { ...sessionActor, eventId: v.string() },
+  handler: async (ctx, { instanceId, discordUserId, eventId: rawEventId }) => {
+    const [session, person] = await Promise.all([
+      findSession(ctx, instanceId),
+      resolveDiscordPerson(ctx, discordUserId),
+    ]);
+    const eventId = ctx.db.normalizeId('events', rawEventId);
+    if (
+      !session ||
+      session.starterDiscordUserId !== discordUserId ||
+      !person ||
+      !eventId
+    )
+      return false;
+    const viewer = await eventMember(ctx, eventId, person._id);
+    if (!viewer) return false;
+    if (session.eventId) return session.eventId === eventId;
+    if (
+      viewer.event.chosenDateTime !== undefined ||
+      !(await dates(ctx, eventId).first())
+    )
+      return false;
+    await ctx.db.patch(session._id, { eventId });
+    return true;
+  },
+});
