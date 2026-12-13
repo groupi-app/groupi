@@ -82,3 +82,8 @@ export { createGroupPostHooks } from './useGroupPosts';
 export { useLifecycleClock } from './useLifecycleClock';
 export { createEventSettingsHooks } from './useEventSettings';
 export { createPostControlHooks } from './usePostControls';
+export {
+  discordDmTypeLabels,
+  discordDmTypes,
+} from '../notifications/discordDm';
+export { useDiscordDmSettings } from './useDiscordDmSettings';

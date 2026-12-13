@@ -3,6 +3,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useCSSVariable } from 'uniwind';
 
+import { DiscordDmCard } from '@/components/settings/discord-dm-card';
 import { BackButton } from '@/components/ui/back-button';
 import { Button } from '@/components/ui/button';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
@@ -356,6 +357,7 @@ export default function NotificationSettingsScreen() {
         contentContainerClassName='gap-7 px-4 pb-10 pt-2'
       >
         <PushDeviceCard />
+        <DiscordDmCard />
 
         <View className='gap-3'>
           <View>

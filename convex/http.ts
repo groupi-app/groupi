@@ -10,6 +10,7 @@ import {
   handler as discordActivityHandler,
   launchInteraction as discordActivityLaunch,
 } from './discordActivity/http';
+import { interactions as discordInteractions } from './discordInteractions/http';
 
 /**
  * HTTP router for Convex
@@ -31,6 +32,12 @@ http.route({
   path: '/api/discord-activity/interactions',
   method: 'POST',
   handler: discordActivityLaunch,
+});
+
+http.route({
+  path: '/discord/interactions',
+  method: 'POST',
+  handler: discordInteractions,
 });
 
 http.route({

@@ -264,7 +264,7 @@ export const updateNotificationMethod = mutation({
 
     // Get the notification method and verify ownership
     const method = await ctx.db.get(methodId);
-    if (!method) {
+    if (!method || method.type === 'DISCORD_DM') {
       throw new Error('Notification method not found');
     }
 
@@ -321,7 +321,7 @@ export const deleteNotificationMethod = mutation({
 
     // Get the notification method and verify ownership
     const method = await ctx.db.get(methodId);
-    if (!method) {
+    if (!method || method.type === 'DISCORD_DM') {
       throw new Error('Notification method not found');
     }
 
@@ -384,7 +384,7 @@ export const updateNotificationSetting = mutation({
 
     // Get the notification method and verify ownership
     const method = await ctx.db.get(methodId);
-    if (!method) {
+    if (!method || method.type === 'DISCORD_DM') {
       throw new Error('Notification method not found');
     }
 

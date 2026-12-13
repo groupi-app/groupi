@@ -1,3 +1,4 @@
+import { isGeneralNotificationMethod } from '../notifications/contracts';
 import {
   notificationMethodValidator,
   saveNotificationSettingsForPerson,
@@ -131,10 +132,12 @@ export const getNotificationSettings = internalQuery({
     }
 
     // Get notification methods for this settings record
-    const methods = await ctx.db
-      .query('notificationMethods')
-      .withIndex('by_settings', q => q.eq('settingsId', settings._id))
-      .collect();
+    const methods = (
+      await ctx.db
+        .query('notificationMethods')
+        .withIndex('by_settings', q => q.eq('settingsId', settings._id))
+        .collect()
+    ).filter(isGeneralNotificationMethod);
 
     // Get notification type settings for each method
     const typeSettings = await Promise.all(

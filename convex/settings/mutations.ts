@@ -1,4 +1,7 @@
-import { parseWebhookHeaders } from '../notifications/contracts';
+import {
+  isGeneralNotificationMethod,
+  parseWebhookHeaders,
+} from '../notifications/contracts';
 import { mutation, type MutationCtx } from '../_generated/server';
 import { v, ConvexError, type Infer } from 'convex/values';
 import { requireAuth, getPersonForUser } from '../auth';
@@ -122,10 +125,12 @@ export async function saveNotificationSettingsForPerson(
   }
 
   // Get existing methods to determine what to update/delete
-  const existingMethods = await ctx.db
-    .query('notificationMethods')
-    .withIndex('by_settings', q => q.eq('settingsId', personSettings._id))
-    .collect();
+  const existingMethods = (
+    await ctx.db
+      .query('notificationMethods')
+      .withIndex('by_settings', q => q.eq('settingsId', personSettings._id))
+      .collect()
+  ).filter(isGeneralNotificationMethod);
 
   const existingMethodIds = new Set(existingMethods.map(m => m._id));
   for (const method of notificationMethods) {
@@ -265,7 +270,7 @@ export const deleteNotificationMethod = mutation({
 
     // Verify the method belongs to this user
     const method = await ctx.db.get(methodId);
-    if (!method) {
+    if (!method || method.type === 'DISCORD_DM') {
       throw new Error('Notification method not found');
     }
 
