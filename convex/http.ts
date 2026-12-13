@@ -6,6 +6,7 @@ import { handler as apiV1Handler } from './api/v1/index';
 import { handler as apiV2Handler } from './api/v2/index';
 import { internal } from './_generated/api';
 import { inbox as appReviewInbox } from './appReview/http';
+import { interactions as discordInteractions } from './discordInteractions/http';
 
 /**
  * HTTP router for Convex
@@ -16,6 +17,12 @@ import { inbox as appReviewInbox } from './appReview/http';
  */
 
 const http = httpRouter();
+
+http.route({
+  path: '/discord/interactions',
+  method: 'POST',
+  handler: discordInteractions,
+});
 
 http.route({
   path: '/app-review/inbox',
