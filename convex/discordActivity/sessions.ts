@@ -7,8 +7,17 @@ import {
   type QueryCtx,
   type MutationCtx,
 } from '../_generated/server';
-import { latestResponses } from '../availability/reads';
+import { latestResponses, readOwnResponse } from '../availability/reads';
+import {
+  submitAvailabilityArgs,
+  submitAvailabilityForPerson,
+} from '../availability/writes';
 import { resolveDiscordPerson } from '../discordInteractions/identity';
+import {
+  chooseEventDateForPerson,
+  EVENT_SCHEDULING_ROLE,
+} from '../events/scheduling';
+import { isDateOptionPassed } from '@groupi/shared/utils';
 import { canViewAttendance } from '../events/attendance';
 import { isEventExcludedForPerson } from '../groups/exclusions';
 
@@ -121,7 +130,23 @@ export const read = internalQuery({
 
     const viewer = await eventMember(ctx, session.eventId, person._id);
     if (!viewer) return denied;
-    const { event } = viewer;
+    const { event, membership } = viewer;
+    const eventDetails = {
+      id: event._id,
+      title: event.title,
+      timezone: event.timezone,
+    };
+    if (event.chosenDateTime !== undefined) {
+      return {
+        status: 'confirmed' as const,
+        event: {
+          ...eventDetails,
+          chosenDateTime: event.chosenDateTime,
+          chosenEndDateTime: event.chosenEndDateTime ?? null,
+        },
+      };
+    }
+    const now = Date.now();
     const [options, members] = await Promise.all([
       dates(ctx, event._id).collect(),
       ctx.db
@@ -132,7 +157,8 @@ export const read = internalQuery({
     const memberIds = new Set(members.map(member => member._id));
     return {
       status: 'ready' as const,
-      event: { id: event._id, title: event.title, timezone: event.timezone },
+      event: eventDetails,
+      canConfirm: membership.role === EVENT_SCHEDULING_ROLE,
       options: await Promise.all(
         options.map(async option => {
           const responses = latestResponses(
@@ -160,6 +186,12 @@ export const read = internalQuery({
             dateTime: option.dateTime,
             endDateTime: option.endDateTime ?? null,
             summary,
+            canVote: !isDateOptionPassed(option, now),
+            isFuture: option.dateTime > now,
+            ownStatus:
+              responses.find(
+                response => response.membershipId === membership._id
+              )?.status ?? ('PENDING' as const),
           };
         })
       ),
@@ -192,5 +224,85 @@ export const select = internalMutation({
       return false;
     await ctx.db.patch(session._id, { eventId });
     return true;
+  },
+});
+
+async function selectedEventMember(
+  ctx: MutationCtx,
+  instanceId: string,
+  discordUserId: string
+) {
+  const [session, person] = await Promise.all([
+    findSession(ctx, instanceId),
+    resolveDiscordPerson(ctx, discordUserId),
+  ]);
+  if (!session?.eventId || !person) return null;
+  return eventMember(ctx, session.eventId, person._id);
+}
+
+export const vote = internalMutation({
+  args: {
+    ...sessionActor,
+    optionId: v.string(),
+    status: submitAvailabilityArgs.fields.responses.element.fields.status,
+  },
+  handler: async (ctx, { instanceId, discordUserId, optionId, status }) => {
+    const viewer = await selectedEventMember(ctx, instanceId, discordUserId);
+    if (!viewer || viewer.event.chosenDateTime !== undefined) return false;
+    const potentialDateTimeId = ctx.db.normalizeId(
+      'potentialDateTimes',
+      optionId
+    );
+    if (!potentialDateTimeId) return false;
+    const existing = await readOwnResponse(
+      ctx,
+      viewer.membership._id,
+      potentialDateTimeId
+    );
+    await submitAvailabilityForPerson(ctx, viewer.membership.personId, {
+      eventId: viewer.event._id,
+      responses: [{ potentialDateTimeId, status, note: existing?.note }],
+    });
+    return true;
+  },
+});
+
+export const confirm = internalMutation({
+  args: {
+    ...sessionActor,
+    optionId: v.string(),
+    dateTime: v.number(),
+    endDateTime: v.union(v.number(), v.null()),
+  },
+  handler: async (
+    ctx,
+    { instanceId, discordUserId, optionId, dateTime, endDateTime }
+  ) => {
+    const viewer = await selectedEventMember(ctx, instanceId, discordUserId);
+    if (!viewer || viewer.membership.role !== EVENT_SCHEDULING_ROLE)
+      return 'denied' as const;
+    if (viewer.event.chosenDateTime !== undefined) return 'changed' as const;
+    const potentialDateTimeId = ctx.db.normalizeId(
+      'potentialDateTimes',
+      optionId
+    );
+    const option =
+      potentialDateTimeId && (await ctx.db.get(potentialDateTimeId));
+    if (
+      !option ||
+      option.eventId !== viewer.event._id ||
+      option.dateTime !== dateTime ||
+      (option.endDateTime ?? null) !== endDateTime
+    )
+      return 'changed' as const;
+
+    await chooseEventDateForPerson(ctx, viewer.membership.personId, {
+      eventId: viewer.event._id,
+      selectionSource: 'POLL',
+      potentialDateTimeId: option._id,
+      chosenDateTime: dateTime,
+      chosenEndDateTime: endDateTime ?? undefined,
+    });
+    return 'confirmed' as const;
   },
 });

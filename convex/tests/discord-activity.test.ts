@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { components } from '../_generated/api';
-import { registerBetterAuth } from './auth.helpers';
+import { api, components } from '../_generated/api';
+import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import {
   createTestEventWithMultipleUsers,
   createTestInstance,
@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('shares a privately selected event, includes absent votes, and keeps details private from nonmembers', async () => {
+it('shares attendee votes and confirms the reviewed date across two Activity sessions and Groupi', async () => {
   const app = '123456789012345678';
   const instanceId = 'i-123-gc-456-789';
   const signingKey = await crypto.subtle.generateKey('Ed25519', true, [
@@ -34,13 +34,22 @@ it('shares a privately selected event, includes absent votes, and keeps details 
     await createTestEventWithMultipleUsers(t, { eventTitle: 'Dinner plans' });
   const absent = await createTestUser(t, { username: 'absent' });
   const outsider = await createTestUser(t, { username: 'outsider' });
-  const linkedAccounts = [organizer, attendee, outsider];
-  for (const [index, person] of linkedAccounts.entries()) {
+  const organizerAccount = await createAuthAccount(
+    t,
+    'organizer',
+    organizer.personId
+  );
+  const linkedAccounts = [
+    organizerAccount.user._id,
+    attendee.userId,
+    outsider.userId,
+  ];
+  for (const [index, userId] of linkedAccounts.entries()) {
     await t.mutation(components.betterAuth.adapter.create, {
       input: {
         model: 'account',
         data: {
-          userId: person.userId,
+          userId,
           providerId: 'discord',
           accountId: String(index + 1),
           createdAt: Date.now(),
@@ -173,16 +182,71 @@ it('shares a privately selected event, includes absent votes, and keeps details 
     expect(await (await post({ action: 'read' }, token)).json()).toEqual({
       status: 'ready',
       event: { id: eventId, title: 'Dinner plans', timezone: 'UTC' },
+      canConfirm: token === starter,
       options: [
         {
           id: optionId,
           dateTime: 1893492000000,
           endDateTime: null,
+          ownStatus: 'PENDING',
+          canVote: true,
+          isFuture: true,
           summary: { yes: 1, maybe: 0, no: 0, pending: 2 },
         },
       ],
     });
   }
+
+  const vote = (token: string, status: 'YES' | 'MAYBE' | 'NO') =>
+    post({ action: 'vote', optionId, status }, token);
+  expect((await vote(starter, 'NO')).status).toBe(200);
+  expect((await vote(second, 'YES')).status).toBe(200);
+  expect((await vote(second, 'MAYBE')).status).toBe(200);
+  for (const [token, ownStatus] of [
+    [starter, 'NO'],
+    [second, 'MAYBE'],
+  ]) {
+    expect(await (await post({ action: 'read' }, token)).json()).toMatchObject({
+      options: [
+        { ownStatus, summary: { yes: 1, maybe: 1, no: 1, pending: 0 } },
+      ],
+    });
+  }
+
+  const proposal = {
+    action: 'confirm',
+    optionId,
+    dateTime: 1893492000000,
+    endDateTime: null,
+  };
+  expect((await post(proposal, second)).status).toBe(403);
+  expect(
+    (await post({ ...proposal, dateTime: 1893492000001 }, starter)).status
+  ).toBe(409);
+  await t.run(async ctx =>
+    ctx.db.patch(organizer.membershipId, { role: 'MODERATOR' })
+  );
+  expect((await post(proposal, starter)).status).toBe(403);
+  expect(await (await post({ action: 'read' }, starter)).json()).toMatchObject({
+    canConfirm: false,
+  });
+  await t.run(async ctx =>
+    ctx.db.patch(organizer.membershipId, { role: 'ORGANIZER' })
+  );
+  expect((await post(proposal, starter)).status).toBe(200);
+  expect((await post(proposal, starter)).status).toBe(409);
+  expect((await vote(second, 'NO')).status).toBe(403);
+  for (const token of [starter, second]) {
+    expect(await (await post({ action: 'read' }, token)).json()).toMatchObject({
+      status: 'confirmed',
+      event: { chosenDateTime: 1893492000000, chosenEndDateTime: null },
+    });
+  }
+  expect(
+    await organizerAccount.auth.query(api.events.queries.getEvent, {
+      eventId,
+    })
+  ).toMatchObject({ chosenDateTime: 1893492000000 });
 
   expect(
     await (await post({ action: 'read' }, await join('3'))).json()

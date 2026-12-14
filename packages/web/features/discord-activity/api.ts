@@ -5,6 +5,18 @@ import type { internal } from '@/convex/_generated/api';
 type Join = { action: 'join'; instanceId: string; code: string };
 type Read = { action: 'read' };
 type Select = { action: 'select'; eventId: string };
+export type Vote = {
+  action: 'vote';
+  optionId: string;
+  status: 'YES' | 'MAYBE' | 'NO';
+};
+export type Confirm = {
+  action: 'confirm';
+  optionId: string;
+  dateTime: number;
+  endDateTime: number | null;
+};
+export type ActivityWrite = Select | Vote | Confirm;
 
 export type ActivityState = FunctionReturnType<
   typeof internal.discordActivity.sessions.read
@@ -14,9 +26,13 @@ type ActivityResponse = {
   join: { accessToken: string; sessionToken: string };
   read: ActivityState;
   select: { selected: true };
+  vote: { saved: true };
+  confirm: { confirmed: true };
 };
 
-export async function activityRequest<Payload extends Join | Read | Select>(
+export async function activityRequest<
+  Payload extends Join | Read | ActivityWrite,
+>(
   payload: Payload,
   {
     token,
