@@ -4,7 +4,8 @@ import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
 import { createListLink } from './linkState';
 
-const prefix = 'groupi:event:availability';
+import { discordAvailabilityPrefix as prefix } from './availabilityControls';
+import { discordRsvpActionRow } from './rsvpControls';
 const pickerId = `${prefix}:pick`;
 const eventPageSize = 25;
 const answer = z.enum(['YES', 'MAYBE', 'NO']);
@@ -33,10 +34,6 @@ const choiceLabels = {
   NO: 'No',
   PENDING: 'Unanswered',
 };
-
-export function availabilityButtonId(eventId: string) {
-  return `${prefix}:${eventId}`;
-}
 
 function reply(content: string, components: unknown[] = [], update = false) {
   return Response.json({
@@ -78,7 +75,7 @@ function editorReply(
     case 'closed':
       return reply(
         `Voting has closed. The confirmed date is ${timestamp(result.startsAt)}.`,
-        [],
+        result.rsvpEventId ? [discordRsvpActionRow(result.rsvpEventId)] : [],
         update
       );
     case 'empty':

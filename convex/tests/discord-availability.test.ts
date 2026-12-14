@@ -275,7 +275,9 @@ it('leaves voting closed and a confirmed date intact when a Discord draft is sub
     type: 7,
     data: {
       content: `Voting has closed. The confirmed date is <t:${Math.floor(startsAt / 1000)}:f>.`,
-      components: [],
+      components: [
+        { components: [{ label: 'Yes' }, { label: 'Maybe' }, { label: 'No' }] },
+      ],
     },
   });
 

@@ -1,3 +1,7 @@
+import {
+  classifyEventLifecycle,
+  isDateOptionPassed,
+} from '@groupi/shared/utils';
 import { makeFunctionReference } from 'convex/server';
 import { ConvexError, v, type ObjectType } from 'convex/values';
 import { components } from '../_generated/api';
@@ -14,6 +18,8 @@ import {
   type QueryCtx,
 } from '../_generated/server';
 import { requireAuth } from '../auth';
+import { discordAvailabilityActionRow } from '../discordInteractions/availabilityControls';
+import { discordRsvpActionRow } from '../discordInteractions/rsvpControls';
 import { isDiscordDmType } from '../../packages/shared/src/notifications/discordDm';
 
 const defaultTypes = [
@@ -350,12 +356,17 @@ function manageButton() {
   ];
 }
 
-async function sendMessage(channelId: string, content: string, nonce: string) {
+async function sendMessage(
+  channelId: string,
+  content: string,
+  nonce: string,
+  actionRow?: DeliveryActionRow
+) {
   const response = await discordPost(`/channels/${channelId}/messages`, {
     content,
     allowed_mentions: { parse: [] },
     flags: 4, // Suppress link previews for private Event URLs.
-    components: manageButton(),
+    components: [...manageButton(), ...(actionRow ? [actionRow] : [])],
     nonce,
     enforce_nonce: true,
   });
@@ -469,18 +480,25 @@ export async function scheduleDiscordDm(
   });
 }
 
+type DeliveryActionRow = ReturnType<
+  typeof discordRsvpActionRow | typeof discordAvailabilityActionRow
+>;
+
 type DeliveryTarget = {
   channelId: string;
   methodId: Id<'notificationMethods'>;
   content: string;
   expiresAt: number;
+  actionRow?: DeliveryActionRow;
 };
 
+const resolveArgs = { ...deliveryArgs, now: v.number() };
+
 export const resolveDelivery = internalQuery({
-  args: deliveryArgs,
+  args: resolveArgs,
   handler: async (
     ctx,
-    { notificationId, generation }
+    { notificationId, generation, now }
   ): Promise<DeliveryTarget | null> => {
     const notification = await ctx.db.get(notificationId);
     if (!notification?.eventId || !isDiscordDmType(notification.type))
@@ -491,7 +509,7 @@ export const resolveDelivery = internalQuery({
         ? (notification.datetime ?? Infinity)
         : Infinity
     );
-    if (expiresAt <= Date.now()) return null;
+    if (expiresAt <= now) return null;
     const { method } = await getMethod(ctx, notification.personId);
     if (
       !method?.enabled ||
@@ -555,6 +573,26 @@ export const resolveDelivery = internalQuery({
     )
       return null;
 
+    let actionRow: DeliveryActionRow | undefined;
+    if (hasConfirmedDate && classifyEventLifecycle(event, now) === 'UPCOMING') {
+      actionRow = discordRsvpActionRow(eventId);
+    } else if (
+      (notification.type === 'DATE_CHANGED' ||
+        notification.type === 'DATE_RESET') &&
+      event.chosenDateTime == null &&
+      event.completedAt == null
+    ) {
+      const options = ctx.db
+        .query('potentialDateTimes')
+        .withIndex('by_event', q => q.eq('eventId', eventId));
+      for await (const option of options) {
+        if (!isDateOptionPassed(option, now)) {
+          actionRow = discordAvailabilityActionRow(eventId);
+          break;
+        }
+      }
+    }
+
     const title = event.title
       .slice(0, 240)
       .replace(/[\r\n]+/g, ' ')
@@ -572,13 +610,14 @@ export const resolveDelivery = internalQuery({
       methodId: method._id,
       content: `**${title}** ${dmSummaries[notification.type]}${date}.\n<${url.href}>`,
       expiresAt,
+      actionRow,
     };
   },
 });
 
 const resolve = makeFunctionReference<
   'query',
-  ObjectType<typeof deliveryArgs>,
+  ObjectType<typeof resolveArgs>,
   DeliveryTarget | null
 >('notifications/discordDm:resolveDelivery');
 
@@ -594,11 +633,20 @@ export const deliverNotification = internalAction({
     const nonce = Array.from(new Uint8Array(nonceBytes).slice(0, 12), byte =>
       byte.toString(16).padStart(2, '0')
     ).join('');
-    const target = await ctx.runQuery(resolve, { notificationId, generation });
+    const target = await ctx.runQuery(resolve, {
+      notificationId,
+      generation,
+      now: Date.now(),
+    });
     if (!target) return null;
     let result: ProviderResult;
     try {
-      result = await sendMessage(target.channelId, target.content, nonce);
+      result = await sendMessage(
+        target.channelId,
+        target.content,
+        nonce,
+        target.actionRow
+      );
     } catch {
       result = { retryAfterMs: 5000 };
     }

@@ -73,17 +73,18 @@ async function setupEventDelivery(types = ['DATE_CHOSEN', 'DATE_RESET']) {
   const { t, owner, event } = await setup();
   const attendee = await createAuthAccount(t, 'discord-attendee');
   const firstDate = Date.now() + 31 * 60_000;
-  const dateOption = await t.run(async ctx => {
-    await ctx.db.insert('memberships', {
+  const { dateOption, membershipId } = await t.run(async ctx => {
+    const membershipId = await ctx.db.insert('memberships', {
       eventId: event.eventId,
       personId: attendee.personId,
       role: 'ATTENDEE',
       rsvpStatus: 'PENDING',
     });
-    return ctx.db.insert('potentialDateTimes', {
+    const dateOption = await ctx.db.insert('potentialDateTimes', {
       eventId: event.eventId,
       dateTime: firstDate,
     });
+    return { dateOption, membershipId };
   });
   const accountId = '234567891234567891';
   const now = Date.now();
@@ -153,6 +154,12 @@ async function setupEventDelivery(types = ['DATE_CHOSEN', 'DATE_RESET']) {
   return {
     t,
     attendee,
+    owner,
+    eventId: event.eventId,
+    dateOption,
+    membershipId,
+    firstDate,
+    accountId,
     linked,
     chooseDate,
     resetDate,
@@ -180,6 +187,22 @@ it('delivers a selected date confirmation without an add-on and suppresses pendi
             {
               label: 'Manage notifications',
               url: 'https://ui.example/settings/notifications',
+            },
+          ],
+        },
+        {
+          components: [
+            {
+              label: 'Yes',
+              custom_id: expect.stringMatching(/^groupi:event:rsvp:.+:YES$/),
+            },
+            {
+              label: 'Maybe',
+              custom_id: expect.stringMatching(/^groupi:event:rsvp:.+:MAYBE$/),
+            },
+            {
+              label: 'No',
+              custom_id: expect.stringMatching(/^groupi:event:rsvp:.+:NO$/),
             },
           ],
         },
@@ -343,6 +366,195 @@ it('keeps preferences through legacy settings saves and requires another test af
     ).rejects.toThrow('Send a new test message');
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(messages).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('opens the private availability editor from the voting notification and saves only once', async () => {
+  const {
+    t,
+    attendee,
+    eventId,
+    accountId,
+    dateOption,
+    chooseDate,
+    resetDate,
+    messages,
+  } = await setupEventDelivery();
+  vi.useFakeTimers();
+  try {
+    await chooseDate();
+    await resetDate();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const vote = dmAction(messages[1], 'Edit availability');
+    const interact = await signedDmInteraction(t, accountId);
+    const editor = await interact(vote);
+    expect(editor).toMatchObject({ type: 4, data: { flags: 64 } });
+    const date = editor.data.components[0].components[0].custom_id;
+    const edited = await interact(date, ['YES']);
+    const save = dmAction(edited.data, 'Save availability');
+    const availability = () =>
+      attendee.auth.query(api.availability.queries.getEventAvailabilityData, {
+        eventId,
+      });
+    expect((await availability()).potentialDateTimes[0].availabilities).toEqual(
+      []
+    );
+    const first = await interact(save, undefined, '500');
+    expect(first).toMatchObject({
+      type: 7,
+      data: { content: 'Your availability was saved in Groupi.' },
+    });
+    expect(
+      (await availability()).potentialDateTimes[0].availabilities
+    ).toMatchObject([{ status: 'YES' }]);
+
+    await attendee.auth.mutation(
+      api.availability.mutations.submitAvailability,
+      {
+        eventId,
+        responses: [{ potentialDateTimeId: dateOption, status: 'NO' }],
+      }
+    );
+    expect(await interact(save, undefined, '500')).toEqual(first);
+    expect(
+      (await availability()).potentialDateTimes[0].availabilities
+    ).toMatchObject([{ status: 'NO' }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+function dmAction(message: Record<string, unknown>, label: string) {
+  const rows = message.components as {
+    components: { label?: string; custom_id?: string }[];
+  }[];
+  const id = rows
+    .flatMap(row => row.components)
+    .find(button => button.label === label)?.custom_id;
+  if (!id) throw new Error(`Expected a Discord component labeled "${label}"`);
+  return id;
+}
+
+async function signedDmInteraction(
+  t: Awaited<ReturnType<typeof setupEventDelivery>>['t'],
+  accountId: string
+) {
+  const keys = await crypto.subtle.generateKey('Ed25519', true, [
+    'sign',
+    'verify',
+  ]);
+  const hex = (bytes: ArrayBuffer) =>
+    Array.from(new Uint8Array(bytes), byte =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+  vi.stubEnv(
+    'DISCORD_PUBLIC_KEY',
+    hex(await crypto.subtle.exportKey('raw', keys.publicKey))
+  );
+  let nextId = 100;
+  return async (
+    custom_id: string,
+    values?: string[],
+    id = String(nextId++)
+  ) => {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const body = JSON.stringify({
+      id,
+      type: 3,
+      user: { id: accountId },
+      data: { custom_id, values },
+    });
+    const signature = await crypto.subtle.sign(
+      'Ed25519',
+      keys.privateKey,
+      new TextEncoder().encode(timestamp + body)
+    );
+    const response = await t.fetch('/discord/interactions', {
+      method: 'POST',
+      body,
+      headers: {
+        'X-Signature-Ed25519': hex(signature),
+        'X-Signature-Timestamp': timestamp,
+      },
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+}
+
+it('offers RSVP from a stale voting DM and withholds event details after removal', async () => {
+  const {
+    t,
+    attendee,
+    owner,
+    eventId,
+    membershipId,
+    accountId,
+    firstDate,
+    chooseDate,
+    resetDate,
+    messages,
+  } = await setupEventDelivery();
+  vi.useFakeTimers();
+  try {
+    await chooseDate();
+    const finishDelivery = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+    await finishDelivery();
+    await resetDate();
+    await finishDelivery();
+    const vote = dmAction(messages[2], 'Edit availability');
+
+    await chooseDate();
+    await finishDelivery();
+    const interact = await signedDmInteraction(t, accountId);
+    const confirmed = await interact(vote);
+    expect(confirmed).toMatchObject({
+      type: 4,
+      data: {
+        flags: 64,
+        content: `Voting has closed. The confirmed date is <t:${Math.floor(firstDate / 1000)}:f>.`,
+      },
+    });
+    const yes = dmAction(confirmed.data, 'Yes');
+    const maybe = dmAction(messages[3], 'Maybe');
+    const membership = async () =>
+      (
+        await attendee.auth.query(api.events.queries.getEventAttendeesData, {
+          eventId,
+        })
+      ).userMembership;
+    const response = await interact(yes, undefined, '600');
+    expect(response).toMatchObject({
+      type: 4,
+      data: { flags: 64, content: 'Your RSVP was saved as **Yes**.' },
+    });
+    expect((await membership())?.rsvpStatus).toBe('YES');
+    await interact(maybe);
+    expect(await interact(yes, undefined, '600')).toEqual(response);
+    expect((await membership())?.rsvpStatus).toBe('MAYBE');
+
+    await owner.auth.mutation(api.events.mutations.removeMember, {
+      membershipId,
+    });
+    expect(await interact(vote)).toMatchObject({
+      type: 4,
+      data: {
+        flags: 64,
+        content: 'You no longer have access to this event in Groupi.',
+        components: [],
+      },
+    });
+    expect(await interact(yes, undefined, '600')).toMatchObject({
+      type: 4,
+      data: {
+        flags: 64,
+        content:
+          'This RSVP is unavailable. Open the event in Groupi to check your access.',
+        components: [],
+      },
+    });
   } finally {
     vi.useRealTimers();
   }

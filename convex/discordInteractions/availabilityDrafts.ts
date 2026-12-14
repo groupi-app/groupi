@@ -1,4 +1,7 @@
-import { isDateOptionPassed } from '@groupi/shared/utils';
+import {
+  classifyEventLifecycle,
+  isDateOptionPassed,
+} from '@groupi/shared/utils';
 import { v, type Infer } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -15,7 +18,11 @@ type Draft = Doc<'discordAvailabilityDrafts'>;
 
 const editorResult = v.union(
   v.object({ kind: v.literal('unavailable') }),
-  v.object({ kind: v.literal('closed'), startsAt: v.number() }),
+  v.object({
+    kind: v.literal('closed'),
+    startsAt: v.number(),
+    rsvpEventId: v.optional(v.id('events')),
+  }),
   v.object({ kind: v.literal('empty') }),
   v.object({ kind: v.literal('stale') }),
   v.object({ kind: v.literal('saved') }),
@@ -55,6 +62,17 @@ async function eventAccess(
     isEventExcludedForPerson(ctx, eventId, person._id),
   ]);
   return event && membership && !excluded ? { event, membership } : null;
+}
+
+function closedEvent(event: Doc<'events'>, startsAt: number) {
+  return {
+    kind: 'closed',
+    startsAt,
+    rsvpEventId:
+      classifyEventLifecycle(event, Date.now()) === 'UPCOMING'
+        ? event._id
+        : undefined,
+  } as const;
 }
 
 async function editableDates(ctx: MutationCtx, eventId: Id<'events'>) {
@@ -121,7 +139,7 @@ export const open = internalMutation({
     const access = eventId && (await eventAccess(ctx, discordUserId, eventId));
     if (!access) return { kind: 'unavailable' } as const;
     if (access.event.chosenDateTime != null)
-      return { kind: 'closed', startsAt: access.event.chosenDateTime } as const;
+      return closedEvent(access.event, access.event.chosenDateTime);
 
     const dates = await editableDates(ctx, access.event._id);
     const existing = await ctx.db
@@ -215,7 +233,7 @@ export const advance = internalMutation({
     if (!access || access.membership._id !== draft.membershipId)
       return { kind: 'unavailable' };
     if (access.event.chosenDateTime != null)
-      return { kind: 'closed', startsAt: access.event.chosenDateTime };
+      return closedEvent(access.event, access.event.chosenDateTime);
     if (draft.saved)
       return draft.lastInteractionId === interactionId
         ? { kind: 'saved' }
