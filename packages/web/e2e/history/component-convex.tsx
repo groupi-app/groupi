@@ -166,3 +166,12 @@ export const useConvexAuth = () => ({
   isAuthenticated: true,
   isLoading: false,
 });
+
+// The authoring preview imports the client singleton and an optional date action.
+// This fixture never opens a Convex connection or dispatches that action.
+export class ConvexReactClient {}
+export function useAction(action: any) {
+  return async () => {
+    throw new Error(`Unexpected fixture action: ${getFunctionName(action)}`);
+  };
+}
