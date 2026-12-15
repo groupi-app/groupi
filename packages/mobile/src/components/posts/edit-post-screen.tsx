@@ -25,6 +25,8 @@ import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import { toast } from '@groupi/shared/platform';
 import { createAfterUploading } from '@groupi/shared/utils';
 
+import { PostRepliesSwitch } from './post-replies-switch';
+import { postMutationError } from './post-mutation-error';
 import { hasRichTextContent as hasContent } from './html-content';
 
 export function EditPostScreen({
@@ -40,8 +42,10 @@ export function EditPostScreen({
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [repliesDisabled, setRepliesDisabled] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [initialized, setInitialized] = useState(false);
+  const [initialPost, setInitialPost] =
+    useState<NonNullable<typeof postDetail>['post']>();
   const [attachmentIdsToDelete, setAttachmentIdsToDelete] = useState<
     Set<string>
   >(new Set());
@@ -57,21 +61,28 @@ export function EditPostScreen({
   const post = postDetail?.post;
 
   useEffect(() => {
-    if (post && !initialized) {
+    if (post && !initialPost) {
       setTitle(post.title ?? '');
       setContent(post.content ?? '');
-      setInitialized(true);
+      setRepliesDisabled(post.repliesDisabled);
+      setInitialPost(post);
     }
-  }, [post, initialized]);
+  }, [post, initialPost]);
 
   const handleContentChange = useCallback((html: string) => {
     setContent(html);
   }, []);
 
+  const replySettingsChanged =
+    initialPost !== undefined &&
+    repliesDisabled !== initialPost.repliesDisabled;
+  const titleChanged = title.trim() !== initialPost?.title;
+  const contentChanged = content !== initialPost?.content;
   const hasChanges =
-    initialized &&
-    (title.trim() !== (post?.title ?? '') ||
-      content !== (post?.content ?? '') ||
+    initialPost !== undefined &&
+    (titleChanged ||
+      contentChanged ||
+      replySettingsChanged ||
       attachmentIdsToDelete.size > 0 ||
       pendingUploads.length > 0);
 
@@ -133,12 +144,22 @@ export function EditPostScreen({
     (post.attachments?.length ?? 0) -
     attachmentIdsToDelete.size +
     pendingUploads.length;
+  const replySettingsUnavailable =
+    replySettingsChanged && !post.canSetRepliesDisabled;
   const isValid =
     title.trim().length > 0 &&
     (hasContent(content) || remainingAttachmentCount > 0);
 
   async function handleSubmit() {
-    if (!isValid || !hasChanges || isSubmitting || isUploading) return;
+    if (
+      !initialPost ||
+      !isValid ||
+      !hasChanges ||
+      replySettingsUnavailable ||
+      isSubmitting ||
+      isUploading
+    )
+      return;
 
     setIsSubmitting(true);
     try {
@@ -148,8 +169,16 @@ export function EditPostScreen({
         create: attachments =>
           updatePost({
             postId: typedPostId,
-            title: title.trim(),
-            content: hasContent(content) ? content : '',
+            ...(titleChanged ? { title: title.trim() } : {}),
+            ...(contentChanged
+              ? { content: hasContent(content) ? content : '' }
+              : {}),
+            ...(replySettingsChanged
+              ? {
+                  repliesDisabled,
+                  expectedRepliesRevision: initialPost.repliesRevision,
+                }
+              : {}),
             attachmentsToAdd: attachments.map(result => ({
               storageId: result.storageId as Id<'_storage'>,
               filename: result.filename,
@@ -167,8 +196,8 @@ export function EditPostScreen({
       toast.success('Post updated!');
       allowNextNavigation();
       router.back();
-    } catch {
-      toast.error('Failed to update post');
+    } catch (error) {
+      toast.error(postMutationError(error, 'Failed to update post'));
     } finally {
       setIsSubmitting(false);
     }
@@ -182,7 +211,13 @@ export function EditPostScreen({
         <Text className='text-lg font-semibold text-foreground'>Edit Post</Text>
         <Button
           onPress={handleSubmit}
-          disabled={!isValid || !hasChanges || isSubmitting || isUploading}
+          disabled={
+            !isValid ||
+            !hasChanges ||
+            replySettingsUnavailable ||
+            isSubmitting ||
+            isUploading
+          }
           className={`rounded-button px-4 py-2 ${isValid && hasChanges && !isSubmitting ? 'bg-primary' : 'bg-muted'}`}
         >
           <Text
@@ -201,9 +236,9 @@ export function EditPostScreen({
 
         {/* Rich text editor — only mount once we have initial content */}
         <View className='flex-1 px-4 pt-2'>
-          {initialized ? (
+          {initialPost ? (
             <RichTextEditor
-              initialContent={post?.content ?? ''}
+              initialContent={initialPost.content ?? ''}
               placeholder="What's on your mind?"
               onChange={handleContentChange}
             />
@@ -223,6 +258,17 @@ export function EditPostScreen({
             )
           }
         />
+        {initialPost && post.canSetRepliesDisabled ? (
+          <PostRepliesSwitch
+            repliesDisabled={repliesDisabled}
+            disabled={isSubmitting || isUploading}
+            onChange={setRepliesDisabled}
+          />
+        ) : replySettingsUnavailable ? (
+          <Text className='px-4 py-3 text-sm text-muted-foreground'>
+            Your permission to change replies was removed.
+          </Text>
+        ) : null}
         <AttachmentPreview uploads={pendingUploads} onRemove={removeFile} />
         <View className='flex-row items-center border-t border-border px-2 py-1'>
           <AttachmentButton

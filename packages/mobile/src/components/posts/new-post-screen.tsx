@@ -26,6 +26,8 @@ import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import { toast } from '@groupi/shared/platform';
 import { createAfterUploading } from '@groupi/shared/utils';
 
+import { PostRepliesSwitch } from './post-replies-switch';
+import { postMutationError } from './post-mutation-error';
 import { hasRichTextContent as hasContent } from './html-content';
 
 type PostParent =
@@ -42,6 +44,7 @@ export function NewPostScreen({ eventId, groupId }: PostParent) {
   );
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [repliesDisabled, setRepliesDisabled] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const createPost = useCreatePost();
   const createGroupPost = useCreateGroupPost();
@@ -70,7 +73,10 @@ export function NewPostScreen({ eventId, groupId }: PostParent) {
     useCSSVariable('--color-muted-foreground') ?? 'transparent'
   );
   const hasChanges =
-    title.trim().length > 0 || hasContent(content) || pendingUploads.length > 0;
+    title.trim().length > 0 ||
+    hasContent(content) ||
+    pendingUploads.length > 0 ||
+    repliesDisabled;
   const allowNextNavigation = useUnsavedChanges(hasChanges);
   const canCreatePost = groupId
     ? !!group && group.joiningQuestionnaire?.canAccessMemberContent !== false
@@ -91,6 +97,7 @@ export function NewPostScreen({ eventId, groupId }: PostParent) {
           const data = {
             title: title.trim(),
             content: hasContent(content) ? content : '',
+            ...(repliesDisabled ? { repliesDisabled: true } : {}),
             attachments: attachments.map(r => ({
               storageId: r.storageId as Id<'_storage'>,
               filename: r.filename,
@@ -113,7 +120,10 @@ export function NewPostScreen({ eventId, groupId }: PostParent) {
       else router.back();
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Failed to create post'
+        postMutationError(
+          error,
+          error instanceof Error ? error.message : 'Failed to create post'
+        )
       );
     } finally {
       setIsSubmitting(false);
@@ -207,6 +217,11 @@ export function NewPostScreen({ eventId, groupId }: PostParent) {
         </View>
 
         {/* Attachment preview */}
+        <PostRepliesSwitch
+          repliesDisabled={repliesDisabled}
+          disabled={isSubmitting || isUploading}
+          onChange={setRepliesDisabled}
+        />
         <AttachmentPreview uploads={pendingUploads} onRemove={removeFile} />
 
         {/* Attachment button */}

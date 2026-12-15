@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { discussionLengthAllowed } from '@groupi/shared';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   FlatList,
@@ -11,6 +11,9 @@ import {
 import { Text } from '@/components/ui/text';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { Ionicons } from '@expo/vector-icons';
+import { useMutation } from 'convex/react';
+import { api } from 'convex/_generated/api';
+import { postMutationError } from './post-mutation-error';
 import type { Id } from 'convex/_generated/dataModel';
 
 import { useParentPostDetail } from '@/hooks/use-parent-post-detail';
@@ -70,6 +73,11 @@ export function PostDetailScreen({
   const typedPostId = postId as Id<'posts'>;
   const postDetail = useParentPostDetail(typedPostId, groupId);
   const deletePost = useDeletePost();
+  const setPinned = useMutation(api.posts.mutations.setPinned);
+  const setRepliesDisabled = useMutation(
+    api.posts.mutations.setRepliesDisabled
+  );
+  const controlPending = useRef(false);
   const deleteReply = useDeleteReply();
   const updateReply = useUpdateReply();
   const postMuteState = useIsPostMuted(postId);
@@ -182,6 +190,21 @@ export function PostDetailScreen({
   const canSaveEditedReply =
     hasEditingReplyText || remainingEditingReplyAttachments > 0;
 
+  async function changePostControl(
+    change: () => Promise<unknown>,
+    fallback: string
+  ) {
+    if (controlPending.current) return;
+    controlPending.current = true;
+    try {
+      await change();
+    } catch (error) {
+      toast.error(postMutationError(error, fallback));
+    } finally {
+      controlPending.current = false;
+    }
+  }
+
   function handlePostActions() {
     const options: ActionMenuOption[] = [];
 
@@ -197,6 +220,41 @@ export function PostDetailScreen({
               : `/event/${post.eventId}/post/${postId}/edit`
           );
         },
+      });
+    }
+
+    if (post.canPin) {
+      const pinned = post.pinnedAt !== undefined;
+      options.push({
+        label: pinned ? 'Unpin' : 'Pin',
+        icon: pinned ? 'remove-circle-outline' : 'pin-outline',
+        onPress: () =>
+          changePostControl(
+            () =>
+              setPinned({
+                postId,
+                pinned: !pinned,
+                expectedRevision: post.pinRevision,
+              }),
+            'Could not update pin. Try again.'
+          ),
+      });
+    }
+
+    if (post.canSetRepliesDisabled) {
+      options.push({
+        label: repliesDisabled ? 'Reopen replies' : 'Close replies',
+        icon: repliesDisabled ? 'lock-open-outline' : 'lock-closed-outline',
+        onPress: () =>
+          changePostControl(
+            () =>
+              setRepliesDisabled({
+                postId,
+                repliesDisabled: !repliesDisabled,
+                expectedRevision: post.repliesRevision,
+              }),
+            'Could not change replies. Try again.'
+          ),
       });
     }
 
