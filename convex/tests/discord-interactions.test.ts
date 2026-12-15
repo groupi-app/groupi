@@ -540,7 +540,7 @@ it('privately suggests only matching events the invoking account can invite to',
   }
 });
 
-it.each([200, 403, 'network'])(
+it.each([200, 403, 500, 'network'])(
   'retains a private invite link and attempts one public followup after a retry (provider status %s)',
   async publicStatus => {
     const { t, link, requestInteraction } = await setup();
