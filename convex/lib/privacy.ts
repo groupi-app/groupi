@@ -1,5 +1,6 @@
 import { QueryCtx, MutationCtx } from '../_generated/server';
 import { Id } from '../_generated/dataModel';
+import { hasCurrentGroupEventParticipation } from '../groupEvents/access';
 
 /**
  * Privacy helpers for checking whether actions are allowed
@@ -42,33 +43,47 @@ export async function checkIfFriends(
   return false;
 }
 
-/**
- * Check if two persons share at least one event (both have memberships).
- */
+/** Yield shared events whose registrations still confer participation. */
+export async function* sharedEvents(
+  ctx: QueryCtx | MutationCtx,
+  personId1: Id<'persons'>,
+  personId2: Id<'persons'>
+) {
+  const [memberships1, memberships2] = await Promise.all([
+    ctx.db
+      .query('memberships')
+      .withIndex('by_person', q => q.eq('personId', personId1))
+      .collect(),
+    ctx.db
+      .query('memberships')
+      .withIndex('by_person', q => q.eq('personId', personId2))
+      .collect(),
+  ]);
+  const membershipByEvent = new Map(
+    memberships1.map(membership => [membership.eventId, membership])
+  );
+
+  for (const membership2 of memberships2) {
+    const membership1 = membershipByEvent.get(membership2.eventId);
+    if (!membership1) continue;
+    const event = await ctx.db.get(membership2.eventId);
+    if (
+      event &&
+      (await hasCurrentGroupEventParticipation(ctx, event, membership1)) &&
+      (await hasCurrentGroupEventParticipation(ctx, event, membership2))
+    ) {
+      yield event;
+    }
+  }
+}
+
+/** Check whether two people currently share at least one event. */
 export async function checkShareEvent(
   ctx: QueryCtx | MutationCtx,
   personId1: Id<'persons'>,
   personId2: Id<'persons'>
 ): Promise<boolean> {
-  const memberships1 = await ctx.db
-    .query('memberships')
-    .withIndex('by_person', q => q.eq('personId', personId1))
-    .collect();
-
-  const eventIds1 = new Set(memberships1.map(m => m.eventId));
-
-  const memberships2 = await ctx.db
-    .query('memberships')
-    .withIndex('by_person', q => q.eq('personId', personId2))
-    .collect();
-
-  for (const m of memberships2) {
-    if (eventIds1.has(m.eventId)) {
-      return true;
-    }
-  }
-
-  return false;
+  return !(await sharedEvents(ctx, personId1, personId2).next()).done;
 }
 
 /**
