@@ -18,7 +18,7 @@ import {
   type QueryCtx,
 } from '../_generated/server';
 import { requireAuth } from '../auth';
-import { isEventExcludedForPerson } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 import { discordAvailabilityActionRow } from '../discordInteractions/availabilityControls';
 import {
   discordRsvpActionRow,
@@ -542,15 +542,10 @@ export const resolveDelivery = internalQuery({
     )
       return null;
     const eventId = notification.eventId;
-    const [person, event, membership, ban, mute, excluded] = await Promise.all([
+    const [person, event, membership, ban, mute] = await Promise.all([
       ctx.db.get(notification.personId),
       ctx.db.get(eventId),
-      ctx.db
-        .query('memberships')
-        .withIndex('by_person_event', q =>
-          q.eq('personId', notification.personId).eq('eventId', eventId)
-        )
-        .unique(),
+      getEventMembershipForPerson(ctx, eventId, notification.personId),
       ctx.db
         .query('eventBans')
         .withIndex('by_person_event', q =>
@@ -563,10 +558,8 @@ export const resolveDelivery = internalQuery({
           q.eq('personId', notification.personId).eq('eventId', eventId)
         )
         .unique(),
-      isEventExcludedForPerson(ctx, eventId, notification.personId, now),
     ]);
-    if (!event || !person || !membership || ban || mute || excluded)
-      return null;
+    if (!event || !person || !membership || ban || mute) return null;
     const hasConfirmedDate =
       notification.type === 'EVENT_REMINDER' ||
       notification.type === 'DATE_CHOSEN';

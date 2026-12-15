@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, components } from '../_generated/api';
+import { api, components, internal } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import {
   createTestEventWithMultipleUsers,
@@ -291,4 +291,134 @@ it('shares attendee votes and confirms the reviewed date across two Activity ses
   expect(await (await post({ action: 'read' }, second)).json()).toMatchObject({
     status: 'denied',
   });
+});
+
+it('rejects stale Group Event registrations after rejoining and omits old votes', async () => {
+  const t = createTestInstance();
+  registerBetterAuth(t);
+  const { eventId, organizer, attendee } =
+    await createTestEventWithMultipleUsers(t);
+  const owner = await createAuthAccount(t, 'group-owner', organizer.personId);
+  const member = await createAuthAccount(t, 'group-member', attendee.personId);
+  const groupId = await owner.auth.mutation(api.groups.mutations.createGroup, {
+    name: 'Discord planning Group',
+  });
+  const ownerDiscord = { instanceId: 'group-event', discordUserId: '101' };
+  const attendeeDiscord = { ...ownerDiscord, discordUserId: '102' };
+  for (const [userId, accountId] of [
+    [owner.user._id, ownerDiscord.discordUserId],
+    [member.user._id, attendeeDiscord.discordUserId],
+  ]) {
+    await t.mutation(components.betterAuth.adapter.create, {
+      input: {
+        model: 'account',
+        data: {
+          userId,
+          providerId: 'discord',
+          accountId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      },
+    });
+  }
+  const { optionId, oldMembershipId } = await t.run(async ctx => {
+    const ownerMembership = await ctx.db
+      .query('groupMemberships')
+      .withIndex('by_groupId_and_personId', q =>
+        q.eq('groupId', groupId).eq('personId', organizer.personId)
+      )
+      .unique();
+    const oldMembershipId = await ctx.db.insert('groupMemberships', {
+      groupId,
+      personId: attendee.personId,
+      role: 'MEMBER',
+      joinedAt: Date.now(),
+    });
+    await ctx.db.patch(eventId, { category: 'GROUP', groupId });
+    await ctx.db.patch(organizer.membershipId, {
+      groupMembershipId: ownerMembership!._id,
+    });
+    await ctx.db.patch(attendee.membershipId, {
+      groupMembershipId: oldMembershipId,
+    });
+    const optionId = await ctx.db.insert('potentialDateTimes', {
+      eventId,
+      dateTime: Date.now() + 60_000,
+    });
+    await ctx.db.insert('availabilities', {
+      membershipId: attendee.membershipId,
+      potentialDateTimeId: optionId,
+      status: 'YES',
+    });
+    await ctx.db.insert('discordActivitySessions', {
+      instanceId: ownerDiscord.instanceId,
+      starterDiscordUserId: ownerDiscord.discordUserId,
+      eventId,
+    });
+    return { optionId, oldMembershipId };
+  });
+
+  const read = internal.discordActivity.sessions.read;
+  await expect(t.query(read, ownerDiscord)).resolves.toMatchObject({
+    status: 'ready',
+    options: [{ summary: { yes: 1, pending: 1 } }],
+  });
+  await expect(
+    t.query(internal.discordInteractions.queries.choices, {
+      discordUserId: ownerDiscord.discordUserId,
+      search: '',
+      mode: 'invite',
+    })
+  ).resolves.toMatchObject({ events: [] });
+
+  await t.run(async ctx => {
+    await ctx.db.delete(oldMembershipId);
+    await ctx.db.insert('groupMemberships', {
+      groupId,
+      personId: attendee.personId,
+      role: 'MEMBER',
+      joinedAt: Date.now(),
+    });
+  });
+
+  await expect(t.query(read, ownerDiscord)).resolves.toMatchObject({
+    status: 'ready',
+    options: [{ summary: { yes: 0, pending: 1 } }],
+  });
+  await expect(t.query(read, attendeeDiscord)).resolves.toMatchObject({
+    status: 'denied',
+  });
+  await expect(
+    t.query(internal.discordInteractions.queries.list, {
+      discordUserId: attendeeDiscord.discordUserId,
+      voting: true,
+    })
+  ).resolves.toMatchObject({ events: [] });
+  await expect(
+    t.mutation(internal.discordActivity.sessions.vote, {
+      ...attendeeDiscord,
+      optionId,
+      status: 'NO',
+    })
+  ).resolves.toBe(false);
+  await expect(
+    t.mutation(internal.discordInteractions.availabilityDrafts.open, {
+      discordUserId: attendeeDiscord.discordUserId,
+      interactionId: 'group-voting',
+      eventId,
+    })
+  ).resolves.toEqual({ kind: 'unavailable' });
+
+  await t.run(ctx =>
+    ctx.db.patch(eventId, { chosenDateTime: Date.now() + 60_000 })
+  );
+  await expect(
+    t.mutation(internal.discordInteractions.rsvp.save, {
+      discordUserId: attendeeDiscord.discordUserId,
+      interactionId: 'group-rsvp',
+      eventId,
+      answer: 'YES',
+    })
+  ).resolves.toBeNull();
 });

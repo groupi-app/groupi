@@ -8,7 +8,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { internalMutation, type MutationCtx } from '../_generated/server';
 import { readOwnResponse } from '../availability/reads';
 import { submitAvailabilityForPerson } from '../availability/writes';
-import { isEventExcludedForPerson } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 import { resolveDiscordPerson } from './identity';
 
 const availabilityPageSize = 4;
@@ -52,17 +52,11 @@ async function eventAccess(
 ) {
   const person = await resolveDiscordPerson(ctx, discordUserId);
   if (!person) return null;
-  const [event, membership, excluded] = await Promise.all([
+  const [event, membership] = await Promise.all([
     ctx.db.get(eventId),
-    ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', person._id).eq('eventId', eventId)
-      )
-      .first(),
-    isEventExcludedForPerson(ctx, eventId, person._id),
+    getEventMembershipForPerson(ctx, eventId, person._id),
   ]);
-  return event && membership && !excluded ? { event, membership } : null;
+  return event && membership ? { event, membership } : null;
 }
 
 function closedEvent(event: Doc<'events'>, startsAt: number) {

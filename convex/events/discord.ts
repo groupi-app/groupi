@@ -5,7 +5,7 @@ import {
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { isEventExcludedForPerson } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 import { canInviteMembers } from '../invites/permissions';
 
 export const discordEventSummary = v.object({
@@ -70,13 +70,23 @@ export async function listDiscordEvents(
 
   const events = [];
   let inspected = 0;
-  for (const { eventId, role } of memberships.slice(0, membershipScanLimit)) {
+  for (const { eventId } of memberships.slice(0, membershipScanLimit)) {
     inspected++;
     const event = await ctx.db.get(eventId);
     if (!event || (filter && !event.title.toLowerCase().includes(filter)))
       continue;
+    const membership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      personId
+    );
+    if (!membership) continue;
     if (mode === 'invite') {
-      if (!canInviteMembers(event, role)) continue;
+      if (
+        event.category === 'GROUP' ||
+        !canInviteMembers(event, membership.role)
+      )
+        continue;
     } else if (
       (mode === 'rsvp' && event.chosenDateTime == null) ||
       (mode === 'voting' && event.chosenDateTime != null) ||
@@ -86,7 +96,6 @@ export async function listDiscordEvents(
     ) {
       continue;
     }
-    if (await isEventExcludedForPerson(ctx, eventId, personId, now)) continue;
     events.push({
       id: eventId,
       title: event.title,

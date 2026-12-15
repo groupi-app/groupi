@@ -22,7 +22,7 @@ import {
   isScheduledEventComplete,
 } from '@groupi/shared/utils';
 import { canViewAttendance } from '../events/attendance';
-import { isEventExcludedForPerson } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 
 const sessionActor = { instanceId: v.string(), discordUserId: v.string() };
 const denied = {
@@ -78,17 +78,11 @@ async function eventMember(
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {
-  const [event, membership, excluded] = await Promise.all([
+  const [event, membership] = await Promise.all([
     ctx.db.get(eventId),
-    ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', personId).eq('eventId', eventId)
-      )
-      .first(),
-    isEventExcludedForPerson(ctx, eventId, personId),
+    getEventMembershipForPerson(ctx, eventId, personId),
   ]);
-  if (!event || !membership || excluded) return null;
+  if (!event || !membership) return null;
   return { event, membership };
 }
 
@@ -157,7 +151,7 @@ export const read = internalQuery({
     }
     const now = Date.now();
     const canSeeSummary = canViewAttendance(event, membership);
-    const [options, members] = await Promise.all([
+    const [options, candidates] = await Promise.all([
       dates(ctx, event._id).collect(),
       canSeeSummary
         ? ctx.db
@@ -166,6 +160,15 @@ export const read = internalQuery({
             .collect()
         : [],
     ]);
+    const members = [];
+    for (const candidate of candidates) {
+      const current = await getEventMembershipForPerson(
+        ctx,
+        event._id,
+        candidate.personId
+      );
+      if (current) members.push(current);
+    }
     const memberIds = new Set(members.map(member => member._id));
     return {
       status: 'ready' as const,
