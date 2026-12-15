@@ -2,7 +2,8 @@ import { useMutation, useQuery } from 'convex/react';
 import { createGroupEventOrganizerHooks } from '@groupi/shared/hooks';
 import { api } from 'convex/_generated/api';
 import { useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { getEventDirectionsUrl } from '@groupi/shared/utils';
+import { Linking, View, Pressable } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -99,6 +100,10 @@ export function EventHeader({
   const title = event?.title ?? 'Untitled Event';
   const description = event?.description;
   const location = event?.location;
+  const directionsUrl = getEventDirectionsUrl(
+    location,
+    event?.locationPlace?.placeId
+  );
   const chosenDateTime = event?.chosenDateTime;
   const chosenEndDateTime = event?.chosenEndDateTime;
   const visibility = event?.visibility;
@@ -341,10 +346,28 @@ export function EventHeader({
         ) : null}
 
         {/* Location */}
-        {location ? (
+        {directionsUrl ? (
+          <Pressable
+            accessibilityRole='link'
+            accessibilityLabel={`Get directions to ${location}`}
+            className='mt-2 min-h-11 flex-row items-center gap-2'
+            onPress={() =>
+              Linking.openURL(directionsUrl).catch(() =>
+                toast.error('Could not open Google Maps')
+              )
+            }
+          >
+            <Ionicons name='location-outline' size={16} color={primaryColor} />
+            <Text className='flex-1 text-base font-semibold text-primary underline'>
+              {location}
+            </Text>
+          </Pressable>
+        ) : location ? (
           <View className='mt-2 flex-row items-center gap-2'>
             <Ionicons name='location-outline' size={16} color={mutedColor} />
-            <Text className='text-base text-muted-foreground'>{location}</Text>
+            <Text className='flex-1 text-base text-muted-foreground'>
+              {location}
+            </Text>
           </View>
         ) : null}
 

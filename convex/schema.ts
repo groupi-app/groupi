@@ -41,6 +41,7 @@ import {
   decisionValidator,
 } from './eventApplications/contracts';
 import { admissionPolicyValidator } from './events/admissionContracts';
+import { eventLocationPlace } from './events/validators';
 import { creationResult } from './invites/contracts';
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -57,6 +58,17 @@ import { v } from 'convex/values';
  */
 
 export default defineSchema({
+  discordInteractionReceipts: defineTable({
+    interactionId: v.string(),
+    personId: v.id('persons'),
+    command: v.string(),
+    result: v.string(),
+  }).index('by_interaction_id', ['interactionId']),
+
+  discordInteractionJobs: defineTable({
+    interactionId: v.string(),
+  }).index('by_interaction_id', ['interactionId']),
+
   groupDiscordJourneys: defineTable({
     stateHash: v.string(),
     credentialId: v.id('authorizationCredentials'),
@@ -1021,6 +1033,7 @@ export default defineSchema({
     title: v.string(),
     description: v.optional(v.string()),
     location: v.optional(v.string()),
+    locationPlace: v.optional(eventLocationPlace),
     imageStorageId: v.optional(v.id('_storage')), // Optional cover image
     imageFocalPoint: v.optional(
       v.object({
@@ -1134,6 +1147,34 @@ export default defineSchema({
     .index('by_event', ['eventId'])
     .index('by_event_role', ['eventId', 'role'])
     .index('by_person_event', ['personId', 'eventId']),
+
+  discordAvailabilityDrafts: defineTable({
+    eventId: v.id('events'),
+    membershipId: v.id('memberships'),
+    discordUserId: v.string(),
+    openedBy: v.string(),
+    expiresAt: v.number(),
+    revision: v.number(),
+    page: v.number(),
+    lastInteractionId: v.optional(v.string()),
+    saved: v.boolean(),
+    proposals: v.array(
+      v.object({
+        id: v.id('potentialDateTimes'),
+        startsAt: v.number(),
+        endsAt: v.optional(v.number()),
+        status: v.union(
+          v.literal('YES'),
+          v.literal('MAYBE'),
+          v.literal('NO'),
+          v.literal('PENDING')
+        ),
+        edit: v.optional(
+          v.union(v.literal('YES'), v.literal('MAYBE'), v.literal('NO'))
+        ),
+      })
+    ),
+  }).index('by_opened_by', ['openedBy']),
 
   potentialDateTimes: defineTable({
     eventId: v.id('events'),
@@ -1331,7 +1372,26 @@ export default defineSchema({
 
   notificationMethods: defineTable({
     settingsId: v.id('personSettings'),
-    type: v.union(v.literal('EMAIL'), v.literal('PUSH'), v.literal('WEBHOOK')),
+    type: v.union(
+      v.literal('EMAIL'),
+      v.literal('PUSH'),
+      v.literal('WEBHOOK'),
+      v.literal('DISCORD_DM')
+    ),
+    discordDm: v.optional(
+      v.object({
+        linkedAccountId: v.string(),
+        generation: v.string(),
+        channelId: v.optional(v.string()),
+        status: v.union(
+          v.literal('off'),
+          v.literal('testing'),
+          v.literal('failed'),
+          v.literal('active'),
+          v.literal('paused')
+        ),
+      })
+    ),
     enabled: v.boolean(),
     name: v.optional(v.string()), // "Work Email", "Personal Webhook"
     value: v.string(), // Email address, webhook URL, etc.
@@ -1348,7 +1408,9 @@ export default defineSchema({
       )
     ),
     updatedAt: v.optional(v.number()), // Unix timestamp
-  }).index('by_settings', ['settingsId']),
+  })
+    .index('by_settings', ['settingsId'])
+    .index('by_settings_type', ['settingsId', 'type']),
 
   notificationSettings: defineTable({
     notificationType: v.union(
@@ -1544,6 +1606,12 @@ export default defineSchema({
   })
     .index('by_event', ['eventId'])
     .index('by_event_addon', ['eventId', 'addonType']),
+
+  discordActivitySessions: defineTable({
+    instanceId: v.string(),
+    starterDiscordUserId: v.string(),
+    eventId: v.optional(v.id('events')),
+  }).index('by_instance', ['instanceId']),
 
   discordGuildAuthorizations: defineTable({
     personId: v.id('persons'),

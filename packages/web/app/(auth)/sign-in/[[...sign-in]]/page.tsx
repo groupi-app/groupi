@@ -137,7 +137,10 @@ function SignInContent() {
       const { error } = await signIn.social({
         provider,
         callbackURL,
-        errorCallbackURL: '/sign-in',
+        errorCallbackURL:
+          provider === 'discord' && redirectTo.startsWith('/discord/connect?')
+            ? redirectTo
+            : '/sign-in',
       });
 
       if (error) {

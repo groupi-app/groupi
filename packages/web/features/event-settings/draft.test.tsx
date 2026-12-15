@@ -45,6 +45,21 @@ vi.mock('@/hooks/convex/use-file-upload', () => ({
 vi.mock('@/components/event-image-upload', () => ({
   EventImageUpload: () => null,
 }));
+vi.mock('@/env.mjs', () => ({ env: { NEXT_PUBLIC_GOOGLE_API_KEY: 'test' } }));
+vi.mock('@react-google-maps/api', () => ({
+  useLoadScript: () => ({ isLoaded: true }),
+}));
+vi.mock('use-places-autocomplete', () => ({
+  default: () => ({
+    init: vi.fn(),
+    setValue: vi.fn(),
+    clearSuggestions: vi.fn(),
+    suggestions: {
+      status: 'OK',
+      data: [{ description: 'Boston Public Library', place_id: 'library-id' }],
+    },
+  }),
+}));
 const initial = () => ({
   revision: 'r1',
   role: 'ORGANIZER',
@@ -137,6 +152,31 @@ beforeEach(() => {
   }));
 });
 describe('one Event settings draft', () => {
+  it.each([false, true])(
+    'saves the location and corresponding place ID (manually edited: %s)',
+    async edited => {
+      fixture.snapshot = {
+        ...initial(),
+        details: {
+          ...initial().details,
+          locationPlace: { placeId: 'home-id' },
+        },
+      };
+      render(<Content />);
+      const location = await screen.findByRole('textbox', { name: 'Location' });
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Boston Public Library' })
+      );
+      expect(location).toHaveValue('Boston Public Library');
+      if (edited) fireEvent.change(location, { target: { value: 'Home' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(fixture.save).toHaveBeenCalledOnce());
+      expect(fixture.save.mock.calls[0][0].patch.details).toMatchObject({
+        location: edited ? 'Home' : 'Boston Public Library',
+        locationPlace: edited ? null : { placeId: 'library-id' },
+      });
+    }
+  );
   it('keeps an explicit Shared with override after Visibility changes Friends discovery', async () => {
     render(<Content />);
     fireEvent.change(screen.getByLabelText('Visibility'), {

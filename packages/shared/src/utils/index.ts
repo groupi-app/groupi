@@ -21,6 +21,7 @@ import {
   type EventLifecycleInput,
 } from './event-lifecycle';
 export * from './invite-list-draft';
+export * from './event-directions';
 
 // Date and time utilities
 export function formatDate(date: Date | number): string {

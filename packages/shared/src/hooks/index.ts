@@ -96,3 +96,8 @@ export {
   createGroupEventGuestHooks,
   guestInvitationStatus,
 } from './useGroupEventGuests';
+export {
+  discordDmTypeLabels,
+  discordDmTypes,
+} from '../notifications/discordDm';
+export { useDiscordDmSettings } from './useDiscordDmSettings';

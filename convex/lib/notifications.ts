@@ -12,6 +12,7 @@ import {
 } from '../auth';
 import { makeFunctionReference } from 'convex/server';
 import { MAX_ACTIVE_PUSH_DEVICES } from '../pushNotifications/constants';
+import { scheduleDiscordDm } from '../notifications/discordDm';
 
 /**
  * Check if a person has muted an event
@@ -1635,6 +1636,7 @@ export async function createNotification(
   preFetched?: {
     isDnd?: boolean;
     messageContext?: PreFetchedMessageContext;
+    discordDateRescheduled?: boolean;
   }
 ) {
   const isInDnd =
@@ -1729,6 +1731,12 @@ export async function createNotification(
       notificationId,
       notificationData,
       preFetched?.messageContext
+    ),
+    scheduleDiscordDm(
+      ctx,
+      notificationId,
+      notificationData,
+      preFetched?.discordDateRescheduled
     ),
   ]);
 
@@ -1906,6 +1914,7 @@ export async function notifyEventMembers(
     datetime?: number;
     rsvp?: RsvpStatus;
     rsvpFromMembership?: boolean;
+    discordDateRescheduled?: boolean;
     excludePersonIds?: Id<'persons'>[];
   }
 ): Promise<{ sent: Id<'notifications'>[]; skippedMuted: number }> {
@@ -1974,7 +1983,11 @@ export async function notifyEventMembers(
         datetime: data.datetime,
         rsvp: data.rsvpFromMembership ? membership.rsvpStatus : data.rsvp,
       },
-      { isDnd, messageContext: messageCtx }
+      {
+        isDnd,
+        messageContext: messageCtx,
+        discordDateRescheduled: data.discordDateRescheduled,
+      }
     );
     notificationIds.push(id);
   }

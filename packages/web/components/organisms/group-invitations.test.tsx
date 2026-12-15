@@ -643,6 +643,11 @@ describe('Private Group invitation states and pagination', () => {
 
 it('saves independent Group notification preferences without changing Event preferences', async () => {
   const { client, mutation } = fixtureClient({
+    'notifications/discordDm:getSettings': {
+      status: 'off',
+      accounts: [],
+      types: [],
+    },
     'settings/queries:getNotificationSettings': {
       personSettings: { id: 'settings-one' },
       notificationMethods: [

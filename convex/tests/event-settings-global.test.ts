@@ -34,6 +34,35 @@ const TestScenarios = {
 };
 
 describe('atomic Event settings', () => {
+  it('saves a selected place when only its label or its ID changes', async () => {
+    const t = createTestInstance();
+    const { auth, eventId } = await TestScenarios.singleEvent(t);
+    let saved = await auth.query(api.events.queries.getSettings, { eventId });
+    for (const [location, placeId] of [
+      ['Central Library', 'library-1'],
+      ['Central Library', 'library-2'],
+      ['Central Library, Boston', 'library-2'],
+    ]) {
+      saved = await auth.mutation(api.events.mutations.saveSettings, {
+        eventId,
+        expectedRevision: saved.revision,
+        patch: { details: { location, locationPlace: { placeId } } },
+      });
+      expect(saved.details).toMatchObject({
+        location,
+        locationPlace: { placeId },
+      });
+    }
+    const cleared = await auth.mutation(api.events.mutations.saveSettings, {
+      eventId,
+      expectedRevision: saved.revision,
+      patch: {
+        details: { location: saved.details.location, locationPlace: null },
+      },
+    });
+    expect(cleared.details.locationPlace).toBeUndefined();
+    expect(cleared.details.location).toEqual(saved.details.location);
+  });
   it('saves independent sections together and returns a new acknowledged baseline', async () => {
     const t = createTestInstance();
     const { auth, eventId } = await TestScenarios.singleEvent(t);
