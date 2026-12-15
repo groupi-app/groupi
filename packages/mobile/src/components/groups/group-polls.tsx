@@ -505,9 +505,7 @@ function PollVotes({
   );
   const [confirmed, setConfirmed] = useState<typeof receipt.current>(null);
   const [draft, setDraft] = useState<string[] | null>(null);
-  const [status, setStatus] = useState<
-    'idle' | 'saving' | 'retry' | 'conflict'
-  >('idle');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'retry'>('idle');
   const [removing, setRemoving] = useState(false);
   const [message, setMessage] = useState('');
   const selections =
@@ -562,7 +560,7 @@ function PollVotes({
         queued.current = null;
         setConfirmed(receipt.current);
         setDraft(null);
-        setStatus('conflict');
+        setStatus('idle');
         setMessage(
           'Your saved vote changed. Review your choices and try again.'
         );
@@ -639,23 +637,29 @@ function PollVotes({
           ? 'Choose one option'
           : 'Choose one or more options'}
       </Text>
-      {poll.options.map(option => (
-        <Button
-          key={option.id}
-          accessibilityLabel={`Vote ${option.label}`}
-          role={poll.mode === 'SINGLE' ? 'radio' : 'checkbox'}
-          accessibilityRole={poll.mode === 'SINGLE' ? 'radio' : 'checkbox'}
-          accessibilityState={{
-            checked: selections.includes(option.id),
-            disabled: removing,
-          }}
-          disabled={removing}
-          variant={selections.includes(option.id) ? 'default' : 'outline'}
-          onPress={() => choose(option.id)}
-        >
-          {option.label}
-        </Button>
-      ))}
+      {poll.options.map(option => {
+        const selected = selections.includes(option.id);
+        const isLastPendingChoice =
+          poll.mode === 'MULTIPLE' &&
+          selected &&
+          selections.length === 1 &&
+          status !== 'idle';
+        const disabled = removing || isLastPendingChoice;
+        return (
+          <Button
+            key={option.id}
+            accessibilityLabel={`Vote ${option.label}`}
+            role={poll.mode === 'SINGLE' ? 'radio' : 'checkbox'}
+            accessibilityRole={poll.mode === 'SINGLE' ? 'radio' : 'checkbox'}
+            accessibilityState={{ checked: selected, disabled }}
+            disabled={disabled}
+            variant={selected ? 'default' : 'outline'}
+            onPress={() => choose(option.id)}
+          >
+            {option.label}
+          </Button>
+        );
+      })}
       {status === 'saving' ? (
         <Text accessibilityLiveRegion='polite'>Saving vote…</Text>
       ) : null}
