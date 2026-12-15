@@ -217,6 +217,17 @@ it('lets a Group manager read lifecycle and manage a Group Event before and afte
   await expect(
     t.mutation(internal.events.managementRest.join, ownerArgs)
   ).resolves.toMatchObject({ role: 'ATTENDEE' });
+  const availability = await owner.auth.query(
+    api.availability.queries.getEventAvailabilityData,
+    args
+  );
+  expect(availability.userRole).toBe('ORGANIZER');
+  expect(availability.potentialDateTimes).toMatchObject([
+    { _id: dateId, availabilities: [{ membershipId: memberId }] },
+  ]);
+  expect(
+    availability.potentialDateTimes[0].availabilities[0].note
+  ).toBeUndefined();
   await expect(
     owner.auth.query(api.events.lifecycleOperations.getLifecycle, args)
   ).resolves.toMatchObject({ revision: expect.any(String) });

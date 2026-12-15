@@ -10,6 +10,7 @@ import { v } from 'convex/values';
 import {
   getEventMembershipForPerson,
   getPersonWithUser,
+  hasEventRoleForPerson,
   requireAuth,
 } from '../auth';
 
@@ -47,6 +48,13 @@ export const getEventAvailabilityData = query({
     if (!event) {
       throw new Error('Event not found');
     }
+
+    const canOrganize = await hasEventRoleForPerson(
+      ctx,
+      eventId,
+      currentPerson._id,
+      'ORGANIZER'
+    );
 
     // Get all potential date times
     const potentialDates = await ctx.db
@@ -127,7 +135,7 @@ export const getEventAvailabilityData = query({
 
     return {
       potentialDateTimes,
-      userRole: userMembership.role,
+      userRole: canOrganize ? ('ORGANIZER' as const) : userMembership.role,
       userId: currentPerson._id,
     };
   },
