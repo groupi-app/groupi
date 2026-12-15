@@ -459,6 +459,7 @@ import type * as notifications_actions from "../notifications/actions.js";
 import type * as notifications_contracts from "../notifications/contracts.js";
 import type * as notifications_discordDm from "../notifications/discordDm.js";
 import type * as notifications_discussionDispatch from "../notifications/discussionDispatch.js";
+import type * as notifications_eventAccess from "../notifications/eventAccess.js";
 import type * as notifications_model from "../notifications/model.js";
 import type * as notifications_mutations from "../notifications/mutations.js";
 import type * as notifications_queries from "../notifications/queries.js";
@@ -964,6 +965,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/contracts": typeof notifications_contracts;
   "notifications/discordDm": typeof notifications_discordDm;
   "notifications/discussionDispatch": typeof notifications_discussionDispatch;
+  "notifications/eventAccess": typeof notifications_eventAccess;
   "notifications/model": typeof notifications_model;
   "notifications/mutations": typeof notifications_mutations;
   "notifications/queries": typeof notifications_queries;
