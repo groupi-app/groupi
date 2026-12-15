@@ -42,7 +42,10 @@ export function EditPostScreen({
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [repliesDisabled, setRepliesDisabled] = useState(false);
+  const [replySettings, setReplySettings] = useState<{
+    repliesDisabled: boolean;
+    expectedRepliesRevision: number;
+  }>();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [initialPost, setInitialPost] =
     useState<NonNullable<typeof postDetail>['post']>();
@@ -64,7 +67,6 @@ export function EditPostScreen({
     if (post && !initialPost) {
       setTitle(post.title ?? '');
       setContent(post.content ?? '');
-      setRepliesDisabled(post.repliesDisabled);
       setInitialPost(post);
     }
   }, [post, initialPost]);
@@ -73,16 +75,13 @@ export function EditPostScreen({
     setContent(html);
   }, []);
 
-  const replySettingsChanged =
-    initialPost !== undefined &&
-    repliesDisabled !== initialPost.repliesDisabled;
   const titleChanged = title.trim() !== initialPost?.title;
   const contentChanged = content !== initialPost?.content;
   const hasChanges =
     initialPost !== undefined &&
     (titleChanged ||
       contentChanged ||
-      replySettingsChanged ||
+      replySettings !== undefined ||
       attachmentIdsToDelete.size > 0 ||
       pendingUploads.length > 0);
 
@@ -145,7 +144,10 @@ export function EditPostScreen({
     attachmentIdsToDelete.size +
     pendingUploads.length;
   const replySettingsUnavailable =
-    replySettingsChanged && !post.canSetRepliesDisabled;
+    replySettings !== undefined && !post.canSetRepliesDisabled;
+  const replySettingsStale =
+    replySettings !== undefined &&
+    replySettings.expectedRepliesRevision !== post.repliesRevision;
   const isValid =
     title.trim().length > 0 &&
     (hasContent(content) || remainingAttachmentCount > 0);
@@ -173,12 +175,7 @@ export function EditPostScreen({
             ...(contentChanged
               ? { content: hasContent(content) ? content : '' }
               : {}),
-            ...(replySettingsChanged
-              ? {
-                  repliesDisabled,
-                  expectedRepliesRevision: initialPost.repliesRevision,
-                }
-              : {}),
+            ...replySettings,
             attachmentsToAdd: attachments.map(result => ({
               storageId: result.storageId as Id<'_storage'>,
               filename: result.filename,
@@ -260,14 +257,40 @@ export function EditPostScreen({
         />
         {initialPost && post.canSetRepliesDisabled ? (
           <PostRepliesSwitch
-            repliesDisabled={repliesDisabled}
+            repliesDisabled={
+              replySettings?.repliesDisabled ?? post.repliesDisabled
+            }
             disabled={isSubmitting || isUploading}
-            onChange={setRepliesDisabled}
+            onChange={repliesDisabled =>
+              setReplySettings(
+                repliesDisabled === post.repliesDisabled
+                  ? undefined
+                  : {
+                      repliesDisabled,
+                      expectedRepliesRevision:
+                        replySettings?.expectedRepliesRevision ??
+                        post.repliesRevision,
+                    }
+              )
+            }
           />
-        ) : replySettingsUnavailable ? (
-          <Text className='px-4 py-3 text-sm text-muted-foreground'>
-            Your permission to change replies was removed.
-          </Text>
+        ) : null}
+        {replySettingsUnavailable || replySettingsStale ? (
+          <View className='gap-2 px-4 py-3'>
+            <Text className='text-sm text-muted-foreground'>
+              {replySettingsUnavailable
+                ? 'Your permission to change replies was removed.'
+                : 'Reply settings changed while you were editing.'}
+            </Text>
+            <Button
+              variant='outline'
+              accessibilityLabel='Use current reply setting'
+              onPress={() => setReplySettings(undefined)}
+              disabled={isSubmitting || isUploading}
+            >
+              <Text>Use current reply setting</Text>
+            </Button>
+          </View>
         ) : null}
         <AttachmentPreview uploads={pendingUploads} onRemove={removeFile} />
         <View className='flex-row items-center border-t border-border px-2 py-1'>

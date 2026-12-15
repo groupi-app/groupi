@@ -155,7 +155,7 @@ beforeEach(() => {
   setToastAdapter({
     show: vi.fn(),
     success: vi.fn(),
-    error: state.toastError,
+    error: message => state.toastError(message),
     info: vi.fn(),
   });
   state.pendingUploads = [];
@@ -757,6 +757,19 @@ it.each([undefined, groupId])(
     expect(node(tree, 'Switch', 'Allow replies')).toBeUndefined();
     expect(node(tree, 'Button').props.disabled).toBe(true);
     expect(state.unsaved).toHaveBeenLastCalledWith(true);
+    await act(async () => {
+      (
+        node(tree, 'PostTitleInput').props.onChangeText as (
+          value: string
+        ) => void
+      )('Draft title');
+      (
+        node(tree, 'Button', 'Use current reply setting').props
+          .onPress as () => void
+      )();
+    });
+    expect(node(tree, 'PostTitleInput').props.value).toBe('Draft title');
+    expect(node(tree, 'Button').props.disabled).toBe(false);
     await act(async () => tree.unmount());
   }
 );
@@ -775,7 +788,11 @@ it('surfaces pin-limit and capability failures without changing the post or its 
     onPress: () => Promise<void>;
   }[];
   for (const [label, code, message] of [
-    ['Pin', 'PIN_LIMIT', 'Unpin something before pinning another item.'],
+    [
+      'Pin',
+      'PIN_LIMIT',
+      'Three items are already pinned. Unpin one before pinning another.',
+    ],
     [
       'Close replies',
       'FORBIDDEN',
