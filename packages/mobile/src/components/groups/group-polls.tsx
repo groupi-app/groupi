@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View, TextInput } from 'react-native';
 import {
   useToolRouter,
@@ -7,13 +7,13 @@ import {
   type ContentOwnerId,
 } from '../content/event-tool-scope';
 import type { Id } from 'convex/_generated/dataModel';
-import { ConvexError } from 'convex/values';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useGlobalUser } from '@/context/global-user-context';
 import * as hooks from '@/hooks/use-group-polls';
 
+import { usePollVoteQueue } from './poll-vote-queue';
 import { GroupPageControls } from './group-page-controls';
 import { GroupToolListItem } from './group-tool-list-item';
 type Poll = NonNullable<ReturnType<typeof hooks.usePoll>>;
@@ -496,117 +496,32 @@ function PollVotes({
   const { isCurrentSession } = useGlobalUser();
   const submit = hooks.useSubmitPollVote();
   const remove = hooks.useRemovePollVote();
-  const mounted = useRef(false);
-  const queued = useRef<string[] | null>(null);
-  const attempt = useRef<{
-    selections: string[];
-    expectedRevision: number;
-  } | null>(null);
-  const running = useRef(false);
-  const receipt = useRef<{ selections: string[]; revision: number } | null>(
-    null
-  );
-  const [confirmed, setConfirmed] = useState<typeof receipt.current>(null);
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const [status, setStatus] = useState<'idle' | 'saving' | 'retry'>('idle');
-  const [removing, setRemoving] = useState(false);
-  const [message, setMessage] = useState('');
-  const selections =
-    draft ??
-    (confirmed && confirmed.revision > poll.voteRevision
-      ? confirmed.selections
-      : poll.selections);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  async function drain() {
-    if (running.current) return;
-    running.current = true;
-    setStatus('saving');
-    setMessage('');
-    try {
-      while (attempt.current || queued.current) {
-        if (!isCurrentSession()) return;
-        if (!attempt.current && queued.current) {
-          attempt.current = {
-            selections: queued.current,
-            expectedRevision: Math.max(
-              poll.voteRevision,
-              receipt.current?.revision ?? 0
-            ),
-          };
-          queued.current = null;
-        }
-        const write = attempt.current!;
-        const { revision } = await submit({
-          toolId: poll._id,
-          version: poll.version,
-          ...write,
-        });
-        receipt.current = { revision, selections: write.selections };
-        attempt.current = null;
-      }
-      if (mounted.current) {
-        setConfirmed(receipt.current);
-        setDraft(null);
-        setStatus('idle');
-        setMessage('Vote saved.');
-      }
-    } catch (error) {
-      if (!mounted.current) return;
-      if (error instanceof ConvexError && error.data?.code === 'CONFLICT') {
-        attempt.current = null;
-        queued.current = null;
-        setConfirmed(receipt.current);
-        setDraft(null);
-        setStatus('idle');
-        setMessage(
-          'Your saved vote changed. Review your choices and try again.'
-        );
-      } else {
-        setStatus('retry');
-        setMessage('Vote could not be saved.');
-      }
-    } finally {
-      running.current = false;
-    }
-  }
+  const { snapshot, getQueue } = usePollVoteQueue(poll, isCurrentSession);
+  const { draft, receipt, status, message } = snapshot;
+  const writers = { submit, remove };
+  const removing = status === 'removing';
+  const currentReceipt =
+    receipt && receipt.revision > poll.voteRevision ? receipt : null;
+  const selections = draft ?? currentReceipt?.selections ?? poll.selections;
+  const hasSavedVote = currentReceipt
+    ? currentReceipt.selections.length > 0
+    : poll.savedVersion !== null;
 
   function removeSelection() {
+    const confirmRemoval = getQueue()?.prepareRemoval(writers);
+    if (!confirmRemoval) return;
     showConfirmDialog({
       title: 'Remove your vote?',
       message: 'This deletes your saved vote and its history.',
       destructive: true,
-      onConfirm: async () => {
-        if (running.current || attempt.current || !mounted.current) return;
-        const expectedRevision = Math.max(
-          poll.voteRevision,
-          receipt.current?.revision ?? 0
-        );
-        setRemoving(true);
-        try {
-          await remove({ toolId: poll._id, expectedRevision });
-          receipt.current = { revision: expectedRevision + 1, selections: [] };
-          setConfirmed(receipt.current);
-          setMessage('Vote removed.');
-        } catch {
-          setMessage(
-            'Vote could not be removed. Review your vote and try again.'
-          );
-        } finally {
-          setRemoving(false);
-        }
-      },
+      onConfirm: confirmRemoval,
     });
   }
 
   function choose(id: string) {
-    const current = queued.current ?? attempt.current?.selections ?? selections;
+    const queue = getQueue();
+    if (!queue) return;
+    const current = queue.selections(poll);
     const selected = current.includes(id);
     if (poll.mode === 'SINGLE' && selected) return;
     const next =
@@ -616,12 +531,10 @@ function PollVotes({
           ? current.filter(value => value !== id)
           : [...current, id];
     if (next.length === 0) {
-      if (!running.current && !attempt.current) removeSelection();
+      removeSelection();
       return;
     }
-    queued.current = next;
-    setDraft(next);
-    if (!attempt.current) void drain();
+    queue.enqueue({ selections: next }, writers);
   }
   return (
     <View className='gap-3'>
@@ -643,12 +556,7 @@ function PollVotes({
       </Text>
       {poll.options.map(option => {
         const selected = selections.includes(option.id);
-        const isLastPendingChoice =
-          poll.mode === 'MULTIPLE' &&
-          selected &&
-          selections.length === 1 &&
-          status !== 'idle';
-        const disabled = removing || isLastPendingChoice;
+        const disabled = removing;
         return (
           <Button
             key={option.id}
@@ -671,12 +579,12 @@ function PollVotes({
         <Button
           accessibilityLabel='Retry vote'
           variant='outline'
-          onPress={() => void drain()}
+          onPress={() => void getQueue()?.retry(writers)}
         >
           Retry vote
         </Button>
       ) : null}
-      {!inline && poll.savedVersion !== null ? (
+      {!inline && hasSavedVote ? (
         <Button
           disabled={removing || status === 'saving' || status === 'retry'}
           onPress={removeSelection}
