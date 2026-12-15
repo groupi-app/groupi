@@ -1302,6 +1302,7 @@ export default defineSchema({
 
   notifications: defineTable({
     discussionDispatched: v.optional(v.boolean()),
+    eventRemovalNotice: v.optional(v.boolean()),
     personId: v.id('persons'),
     authorId: v.optional(v.id('persons')),
     type: v.union(

@@ -1,3 +1,4 @@
+import { groupEventNotificationAccess } from '../notifications/eventAccess';
 import { canDeliverGroupDiscussion } from '../lib/notifications';
 import { canDeliverAnnouncement } from '../groupAnnouncements/model';
 import {
@@ -157,6 +158,13 @@ export const resolveDeliveryJobs = internalQuery({
         notification.groupId &&
         notification.postId &&
         !(await canDeliverGroupDiscussion(ctx, notification))
+      ) {
+        cancelled.push({ deliveryId, attempts: delivery.attempts });
+        continue;
+      }
+      if (
+        notification.eventId &&
+        !(await groupEventNotificationAccess(ctx, notification)).canDeliver
       ) {
         cancelled.push({ deliveryId, attempts: delivery.attempts });
         continue;

@@ -1630,6 +1630,7 @@ export async function createNotification(
     groupApplicationId?: Id<'groupApplications'>;
     eventId?: Id<'events'>;
     postId?: Id<'posts'>;
+    eventRemovalNotice?: boolean;
     datetime?: number;
     rsvp?: RsvpStatus;
   },
@@ -1652,6 +1653,7 @@ export async function createNotification(
     eventId: data.eventId,
     postId: data.postId,
     datetime: data.datetime,
+    eventRemovalNotice: data.eventRemovalNotice,
     rsvp: data.rsvp,
     read: false,
     updatedAt: Date.now(),
@@ -1744,7 +1746,11 @@ export async function createNotification(
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589) - varies by environment
     const sendAction = internal.notifications.actions.sendExternalNotifications;
-    await ctx.scheduler.runAfter(0, sendAction, { emails, webhooks });
+    await ctx.scheduler.runAfter(0, sendAction, {
+      emails,
+      webhooks,
+      ...(data.eventId ? { notificationId } : {}),
+    });
   }
 
   if (pushes.length > 0) {
@@ -2095,6 +2101,7 @@ export async function notifyPerson(
     groupApplicationId?: Id<'groupApplications'>;
     eventId?: Id<'events'>;
     postId?: Id<'posts'>;
+    eventRemovalNotice?: boolean;
     datetime?: number;
     rsvp?: RsvpStatus;
   }

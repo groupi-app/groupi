@@ -203,7 +203,8 @@ export async function removeMemberForPerson(
   // Notify the removed user (before deleting membership so we have eventId)
   await notifyPerson(ctx, {
     personId: membership.personId,
-    type: 'USER_LEFT', // Using USER_LEFT as it indicates removal from event
+    type: 'USER_LEFT',
+    eventRemovalNotice: true,
     authorId: currentPerson._id,
     eventId: membership.eventId,
   });

@@ -3,7 +3,10 @@ import { api, internal } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { createTestInstance } from './test_helpers';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 async function fixture() {
   vi.useFakeTimers();
@@ -212,4 +215,190 @@ it('retires former Event moderator notification eligibility without enrolling Gr
   expect(
     (await f.inbox(f.manager)).filter(n => n.type === 'USER_RSVP')
   ).toHaveLength(0);
+});
+
+it('redacts old Group Event inbox context and cancels queued delivery after a member leaves and rejoins', async () => {
+  const f = await fixture();
+  await f.departed.auth.mutation(
+    api.pushNotifications.mutations.registerDevice,
+    {
+      token: 'ExpoPushToken[group-event-fixture]',
+      deviceId: 'group-event-fixture',
+      platform: 'ios',
+      projectId: 'project-a',
+      appId: 'gg.groupi.mobile',
+    }
+  );
+  const { postId } = await f.owner.auth.mutation(
+    api.posts.mutations.createPost,
+    {
+      eventId: f.eventId,
+      title: 'Original title',
+      content: 'Participant discussion',
+    }
+  );
+  const notification = (await f.inbox(f.departed)).find(
+    n => n.type === 'NEW_POST' && n.postId === postId
+  )!;
+  expect(notification).toMatchObject({
+    event: { title: 'Group gathering' },
+    post: { title: 'Original title' },
+    author: { id: f.owner.personId },
+  });
+  const deliveryId = await f.t.run(async ctx => {
+    const delivery = await ctx.db
+      .query('pushDeliveries')
+      .withIndex('by_notification', q =>
+        q.eq('notificationId', notification.id)
+      )
+      .unique();
+    await ctx.db.patch(delivery!._id, { status: 'SENDING', attempts: 2 });
+    return delivery!._id;
+  });
+  const push = () =>
+    f.t.query(internal.pushNotifications.queries.resolveDeliveryJobs, {
+      deliveryIds: [deliveryId],
+      purpose: 'send',
+    });
+  expect((await push()).ready).toHaveLength(1);
+
+  const fetchWebhook = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetchWebhook);
+  const sendWebhook = () =>
+    f.t.action(internal.notifications.actions.sendExternalNotifications, {
+      notificationId: notification.id,
+      emails: [],
+      webhooks: [
+        {
+          url: 'https://example.test/webhook',
+          payload: '{"title":"Original title"}',
+        },
+      ],
+    });
+  expect((await sendWebhook()).webhooksSent).toBe(1);
+
+  await f.leaveAndRejoin();
+  await f.t.run(async ctx => {
+    await ctx.db.patch(f.eventId, { title: 'Updated private Event' });
+    await ctx.db.patch(postId, { title: 'Updated private post' });
+  });
+
+  const readNative = await f.departed.auth.query(
+    api.notifications.queries.fetchNotificationsForPerson,
+    { limit: 100 }
+  );
+  const readRest = await f.t.query(
+    internal.notifications.rest.listNotificationsPage,
+    {
+      personId: f.departed.personId,
+      unreadOnly: false,
+      limit: 100,
+      cursor: null,
+    }
+  );
+  expect(readRest).toHaveProperty('items');
+  if (!('items' in readRest)) throw new Error('Expected REST inbox');
+  for (const inbox of [readNative.notifications, readRest.items]) {
+    const row = inbox.find(n => n.id === notification.id);
+    expect(row).toMatchObject({ event: null, post: null, author: null });
+    expect(row).not.toHaveProperty('eventId');
+    expect(row).not.toHaveProperty('postId');
+    expect(row).not.toHaveProperty('authorId');
+  }
+
+  expect(await push()).toEqual({
+    ready: [],
+    cancelled: [{ deliveryId, attempts: 2 }],
+  });
+  expect((await sendWebhook()).webhooksSent).toBe(0);
+  expect(fetchWebhook).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a direct removal notice deliverable after the Event registration ends', async () => {
+  const f = await fixture();
+  const membership = await f.t.run(ctx =>
+    ctx.db
+      .query('memberships')
+      .withIndex('by_person_event', q =>
+        q.eq('personId', f.member.personId).eq('eventId', f.eventId)
+      )
+      .unique()
+  );
+  await f.owner.auth.mutation(api.events.mutations.removeMember, {
+    membershipId: membership!._id,
+  });
+  const rows = await f.member.auth.query(
+    api.notifications.queries.fetchNotificationsForPerson,
+    { limit: 100 }
+  );
+  const removal = rows.notifications.find(n => n.type === 'USER_LEFT');
+  expect(removal).toMatchObject({ event: null, author: null });
+  expect(
+    await f.t.query(
+      internal.notifications.queries.canDeliverEventNotification,
+      {
+        notificationId: removal!.id,
+      }
+    )
+  ).toBe(true);
+});
+
+it('preserves notifications for an accepted guest until guest access is disabled', async () => {
+  const f = await fixture();
+  const guest = await createAuthAccount(f.t, 'notify-group-guest');
+  await f.t.mutation(internal.invites.groupGuestInvitations.setPolicy, {
+    eventId: f.eventId,
+    personId: f.owner.personId,
+    enabled: true,
+  });
+  const invite = await f.t.mutation(
+    internal.invites.groupGuestInvitations.issue,
+    {
+      eventId: f.eventId,
+      personId: f.owner.personId,
+      email: guest.user.email,
+      operationId: 'guest-notifications',
+    }
+  );
+  await f.t.mutation(internal.invites.groupGuestInvitations.accept, {
+    personId: guest.personId,
+    token: invite.token,
+  });
+  await f.owner.auth.mutation(api.posts.mutations.createPost, {
+    eventId: f.eventId,
+    title: 'Guest discussion',
+    content: 'Available to accepted guests',
+  });
+
+  const readInbox = async () =>
+    (
+      await guest.auth.query(
+        api.notifications.queries.fetchNotificationsForPerson,
+        { limit: 100 }
+      )
+    ).notifications.find(n => n.type === 'NEW_POST');
+  const notification = await readInbox();
+  expect(notification).toMatchObject({
+    post: { title: 'Guest discussion' },
+    event: { id: f.eventId },
+  });
+
+  const canDeliver = () =>
+    f.t.query(internal.notifications.queries.canDeliverEventNotification, {
+      notificationId: notification!.id,
+    });
+  expect(await canDeliver()).toBe(true);
+
+  await f.t.mutation(internal.invites.groupGuestInvitations.setPolicy, {
+    eventId: f.eventId,
+    personId: f.owner.personId,
+    enabled: false,
+    confirmGuestRemoval: true,
+  });
+  expect(await readInbox()).toMatchObject({
+    event: null,
+    post: null,
+    author: null,
+  });
+  expect(await canDeliver()).toBe(false);
 });
