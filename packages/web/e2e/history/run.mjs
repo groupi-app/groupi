@@ -9,6 +9,7 @@ const cases = [
   ['--bootstrap-gap'],
   ['--bootstrap-regression', '--legacy-history'],
   ['--unknown-discard'],
+  ['--responsive'],
 ];
 for (const args of cases) {
   const result = spawnSync(

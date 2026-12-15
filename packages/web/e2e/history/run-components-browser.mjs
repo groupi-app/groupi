@@ -21,6 +21,7 @@ const postcss = createRequire(require.resolve('@tailwindcss/postcss'))(
   'postcss'
 );
 const origin = 'https://invite-list-components.test';
+const responsive = process.argv.includes('--responsive');
 const legacyHistory = process.argv.includes('--legacy-history');
 const bootstrapHistory = process.argv.includes('--bootstrap-history');
 const bootstrapGap = process.argv.includes('--bootstrap-gap');
@@ -28,39 +29,44 @@ const bootstrapRegression = process.argv.includes('--bootstrap-regression');
 const unknownDiscard = process.argv.includes('--unknown-discard');
 const headFixture =
   bootstrapHistory || bootstrapGap || bootstrapRegression || unknownDiscard;
-const outputStem = unknownDiscard
-  ? 'verification-components-unknown-discard-green'
-  : bootstrapGap
-    ? 'verification-components-bootstrap-gap'
-    : bootstrapRegression
-      ? legacyHistory
-        ? 'verification-components-bootstrap-legacy'
-        : 'verification-components-bootstrap-main'
-      : bootstrapHistory
-        ? 'verification-components-bootstrap'
-        : legacyHistory
-          ? 'verification-components-legacy-history'
-          : 'verification-components-browser';
+const outputStem = responsive
+  ? 'verification-components-responsive'
+  : unknownDiscard
+    ? 'verification-components-unknown-discard-green'
+    : bootstrapGap
+      ? 'verification-components-bootstrap-gap'
+      : bootstrapRegression
+        ? legacyHistory
+          ? 'verification-components-bootstrap-legacy'
+          : 'verification-components-bootstrap-main'
+        : bootstrapHistory
+          ? 'verification-components-bootstrap'
+          : legacyHistory
+            ? 'verification-components-legacy-history'
+            : 'verification-components-browser';
 const evidence = {
-  fixture:
-    'Actual production Settings, UnifiedInviteDialog, NavigationGuardProvider, Radix controls and Zustand store; isolated reactive Convex and Next boundaries; no server/auth/external network',
+  fixture: responsive
+    ? 'Actual production UnifiedInviteDialog and add-on ConditionRow with application CSS; isolated Convex and Next boundaries'
+    : 'Actual production Settings, UnifiedInviteDialog, NavigationGuardProvider, Radix controls and Zustand store; isolated reactive Convex and Next boundaries; no server/auth/external network',
   assertions: [],
   errors: [],
   blockedRequests: [],
   accessibilityNameChecks: [],
-  mode: unknownDiscard
-    ? 'unknown native fragment Settings Discard under actual installed Next null-state handler'
-    : bootstrapGap
-      ? 'production head bootstrap, scope gaps and earlier installed Next listener with Navigation API disabled'
-      : bootstrapHistory
-        ? 'production head bootstrap before native anchors/provider adoption with Navigation API disabled'
-        : legacyHistory
-          ? bootstrapRegression
-            ? 'unattributed native hash with production head bootstrap and Navigation API disabled'
-            : 'unattributed native hash with Navigation API disabled'
-          : bootstrapRegression
-            ? 'primary component checks with production root-head bootstrap'
-            : 'primary component checks',
+  mode: responsive
+    ? 'narrow-screen invitation and add-on condition controls'
+    : unknownDiscard
+      ? 'unknown native fragment Settings Discard under actual installed Next null-state handler'
+      : bootstrapGap
+        ? 'production head bootstrap, scope gaps and earlier installed Next listener with Navigation API disabled'
+        : bootstrapHistory
+          ? 'production head bootstrap before native anchors/provider adoption with Navigation API disabled'
+          : legacyHistory
+            ? bootstrapRegression
+              ? 'unattributed native hash with production head bootstrap and Navigation API disabled'
+              : 'unattributed native hash with Navigation API disabled'
+            : bootstrapRegression
+              ? 'primary component checks with production root-head bootstrap'
+              : 'primary component checks',
   limits: [
     'Convex queries/mutations and Next router/link boundaries use isolated synthetic fixtures; no deployed Next rendering, live authentication, account or backend behavior verified.',
     'Automated accessible-name rules and actual browser keyboard/focus behavior do not establish screen-reader or native-device behavior.',
@@ -1033,7 +1039,91 @@ try {
     });
     expect(audit.violations).toEqual([]);
   };
-  if (unknownDiscard) {
+  if (responsive) {
+    for (const width of [320, 375, 430]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(origin);
+      await page.evaluate(() => window.componentFixture.mount('invite'));
+      await page
+        .getByRole('button', { name: 'Open invitation fixture' })
+        .click();
+      await page.getByRole('dialog').evaluate(async el => {
+        await Promise.all(
+          el
+            .getAnimations({ subtree: true })
+            .filter(a => a.effect.getTiming().iterations !== Infinity)
+            .map(a => a.finished.catch(() => {}))
+        );
+      });
+      for (const name of ['Link', 'Email', 'Username', 'From list']) {
+        const tab = page.getByRole('tab', { name, exact: true });
+        const label = tab.getByText(name, { exact: true });
+        await expect(label).toBeVisible();
+        const fit = await label.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const tab = el.closest('[role=tab]').getBoundingClientRect();
+          const dialog = el.closest('[role=dialog]').getBoundingClientRect();
+          return {
+            left: r.left,
+            right: r.right,
+            lower: Math.max(0, tab.left, dialog.left),
+            upper: Math.min(innerWidth, tab.right, dialog.right),
+            width: r.width,
+            scroll: el.scrollWidth,
+          };
+        });
+        expect(
+          fit.left >= fit.lower &&
+            fit.right <= fit.upper &&
+            fit.width + 1 >= fit.scroll
+        ).toBe(true);
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-selected', 'true');
+      }
+      await page.screenshot({
+        path: join(outputRoot, 'responsive-invitations-' + width + '.png'),
+      });
+      await page.evaluate(() => window.componentFixture.mountCondition());
+      const row = page.locator('[data-condition]');
+      const field = row.getByRole('combobox').nth(0);
+      const operator = row.getByRole('combobox').nth(1);
+      await field.click();
+      await page.getByRole('option', { name: /A much longer/ }).click();
+      await operator.click();
+      await page
+        .getByRole('option', { name: 'does not equal', exact: true })
+        .click();
+      const value = row.getByPlaceholder('Value');
+      await expect(operator).toHaveText('does not equal');
+      await value.click();
+      await value.pressSequentially('example');
+      await expect(value).toHaveValue('example');
+      const remove = row.getByRole('button', { name: 'Remove condition' });
+      const bounds = await row.evaluate(el => {
+        const parent = el.getBoundingClientRect();
+        return Array.from(
+          el.querySelectorAll(
+            '[role=combobox],input,[aria-label="Remove condition"]'
+          )
+        ).map(control => {
+          const r = control.getBoundingClientRect();
+          return (
+            r.left >= parent.left && r.right <= parent.right && r.width > 0
+          );
+        });
+      });
+      expect(bounds).toEqual([true, true, true, true]);
+      await page.screenshot({
+        path: join(outputRoot, 'responsive-condition-' + width + '.png'),
+      });
+      await remove.click();
+      await expect(remove).toHaveCount(0);
+      evidence.assertions.push(
+        width +
+          'px: invitation labels fit and select; condition field, operator, value and remove usable'
+      );
+    }
+  } else if (unknownDiscard) {
     await inspectUnknownDiscard(page);
   } else if (bootstrapGap) {
     await inspectBootstrapGap(page);
