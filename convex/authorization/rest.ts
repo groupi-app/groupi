@@ -1,4 +1,7 @@
-import { getOrComputeMemberCount } from '../lib/memberCount';
+import {
+  getEffectiveEventMemberships,
+  getOrComputeMemberCount,
+} from '../lib/memberCount';
 import { checkBoundedAttachments, attachIntegrationFiles } from './uploads';
 import { attendanceMember } from '../availability/contracts';
 import { contentSummary, contentDetail } from '../discussion/rest';
@@ -350,10 +353,9 @@ export const execute = internalMutation({
         grant.grantorPersonId,
         'viewAttendeeList'
       );
-      const members = await ctx.db
-        .query('memberships')
-        .withIndex('by_event', q => q.eq('eventId', eventId!))
-        .collect();
+      const event = await ctx.db.get(eventId);
+      if (!event) throw denied();
+      const members = await getEffectiveEventMemberships(ctx, event);
       const profiles: Array<
         Infer<typeof publicProfile> | Infer<typeof attendanceMember>
       > = [];

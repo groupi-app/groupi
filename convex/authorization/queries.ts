@@ -1,6 +1,7 @@
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
 import { getCurrentPerson } from '../auth';
+import { hasCurrentGroupEventParticipation } from '../groupEvents/access';
 import { action, actions, grantSummary, auditFields } from './contracts';
 import { denied } from './model';
 export const list = query({
@@ -59,8 +60,12 @@ export const eligibleEvents = query({
     const result = [];
     for (const member of memberships) {
       const event = await ctx.db.get(member.eventId);
-      if (event)
+      if (
+        event &&
+        (await hasCurrentGroupEventParticipation(ctx, event, member))
+      ) {
         result.push({ _id: event._id, title: event.title, role: member.role });
+      }
     }
     return result;
   },

@@ -9,7 +9,7 @@ import { createTestInstance } from './test_helpers';
 
 afterEach(() => vi.unstubAllEnvs());
 
-test('mutual reads and consent only use current Group Event participation', async () => {
+test('mutual reads, consent and grant selection only use current Group Event participation', async () => {
   const issuer = 'https://consent.example/oauth';
   vi.stubEnv('DELEGATED_ISSUER', issuer);
   const t = createTestInstance();
@@ -120,6 +120,8 @@ test('mutual reads and consent only use current Group Event participation', asyn
     attendee.auth.query(api.delegatedApps.queries.getConsentRequest, {
       interactionId: 'event-consent',
     });
+  const eligibleEvents = () =>
+    attendee.auth.query(api.authorization.queries.eligibleEvents, {});
   const invitationPolicies = () =>
     t.run(async ctx =>
       Promise.all([
@@ -128,6 +130,26 @@ test('mutual reads and consent only use current Group Event participation', asyn
       ])
     );
 
+  const key = await owner.auth.mutation(api.authorization.mutations.issue, {
+    name: 'Event directory',
+    principalKind: 'user',
+    actions: ['members.read', 'profiles.read'],
+    selector: { kind: 'selected', eventIds: [groupEventId] },
+  });
+  const headers = { 'x-api-key': key.key };
+  const directory = () =>
+    t.fetch(`/api/v2/events/${groupEventId}/members`, { headers });
+  const attendeeProfile = () =>
+    t.fetch(`/api/v2/profile/mutual-events-attendee?eventId=${groupEventId}`, {
+      headers,
+    });
+
+  const initialDirectory = await directory();
+  expect(initialDirectory.status).toBe(200);
+  expect(await initialDirectory.json()).toContainEqual(
+    expect.objectContaining({ personId: attendee.personId })
+  );
+  expect((await attendeeProfile()).status).toBe(200);
   expect(await sharedByPerson()).toMatchObject([{ id: groupEventId }]);
   expect(await sharedByUser()).toMatchObject([{ id: groupEventId }]);
   expect(await suggestions()).toMatchObject([
@@ -143,6 +165,11 @@ test('mutual reads and consent only use current Group Event participation', asyn
     { _id: independentEventId, title: 'Independent event' },
   ]);
 
+  expect(await eligibleEvents()).toEqual([
+    { _id: groupEventId, title: 'Private event', role: 'ATTENDEE' },
+    { _id: independentEventId, title: 'Independent event', role: 'ATTENDEE' },
+  ]);
+
   await t.run(async ctx => {
     await ctx.db.delete(attendeeGroupMembershipId);
     await ctx.db.insert('groupMemberships', {
@@ -153,6 +180,12 @@ test('mutual reads and consent only use current Group Event participation', asyn
     });
   });
 
+  const currentDirectory = await directory();
+  expect(currentDirectory.status).toBe(200);
+  expect(await currentDirectory.json()).toMatchObject([
+    { personId: owner.personId },
+  ]);
+  expect((await attendeeProfile()).status).toBe(403);
   expect(await sharedByPerson()).toEqual([]);
   expect(await sharedByUser()).toEqual([]);
   expect(await suggestions()).toEqual([]);
@@ -163,5 +196,8 @@ test('mutual reads and consent only use current Group Event participation', asyn
   ]);
   expect((await consent())?.events).toEqual([
     { _id: independentEventId, title: 'Independent event' },
+  ]);
+  expect(await eligibleEvents()).toEqual([
+    { _id: independentEventId, title: 'Independent event', role: 'ATTENDEE' },
   ]);
 });
