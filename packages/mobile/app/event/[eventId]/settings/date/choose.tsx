@@ -22,6 +22,13 @@ export default function ChooseEventDateScreen() {
   const chooseDate = useChooseEventDate();
   const [saving, setSaving] = useState(false);
 
+  const formatDate = (timestamp: number) =>
+    new Date(timestamp).toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: header?.event.timezone,
+    });
+
   return (
     <DetailScreenTemplate title='Choose Date/Time'>
       {header === undefined || (isOrganizer && options === undefined) ? (
@@ -38,12 +45,6 @@ export default function ChooseEventDateScreen() {
             <Text className='text-muted-foreground'>No proposed dates.</Text>
           )}
           {options.map(option => {
-            const formatDate = (timestamp: number) =>
-              new Date(timestamp).toLocaleString(undefined, {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-                timeZone: header?.event.timezone,
-              });
             const start = formatDate(option.dateTime);
             const label =
               option.endDateTime == null

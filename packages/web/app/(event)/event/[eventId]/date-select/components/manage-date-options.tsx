@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
 import type { Id } from '@/convex/_generated/dataModel';
 import { DateSelectSkeleton } from '@/components/skeletons';
 import {
@@ -80,10 +79,9 @@ export function ManageDateOptions({
                               : new Date(date.endDateTime),
                           potentialDateTimeId: date.id,
                         });
-                        toast.success('Event date selected');
                         router.push(`/event/${eventId}`);
                       } catch {
-                        toast.error('Unable to select the date. Try again.');
+                        // The mutation hook shows the failure toast.
                       } finally {
                         setSaving(false);
                       }
