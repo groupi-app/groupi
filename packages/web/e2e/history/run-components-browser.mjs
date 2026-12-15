@@ -981,7 +981,15 @@ async function inspectResponsive(page) {
       .getByRole('option', { name: 'does not equal', exact: true })
       .click();
     const value = row.getByPlaceholder('Value');
-    await expect(operator).toHaveText('does not equal');
+    const operatorLabel = operator.getByText('does not equal', { exact: true });
+    await expect(operatorLabel).toBeVisible();
+    const operatorFits = await operatorLabel.evaluate(
+      el =>
+        el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth
+    );
+    expect(operatorFits, `selected operator is readable at ${width}px`).toBe(
+      true
+    );
     await value.click();
     await value.pressSequentially('example');
     await expect(value).toHaveValue('example');

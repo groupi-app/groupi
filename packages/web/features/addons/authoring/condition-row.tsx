@@ -125,7 +125,7 @@ export function ConditionRow({
         value={condition.operator}
         onValueChange={v => onChange({ operator: v as ConditionOperator })}
       >
-        <SelectTrigger className='col-start-1 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-32'>
+        <SelectTrigger className='col-span-2 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-32'>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -143,7 +143,7 @@ export function ConditionRow({
           value={String(condition.value ?? '')}
           onValueChange={v => onChange({ value: v })}
         >
-          <SelectTrigger className='col-start-1 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-28'>
+          <SelectTrigger className='col-span-2 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-28'>
             <SelectValue placeholder='Value' />
           </SelectTrigger>
           <SelectContent>
@@ -166,7 +166,7 @@ export function ConditionRow({
             })
           }
           placeholder='Value'
-          className='col-start-1 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-28'
+          className='col-span-2 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-28'
         />
       )}
 
@@ -175,7 +175,7 @@ export function ConditionRow({
           value={String(condition.value ?? '')}
           onChange={e => onChange({ value: e.target.value })}
           placeholder='Value'
-          className='col-start-1 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-28'
+          className='col-span-2 w-full min-w-0 rounded-input text-xs h-8 sm:flex-1 sm:basis-28'
         />
       )}
 
