@@ -214,6 +214,8 @@
   "DELETE /invites/{inviteId}": "deleteInvitation",
   "GET /invites/{token}": "inspectBearerInvitation",
   "POST /invites/{token}/accept": "acceptBearerInvitation",
+  "POST /invites/{token}/group-event/verify": "verifyOwnGroupEventGuestInvitation",
+  "POST /invites/{token}/group-event/accept": "acceptOwnGroupEventGuestInvitation",
   "GET /member-invites": "listUsernameInvitationsMemberInvites",
   "GET /member-invites/{inviteId}": "inspectUsernameInvitation",
   "DELETE /member-invites/{inviteId}": "cancelUsernameInvitation",
@@ -252,5 +254,10 @@
   "POST /groups/{groupId}/coordinated-expulsions/{personId}/resume": "resumeCommunityExpulsion",
   "POST /groups/{groupId}/coordinated-expulsions/{personId}/reinstate": "reinstateCommunityMember",
   "GET /groups/{groupId}/discord": "readOwnGroupDiscordStatus",
-  "POST /groups/{groupId}/discord/connect": "beginOwnGroupDiscordConnect"
+  "POST /groups/{groupId}/discord/connect": "beginOwnGroupDiscordConnect",
+  "PUT /events/{eventId}/group-guest-policy": "setGroupEventGuestPolicy",
+  "GET /invites/group-events/{eventId}": "listGroupEventGuestInvitations",
+  "POST /invites/group-events/{eventId}": "sendGroupEventGuestInvitation",
+  "POST /invites/group-events/{eventId}/{inviteId}/retry": "retryGroupEventGuestInvitation",
+  "DELETE /invites/group-events/{eventId}/{inviteId}": "revokeGroupEventGuestInvitation"
 }

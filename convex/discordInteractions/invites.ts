@@ -31,7 +31,8 @@ export const create = internalMutation({
     if (!person) return { status: 'unlinked' as const };
     const eventId = ctx.db.normalizeId('events', selectedEvent);
     const event = eventId && (await ctx.db.get(eventId));
-    if (!event) return { status: 'unavailable' as const };
+    if (!event || event.category === 'GROUP')
+      return { status: 'unavailable' as const };
 
     const receipt = await ctx.db
       .query('discordInteractionReceipts')

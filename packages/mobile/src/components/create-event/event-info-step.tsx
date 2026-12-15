@@ -10,9 +10,14 @@ import { useCreateEventForm } from '@/context/create-event-context';
 interface EventInfoStepProps {
   onNext: () => void;
   groupName?: string;
+  groupCategory?: 'INDEPENDENT' | 'GROUP';
 }
 
-export function EventInfoStep({ onNext, groupName }: EventInfoStepProps) {
+export function EventInfoStep({
+  onNext,
+  groupName,
+  groupCategory,
+}: EventInfoStepProps) {
   const { formState, updateFormState } = useCreateEventForm();
   const {
     title,
@@ -98,7 +103,16 @@ export function EventInfoStep({ onNext, groupName }: EventInfoStepProps) {
             onChangeText={value => updateFormState({ location: value })}
           />
 
-          {groupName !== undefined ? (
+          {groupName !== undefined && groupCategory === 'GROUP' ? (
+            <View className='gap-1'>
+              <Text className='font-semibold text-foreground'>
+                Private Group Event
+              </Text>
+              <Text className='text-sm text-muted-foreground'>
+                Part of {groupName}. Group membership governs access.
+              </Text>
+            </View>
+          ) : groupName !== undefined ? (
             <Text className='text-sm text-muted-foreground'>
               Shared with{' '}
               <Text className='font-semibold text-foreground'>{groupName}</Text>

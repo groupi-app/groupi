@@ -1,4 +1,5 @@
 'use client';
+import { useEventData } from '../context';
 import { EventDeleteCard } from './components/event-delete-card';
 
 import { useEffect, useState, use } from 'react';
@@ -15,14 +16,22 @@ export default function EventSettingsPage(props: {
   const { eventId } = use(props.params);
   const router = useRouter();
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
-  const navItems = getEventSettingsNav(eventId);
+  const { headerData } = useEventData();
+  const headerReady = Boolean(headerData);
+  const isGroupEvent = headerData?.event.category === 'GROUP';
+  const canManageGuests =
+    isGroupEvent && headerData.effectiveRole === 'ORGANIZER';
+  const navItems = getEventSettingsNav(eventId, {
+    isGroupEvent,
+    canManageGuests,
+  });
 
   useEffect(() => {
     const checkMobile = () => {
       const isSmallScreen = window.innerWidth < 768;
       setIsMobile(isSmallScreen);
 
-      if (!isSmallScreen) {
+      if (!isSmallScreen && headerReady) {
         router.replace(`/event/${eventId}/settings/details`);
       }
     };
@@ -33,7 +42,7 @@ export default function EventSettingsPage(props: {
     return () => {
       window.removeEventListener('resize', checkMobile);
     };
-  }, [router, eventId]);
+  }, [router, eventId, headerReady]);
 
   if (isMobile === null || !isMobile) {
     return null;

@@ -5,20 +5,30 @@ import { CreateEventWizard } from '@/components/create-event/create-event-wizard
 import { DetailScreenTemplate } from '@/components/templates/detail-screen-template';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { useGroup } from '@/hooks/use-groups';
+import { useGroup, useGroupEventCreationContext } from '@/hooks/use-groups';
 
 export function CreateGroupEventScreen({ groupId }: { groupId: Id<'groups'> }) {
   const group = useGroup(groupId);
+  const creation = useGroupEventCreationContext(groupId);
 
   function returnToGroup() {
     if (router.canGoBack()) router.back();
     else router.replace(`/groups/${groupId}`);
   }
 
-  if (group?.canShareEvents) {
+  if (
+    group &&
+    creation !== undefined &&
+    (group.canShareEvents || creation?.canCreate)
+  ) {
     return (
       <CreateEventWizard
-        group={{ id: groupId, name: group.name }}
+        group={{
+          id: groupId,
+          name: group.name,
+          canShare: group.canShareEvents,
+          canCreateGroupEvent: creation?.canCreate ?? false,
+        }}
         onExit={returnToGroup}
       />
     );
@@ -27,7 +37,7 @@ export function CreateGroupEventScreen({ groupId }: { groupId: Id<'groups'> }) {
   return (
     <DetailScreenTemplate title='Create event'>
       <View className='gap-4 py-5'>
-        {group === undefined ? (
+        {group === undefined || creation === undefined ? (
           <Text accessibilityLiveRegion='polite'>Loading group…</Text>
         ) : (
           <Text accessibilityRole='alert'>

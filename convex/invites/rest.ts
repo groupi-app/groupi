@@ -293,7 +293,8 @@ export const inspectLink = internalQuery({
       .unique();
     if (!row) inviteError('NOT_FOUND', 'Invite not found');
     const event = await ctx.db.get(row.eventId);
-    if (!event) inviteError('NOT_FOUND', 'Event not found');
+    if (!event || event.category === 'GROUP')
+      inviteError('NOT_FOUND', 'Invite not found');
     return {
       id: row._id,
       eventId: event._id,
@@ -319,6 +320,7 @@ export const acceptLink = internalMutation({
 });
 async function summarizeMember(ctx: QueryCtx, row: Doc<'eventInvites'>) {
   const event = await ctx.db.get(row.eventId);
+  if (event?.category === 'GROUP') return null;
   return {
     inviteId: row._id,
     eventId: row.eventId,
@@ -346,8 +348,14 @@ async function readableMember(
 export const getMember = internalQuery({
   args: { personId: v.id('persons'), inviteId: v.id('eventInvites') },
   returns: memberSummary,
-  handler: async (ctx, { personId, inviteId }) =>
-    summarizeMember(ctx, await readableMember(ctx, personId, inviteId)),
+  handler: async (ctx, { personId, inviteId }) => {
+    const summary = await summarizeMember(
+      ctx,
+      await readableMember(ctx, personId, inviteId)
+    );
+    if (!summary) inviteError('NOT_FOUND', 'Invite not found');
+    return summary;
+  },
 });
 export const listMembers = internalQuery({
   args: {
@@ -392,7 +400,9 @@ export const listMembers = internalQuery({
       row => status === 'all' || row.status === status
     );
     return {
-      items: await Promise.all(rows.map(row => summarizeMember(ctx, row))),
+      items: (
+        await Promise.all(rows.map(row => summarizeMember(ctx, row)))
+      ).filter(row => row !== null),
       nextCursor: page.isDone
         ? null
         : encodeCursor(page.continueCursor, binding),
@@ -526,7 +536,7 @@ export const getInviteByToken = internalQuery({
       .unique();
     if (!row) return null;
     const event = await ctx.db.get(row.eventId);
-    if (!event) return null;
+    if (!event || event.category === 'GROUP') return null;
     return {
       id: row._id,
       eventId: event._id,
@@ -573,7 +583,7 @@ export const getInviteOgMeta = internalQuery({
       return null;
 
     const event = await ctx.db.get(invite.eventId);
-    if (!event) return null;
+    if (!event || event.category === 'GROUP') return null;
 
     // Get creator name
     let creatorName: string | null = null;

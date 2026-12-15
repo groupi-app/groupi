@@ -1,7 +1,8 @@
+import { groupEventNotificationAccess } from './eventAccess';
 import { isGeneralNotificationMethod } from './contracts';
 import { canReadGroupDiscussion } from '../lib/notifications';
 import { groupNotificationReferences } from '../groupInvites/notificationProjection';
-import { query } from '../_generated/server';
+import { internalQuery, query } from '../_generated/server';
 import { v } from 'convex/values';
 import { getCurrentPerson, authComponent, AuthUserId } from '../auth';
 
@@ -35,72 +36,83 @@ export const fetchNotificationsForPerson = query({
     const notifications = page.page;
 
     // Enrich notifications with related data
-    const enrichedNotifications = await Promise.all(
-      notifications.map(async notification => {
-        // Get event if exists
-        let event = null;
-        if (notification.eventId) {
-          const eventDoc = await ctx.db.get(notification.eventId);
-          if (eventDoc) {
-            event = { id: eventDoc._id, title: eventDoc.title };
-          }
-        }
-
-        const canReadPost =
-          !notification.groupId ||
+    const enrichedNotifications = [];
+    for (const notification of notifications) {
+      const {
+        event: eventDoc,
+        canRead,
+        removalNotice,
+      } = await groupEventNotificationAccess(ctx, notification);
+      const event =
+        canRead && eventDoc
+          ? { id: eventDoc._id, title: eventDoc.title }
+          : null;
+      const canReadPost =
+        canRead &&
+        (!notification.groupId ||
           !notification.postId ||
-          (await canReadGroupDiscussion(ctx, notification));
-        // Get post if exists
-        let post = null;
-        if (notification.postId && canReadPost) {
-          const postDoc = await ctx.db.get(notification.postId);
-          if (postDoc) {
-            post = { id: postDoc._id, title: postDoc.title };
-          }
+          (await canReadGroupDiscussion(ctx, notification)));
+      // Get post if exists
+      let post = null;
+      if (notification.postId && canReadPost) {
+        const postDoc = await ctx.db.get(notification.postId);
+        if (postDoc) {
+          post = { id: postDoc._id, title: postDoc.title };
         }
+      }
 
-        // Get author if exists using Better Auth component
-        let author = null;
-        if (notification.authorId && canReadPost) {
-          const authorPerson = await ctx.db.get(notification.authorId);
-          if (authorPerson) {
-            // Use Better Auth component to look up user data
-            const authorUser = await authComponent.getAnyUserById(
-              ctx,
-              authorPerson.userId as AuthUserId
-            );
-            author = {
-              id: authorPerson._id,
-              userId: authorPerson.userId,
-              user: authorUser
-                ? {
-                    name: authorUser.name || null,
-                    email: notification.groupId ? null : authorUser.email,
-                    image: authorUser.image || null,
-                    username: authorUser.username || null,
-                  }
-                : {
-                    name: null,
-                    email: null,
-                    image: null,
-                    username: null,
-                  },
-            };
-          }
+      // Get author if exists using Better Auth component
+      let author = null;
+      if (notification.authorId && canReadPost) {
+        const authorPerson = await ctx.db.get(notification.authorId);
+        if (authorPerson) {
+          // Use Better Auth component to look up user data
+          const authorUser = await authComponent.getAnyUserById(
+            ctx,
+            authorPerson.userId as AuthUserId
+          );
+          author = {
+            id: authorPerson._id,
+            userId: authorPerson.userId,
+            user: authorUser
+              ? {
+                  name: authorUser.name || null,
+                  email: notification.groupId ? null : authorUser.email,
+                  image: authorUser.image || null,
+                  username: authorUser.username || null,
+                }
+              : {
+                  name: null,
+                  email: null,
+                  image: null,
+                  username: null,
+                },
+          };
         }
+      }
 
-        return {
-          ...notification,
-          ...(await groupNotificationReferences(ctx, notification)),
-          ...(!canReadPost ? { group: null } : {}),
-          id: notification._id,
-          createdAt: notification._creationTime,
-          event,
-          post,
-          author,
-        };
-      })
-    );
+      enrichedNotifications.push({
+        ...notification,
+        groupEventRemovalNotice: removalNotice,
+        ...(!canRead
+          ? {
+              eventId: undefined,
+              postId: undefined,
+              authorId: undefined,
+              groupId: undefined,
+              datetime: undefined,
+              rsvp: undefined,
+            }
+          : {}),
+        ...(await groupNotificationReferences(ctx, notification)),
+        ...(!canReadPost ? { group: null } : {}),
+        id: notification._id,
+        createdAt: notification._creationTime,
+        event,
+        post,
+        author,
+      });
+    }
 
     return {
       notifications: enrichedNotifications,
@@ -211,5 +223,23 @@ export const fetchUserNotificationSettings = query({
       pushNotifications: hasEnabledPushMethod,
       notificationMethods: enrichedMethods,
     };
+  },
+});
+
+/** Check the recipient's current Group Event access just before external delivery. */
+export const canDeliverEventNotification = internalQuery({
+  args: {
+    notificationId: v.id('notifications'),
+    contextFreeRemovalNotice: v.optional(v.boolean()),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { notificationId, contextFreeRemovalNotice }) => {
+    const notification = await ctx.db.get(notificationId);
+    if (!notification) return false;
+    const access = await groupEventNotificationAccess(ctx, notification);
+    return (
+      access.canDeliver &&
+      (!access.removalNotice || contextFreeRemovalNotice === true)
+    );
   },
 });

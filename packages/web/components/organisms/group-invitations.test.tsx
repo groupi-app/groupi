@@ -204,6 +204,13 @@ function fixtureClient(overrides: Record<string, unknown> = {}) {
     onUpdate: () => () => {},
     localQueryResult: () => {
       const name = getFunctionName(query);
+      if (
+        name === 'groupEvents/discovery:listOwnedGroupEvents' &&
+        !(name in data)
+      )
+        return { page: [], isDone: true, continueCursor: '' };
+      if (name === 'groupEvents/queries:getCreationContext' && !(name in data))
+        return { canCreate: false };
       if (!(name in data)) throw new Error(`Unexpected query ${name}`);
       return data[name];
     },

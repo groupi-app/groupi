@@ -75,7 +75,11 @@ export default function EventPermissionsSettingsScreen() {
     );
   }
 
-  if (!headerData || headerData.userMembership.role !== 'ORGANIZER') {
+  if (
+    !headerData ||
+    (headerData.effectiveRole ?? headerData.userMembership?.role) !==
+      'ORGANIZER'
+  ) {
     return (
       <DetailScreenTemplate title='Permissions'>
         <EmptyState

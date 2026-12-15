@@ -1,3 +1,4 @@
+import { groupEventAccessForPerson } from '../groupEvents/access';
 import {
   settingsSnapshot,
   settingsPatch,
@@ -57,14 +58,26 @@ const permissionLevelValidator = v.union(
  * Create a new event
  */
 export const createEvent = mutation({
-  args: { ...createEventArgs.fields, groupId: v.optional(v.id('groups')) },
+  args: {
+    ...createEventArgs.fields,
+    groupId: v.optional(v.id('groups')),
+    category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+  },
   returns: v.object({
     eventId: v.id('events'),
     membershipId: v.id('memberships'),
     event: v.union(eventDocumentValidator, v.null()),
   }),
-  handler: async (ctx, { groupId, ...args }) => {
+  handler: async (ctx, { category, groupId, ...args }) => {
     const { person } = await requireAuth(ctx);
+    if (category === 'GROUP') {
+      if (!groupId)
+        throw new ConvexError({
+          code: 'VALIDATION_ERROR',
+          message: 'A Group Event requires an owning Group.',
+        });
+      return createEventForPerson(ctx, person._id, args, groupId);
+    }
     if (!groupId) return createEventForPerson(ctx, person._id, args);
     if (!(await canShare(ctx, groupId, person._id))) {
       throw new ConvexError({
@@ -222,18 +235,30 @@ export const banMember = mutation({
     }
 
     // Require organizer or moderator role in this event (single auth call)
-    const { person: currentPerson, membership: currentMembership } =
-      await requireEventRole(ctx, membership.eventId, 'MODERATOR');
+    const { person: currentPerson, effectiveRole } = await requireEventRole(
+      ctx,
+      membership.eventId,
+      'MODERATOR'
+    );
+
+    const event = await ctx.db.get(membership.eventId);
+    if (
+      event &&
+      (await groupEventAccessForPerson(ctx, event, membership.personId))
+        ?.isManager
+    )
+      throw new ConvexError({
+        code: 'PROTECTED_GROUP_MANAGER',
+        message:
+          'Resolve the Group manager role before banning this participant.',
+      });
 
     // Prevent banning yourself
     if (membership.personId === currentPerson._id) {
       throw new Error('You cannot ban yourself');
     }
 
-    if (
-      membership.role === 'ORGANIZER' &&
-      currentMembership.role !== 'ORGANIZER'
-    ) {
+    if (membership.role === 'ORGANIZER' && effectiveRole !== 'ORGANIZER') {
       throw new Error('Only organizers can ban another organizer');
     }
 

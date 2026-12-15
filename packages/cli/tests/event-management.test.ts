@@ -42,6 +42,7 @@ async function endpoint(
                       },
                     }
                   : {}),
+                groupEventGuestInvites: { version: 1, policy: true },
                 eventManagement: {
                   version: 1,
                   ...(pendingRsvpJoin ? { pendingRsvpJoin: true } : {}),
@@ -540,4 +541,34 @@ test('rejects malformed Group reason fields instead of fabricating eligibility',
   const result = await cli(['events', 'discover']);
   expect(result.code).not.toBe(0);
   expect(result.stdout + result.stderr).toContain('INVALID_RESPONSE');
+});
+
+test('guest-policy uses exact Event and requires explicit outside guest removal confirmation', async () => {
+  const writes: string[] = [];
+  await endpoint((req, res) => {
+    let body = '';
+    req.on('data', data => (body += data));
+    req.on('end', () => {
+      writes.push(`${req.method} ${req.url} ${body}`);
+      res.end(JSON.stringify({ enabled: JSON.parse(body).enabled, epoch: 2 }));
+    });
+  });
+  const refused = await cli(['events', 'guest-policy', 'event-1', 'false']);
+  expect(refused.code).toBe(2);
+  expect(writes).toEqual([]);
+  const changed = await cli([
+    'events',
+    'guest-policy',
+    'event-1',
+    'false',
+    '--yes',
+  ]);
+  expect(changed.code, changed.stderr).toBe(0);
+  expect(JSON.parse(changed.stdout)).toEqual({ enabled: false, epoch: 2 });
+  expect(writes).toEqual([
+    'PUT /api/v2/events/event-1/group-guest-policy {"enabled":false,"confirmGuestRemoval":true}',
+  ]);
+  expect((await cli(['events', 'guest-policy', 'event-1', 'maybe'])).code).toBe(
+    2
+  );
 });

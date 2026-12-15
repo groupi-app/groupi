@@ -15,6 +15,7 @@
       "fix/web-consent-profile": false,
       "codex/group-approval-notification-route": false,
       "codex/group-application-review-accessibility": false,
+      "codex/groups-spec-activation": false,
       "codex/event-description-invite-timezone": false
     }
   }

@@ -16,6 +16,7 @@ export default function EventSettingsDetailsPage(props: {
   const eventData = useEventHeader(eventId as Id<'events'>);
 
   const event = eventData?.event;
+  const isGroupEvent = event?.category === 'GROUP';
 
   return (
     <SettingsPageTemplate
@@ -28,17 +29,19 @@ export default function EventSettingsDetailsPage(props: {
         <NewEventFormSkeleton />
       ) : (
         <div className='space-y-6'>
-          <EventDetailsFields />
-          {eventData?.userMembership?.role === 'ORGANIZER' && (
+          <EventDetailsFields canChangeVisibility={!isGroupEvent} />
+          {!isGroupEvent && eventData?.userMembership?.role === 'ORGANIZER' && (
             <EventAudienceSettings
               eventId={event._id}
               visibility={event.visibility}
             />
           )}
-          <EventAdmissionSettings
-            eventId={event._id}
-            role={eventData?.userMembership?.role}
-          />
+          {!isGroupEvent && (
+            <EventAdmissionSettings
+              eventId={event._id}
+              role={eventData?.userMembership?.role}
+            />
+          )}
           <EventDeleteCard />
         </div>
       )}

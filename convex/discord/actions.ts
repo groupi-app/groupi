@@ -153,6 +153,7 @@ export const createDiscordEvent = internalAction({
       eventId,
     });
 
+    if (event?.category === 'GROUP') return;
     if (!event || !event.chosenDateTime) {
       console.error('[Discord] Event not found or no chosen date:', eventId);
       return;
@@ -248,6 +249,7 @@ export const updateDiscordEvent = internalAction({
       eventId,
     });
 
+    if (event?.category === 'GROUP') return;
     if (!event) {
       console.error('[Discord] Event not found:', eventId);
       return;

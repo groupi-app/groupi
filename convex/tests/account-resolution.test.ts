@@ -1,7 +1,182 @@
-import { describe, expect, it } from 'vitest';
-import { api } from '../_generated/api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from '../_generated/api';
 import { createTestInstance } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
+
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
+
+async function groupEventCreatorFixture() {
+  vi.useFakeTimers();
+  const t = createTestInstance();
+  registerBetterAuth(t);
+  const owner = await createAuthAccount(t, 'group-responsible-owner');
+  const creator = await createAuthAccount(t, 'group-event-creator');
+  const groupId = await owner.auth.mutation(api.groups.mutations.createGroup, {
+    name: 'Group responsibility',
+  });
+  const invitation = await owner.auth.mutation(
+    api.groupInvites.mutations.sendGroupInvite,
+    { groupId, inviteePersonId: creator.personId }
+  );
+  await creator.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+    inviteId: invitation.inviteId,
+  });
+  await owner.auth.mutation(api.groupEvents.mutations.setCreationPolicy, {
+    groupId,
+    policy: 'MEMBERS',
+  });
+  const { eventId } = await t.mutation(internal.groupEvents.creation.create, {
+    personId: creator.personId,
+    userId: creator.user._id,
+    groupId,
+    event: { title: 'The Group retains this Event' },
+  });
+  return { t, owner, creator, groupId, eventId };
+}
+
+it('lets a Group Event creator delete their account while the Group retains the Event and its attribution', async () => {
+  const { owner, creator, groupId, eventId } = await groupEventCreatorFixture();
+  expect(
+    await creator.auth.query(api.accountResolution.queries.readiness, {})
+  ).toEqual({ hasOwnedGroups: false, hasOwnedEvents: false, canDelete: true });
+  expect(
+    (
+      await creator.auth.query(api.accountResolution.queries.listOwned, {
+        kind: 'EVENT',
+        paginationOpts: { cursor: null, numItems: 10 },
+      })
+    ).page
+  ).toEqual([]);
+  expect(
+    await owner.auth.query(api.accountResolution.queries.readiness, {})
+  ).toEqual({ hasOwnedGroups: true, hasOwnedEvents: false, canDelete: false });
+  await expect(
+    owner.auth.mutation(api.users.mutations.deleteUserAccount, {
+      confirmation: 'group-responsible-owner',
+    })
+  ).rejects.toThrow('Resolve owned Groups');
+  await expect(
+    creator.auth.mutation(api.users.mutations.deleteUserAccount, {
+      confirmation: 'group-event-creator',
+    })
+  ).resolves.toEqual({ success: true });
+  const header = await owner.auth.query(api.events.queries.getEventHeader, {
+    eventId,
+  });
+  expect(header.event).toMatchObject({
+    title: 'The Group retains this Event',
+    category: 'GROUP',
+    groupId,
+    creatorId: creator.personId,
+  });
+  expect(header.userMembership).toBeNull();
+  expect(
+    await owner.auth.query(api.groups.queries.getGroup, { groupId })
+  ).not.toBeNull();
+});
+
+it('retains the other Group Event participant in the cached count after creator account deletion', async () => {
+  const { t, owner, creator, eventId } = await groupEventCreatorFixture();
+  const ownerAttendance = await owner.auth.mutation(
+    api.events.mutations.joinDiscoverableEvent,
+    { eventId }
+  );
+  expect((await t.run(ctx => ctx.db.get(eventId)))?.memberCount).toBe(2);
+  await creator.auth.mutation(api.users.mutations.deleteUserAccount, {
+    confirmation: 'group-event-creator',
+  });
+  const attendees = await owner.auth.query(
+    api.events.queries.getEventAttendeesData,
+    {
+      eventId,
+    }
+  );
+  expect(attendees.event.memberships.map(member => member._id)).toEqual([
+    ownerAttendance.membershipId,
+  ]);
+  // Effective read projections recalculate this value, so verify the persisted cache too.
+  expect((await t.run(ctx => ctx.db.get(eventId)))?.memberCount).toBe(1);
+});
+
+it('keeps Group Events out of transfer candidates and account responsibility deletion', async () => {
+  const { owner, creator, eventId } = await groupEventCreatorFixture();
+  expect(
+    (
+      await creator.auth.query(api.accountResolution.queries.recipients, {
+        kind: 'EVENT',
+        id: eventId,
+        paginationOpts: { cursor: null, numItems: 10 },
+      })
+    ).page
+  ).toEqual([]);
+  await expect(
+    creator.auth.mutation(api.accountResolution.mutations.deleteOwnedEvent, {
+      eventId,
+    })
+  ).rejects.toThrow('Manage Group Events');
+  expect(
+    (await owner.auth.query(api.events.queries.getEventHeader, { eventId }))
+      .event.title
+  ).toBe('The Group retains this Event');
+});
+
+it('retains every legacy and explicit Independent Event responsibility across filtered pages', async () => {
+  const { t, creator } = await groupEventCreatorFixture();
+  const legacy = await creator.auth.mutation(api.events.mutations.createEvent, {
+    title: 'Legacy independent responsibility',
+  });
+  const explicit = await creator.auth.mutation(
+    api.events.mutations.createEvent,
+    {
+      title: 'Explicit independent responsibility',
+    }
+  );
+  await t.run(ctx =>
+    ctx.db.patch(explicit.eventId, { category: 'INDEPENDENT' })
+  );
+  const titles = [];
+  let cursor: string | null = null;
+  let done = false;
+  while (!done) {
+    const page = await creator.auth.query(
+      api.accountResolution.queries.listOwned,
+      {
+        kind: 'EVENT',
+        paginationOpts: { cursor, numItems: 1 },
+      }
+    );
+    titles.push(...page.page.map(item => item.title));
+    cursor = page.continueCursor;
+    done = page.isDone;
+  }
+  expect(titles).toEqual([
+    'Legacy independent responsibility',
+    'Explicit independent responsibility',
+  ]);
+  for (const eventId of [legacy.eventId, explicit.eventId]) {
+    expect(
+      (await creator.auth.query(api.accountResolution.queries.readiness, {}))
+        .hasOwnedEvents
+    ).toBe(true);
+    await expect(
+      creator.auth.mutation(api.users.mutations.deleteUserAccount, {
+        confirmation: 'group-event-creator',
+      })
+    ).rejects.toThrow('Resolve owned Events');
+    await creator.auth.mutation(
+      api.accountResolution.mutations.deleteOwnedEvent,
+      {
+        eventId,
+      }
+    );
+  }
+  expect(
+    await creator.auth.query(api.accountResolution.queries.readiness, {})
+  ).toEqual({ hasOwnedGroups: false, hasOwnedEvents: false, canDelete: true });
+});
 
 describe('Authenticated account responsibility resolution', () => {
   it('rejects unresolved current Event ownership even without an Organizer membership', async () => {

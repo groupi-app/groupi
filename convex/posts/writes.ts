@@ -75,7 +75,7 @@ export async function createPostForPerson(
     authorId: person._id,
     repliesDisabled,
     ...parent,
-    membershipId: membership?._id,
+    membershipId: membership?.membership?._id,
   });
 
   if (attachments.length > 0) {

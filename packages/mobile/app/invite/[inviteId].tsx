@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { UserAvatar as Avatar } from '@/components/ui/user-avatar';
 import { useGlobalUser } from '@/context/global-user-context';
 import { toast } from '@groupi/shared/platform';
+import { GroupGuestInvitation } from '@/components/invites/group-guest-invitation';
 
 function formatEventDate(timestamp: number) {
   return new Date(timestamp).toLocaleDateString(undefined, {
@@ -24,6 +25,18 @@ function formatEventDate(timestamp: number) {
 }
 
 export default function AcceptInviteScreen() {
+  const { inviteId, kind } = useLocalSearchParams<{
+    inviteId: string;
+    kind?: string;
+  }>();
+  return kind === 'group-guest' ? (
+    <GroupGuestInvitation token={inviteId} />
+  ) : (
+    <LegacyAcceptInviteScreen />
+  );
+}
+
+function LegacyAcceptInviteScreen() {
   const { inviteId: token } = useLocalSearchParams<{ inviteId: string }>();
   const { isAuthenticated, isLoading } = useGlobalUser();
   const [isAccepting, setIsAccepting] = useState(false);

@@ -1,18 +1,29 @@
+import {
+  saveDeletedGroupHistoryRestriction,
+  queueDeletedGroupHistoryCleanupForPerson,
+} from '../groupEvents/deletionHistory';
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 export async function removeModerationForGroup(
   ctx: MutationCtx,
-  groupId: Id<'groups'>
+  groupId: Id<'groups'>,
+  preserveEventHistory = false
 ) {
   for await (const row of ctx.db
     .query('groupBans')
-    .withIndex('by_groupId', q => q.eq('groupId', groupId)))
+    .withIndex('by_groupId', q => q.eq('groupId', groupId))) {
+    if (preserveEventHistory)
+      await saveDeletedGroupHistoryRestriction(ctx, groupId, row.personId, {
+        groupBanActive: row.active,
+      });
     await ctx.db.delete(row._id);
+  }
 }
 export async function removeModerationForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>
 ) {
+  await queueDeletedGroupHistoryCleanupForPerson(ctx, personId);
   for await (const row of ctx.db
     .query('communityExclusionAudit')
     .withIndex('by_person', q => q.eq('personId', personId)))

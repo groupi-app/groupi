@@ -33,6 +33,7 @@ Table of Contents
 - [POST /api/v2/events/{eventId}/applications](#post-events-eventId-applications)
 - [POST /api/v2/event-applications/{applicationId}/withdraw](#post-event-applications-applicationId-withdraw)
 - [POST /api/v2/event-applications/{applicationId}/decision](#post-event-applications-applicationId-decision)
+- [PUT /api/v2/events/{eventId}/group-guest-policy](#put-events-eventId-group-guest-policy)
 - [GET /api/v2/events](#get-events)
 - [POST /api/v2/events](#post-events)
 - [GET /api/v2/events/{eventId}](#get-events-eventId)
@@ -231,6 +232,10 @@ Table of Contents
 - [PUT /api/v2/themes/preferences](#put-themes-preferences)
 - [PUT /api/v2/themes/{themeId}](#put-themes-themeId)
 - [DELETE /api/v2/themes/{themeId}](#delete-themes-themeId)
+- [GET /api/v2/invites/group-events/{eventId}](#get-invites-group-events-eventId)
+- [POST /api/v2/invites/group-events/{eventId}](#post-invites-group-events-eventId)
+- [POST /api/v2/invites/group-events/{eventId}/{inviteId}/retry](#post-invites-group-events-eventId-inviteId-retry)
+- [DELETE /api/v2/invites/group-events/{eventId}/{inviteId}](#delete-invites-group-events-eventId-inviteId)
 - [GET /api/v2/events/{eventId}/invites](#get-events-eventId-invites)
 - [POST /api/v2/events/{eventId}/invites](#post-events-eventId-invites)
 - [POST /api/v2/events/{eventId}/invites/email](#post-events-eventId-invites-email)
@@ -241,6 +246,8 @@ Table of Contents
 - [DELETE /api/v2/invites/{inviteId}](#delete-invites-inviteId)
 - [GET /api/v2/invites/{token}](#get-invites-token)
 - [POST /api/v2/invites/{token}/accept](#post-invites-token-accept)
+- [POST /api/v2/invites/{token}/group-event/verify](#post-invites-token-group-event-verify)
+- [POST /api/v2/invites/{token}/group-event/accept](#post-invites-token-group-event-accept)
 - [GET /api/v2/member-invites](#get-member-invites)
 - [GET /api/v2/member-invites/{inviteId}](#get-member-invites-inviteId)
 - [DELETE /api/v2/member-invites/{inviteId}](#delete-member-invites-inviteId)
@@ -1880,7 +1887,7 @@ Discover Friends and Group events Bounded creation-order cursor pages. Only upco
 POST /api/v2/events/{eventId}/join
 Canonical passage: http://localhost:4173/v2/reference/api#post-events-eventId-join
 
-Join a discoverable event Requires Direct admission and current audience eligibility, with block and ban checks; creates Attendee membership with Pending RSVP (joining does not confirm attendance) and dispatches notifications/add-on lifecycle. Not replay-safe. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+Join a discoverable event Requires Direct admission and current audience eligibility, with block and ban checks; creates Attendee membership with Pending RSVP (joining does not confirm attendance) and dispatches notifications/add-on lifecycle. A Group Event retry with current participation returns the existing membership and RSVP without repeating effects. Independent Event joining retains its existing non-replay-safe behavior. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
 
 {
   "parameters": [
@@ -1913,13 +1920,18 @@ Join a discoverable event Requires Direct admission and current audience eligibi
               "role": {
                 "type": "string",
                 "enum": [
+                  "ORGANIZER",
+                  "MODERATOR",
                   "ATTENDEE"
                 ]
               },
               "rsvpStatus": {
                 "type": "string",
                 "enum": [
-                  "PENDING"
+                  "PENDING",
+                  "YES",
+                  "MAYBE",
+                  "NO"
                 ]
               }
             },
@@ -4029,6 +4041,80 @@ Canonical passage: http://localhost:4173/v2/reference/api#post-event-application
   }
 }
 
+<a id="put-events-eventId-group-guest-policy"></a>
+PUT /api/v2/events/{eventId}/group-guest-policy
+Canonical passage: http://localhost:4173/v2/reference/api#put-events-eventId-group-guest-policy
+
+Set Group Event outside guest policy Current human Organizer with a legacy events write key only. Disabling requires explicit confirmation and retires outside guest access. Scoped credentials are not supported. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string",
+        "example": "k170xyz...",
+        "description": "Event ID"
+      },
+      "required": true,
+      "description": "Event ID",
+      "name": "eventId",
+      "in": "path"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/GroupGuestPolicyRequest"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "Current policy",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/GroupGuestPolicyResponse"
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input or confirmation required",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
 <a id="get-events"></a>
 GET /api/v2/events
 Canonical passage: http://localhost:4173/v2/reference/api#get-events
@@ -4114,7 +4200,7 @@ List events Get member events. Without pagination returns the legacy array. Set 
 POST /api/v2/events
 Canonical passage: http://localhost:4173/v2/reference/api#post-events
 
-Create event Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+Create event Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants. Explicit GROUP creation requires an owning groupId and current creation permission, and creates private Group participation with Pending RSVP. Supplying groupId requires category; explicit INDEPENDENT creates a normal Event shared with that Group. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
 
 {
   "parameters": [
@@ -4168,6 +4254,16 @@ Create event Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) pro
         }
       }
     },
+    "403": {
+      "description": "Current Event write scope or Group permission required",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
     "409": {
       "description": "Request identifier conflict or expiry",
       "content": {
@@ -4185,7 +4281,7 @@ Create event Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) pro
 GET /api/v2/events/{eventId}
 Canonical passage: http://localhost:4173/v2/reference/api#get-events-eventId
 
-Get event Get details of a specific event Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+Get event Get authorized Event details. Group Events include their owning Group ID and current human authority separately from personal participation, without related Group data. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
 
 {
   "parameters": [
@@ -38605,6 +38701,387 @@ Delete custom theme Delete a custom theme (must be the owner) Source-generated o
   }
 }
 
+<a id="get-invites-group-events-eventId"></a>
+GET /api/v2/invites/group-events/{eventId}
+Canonical passage: http://localhost:4173/v2/reference/api#get-invites-group-events-eventId
+
+List named Group Event guest invitations Current human manager only; invites read permission required. Paginated records never include invitation tokens. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string",
+        "example": "k170xyz...",
+        "description": "Event ID"
+      },
+      "required": true,
+      "description": "Event ID",
+      "name": "eventId",
+      "in": "path"
+    },
+    {
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "default": 20
+      },
+      "required": false,
+      "name": "limit",
+      "in": "query"
+    },
+    {
+      "schema": {
+        "type": "string"
+      },
+      "required": false,
+      "name": "cursor",
+      "in": "query"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Token-free manager page",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/GroupGuestManagerList"
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Invite unavailable or request conflict",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
+<a id="post-invites-group-events-eventId"></a>
+POST /api/v2/invites/group-events/{eventId}
+Canonical passage: http://localhost:4173/v2/reference/api#post-invites-group-events-eventId
+
+Send named Group Event guest invitation Current human manager only; invites write permission required. Same idempotency key reuses the canonical invitation and delivery attempt. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string",
+        "example": "k170xyz...",
+        "description": "Event ID"
+      },
+      "required": true,
+      "description": "Event ID",
+      "name": "eventId",
+      "in": "path"
+    },
+    {
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "required": true,
+      "name": "idempotency-key",
+      "in": "header"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/GroupGuestManagerSend"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "Queued invitation identity without token",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "inviteId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "inviteId"
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Invite unavailable or request conflict",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
+<a id="post-invites-group-events-eventId-inviteId-retry"></a>
+POST /api/v2/invites/group-events/{eventId}/{inviteId}/retry
+Canonical passage: http://localhost:4173/v2/reference/api#post-invites-group-events-eventId-inviteId-retry
+
+Retry named Group guest invitation delivery  Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string",
+        "example": "k170xyz...",
+        "description": "Event ID"
+      },
+      "required": true,
+      "description": "Event ID",
+      "name": "eventId",
+      "in": "path"
+    },
+    {
+      "schema": {
+        "type": "string"
+      },
+      "required": true,
+      "name": "inviteId",
+      "in": "path"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Canonical delivery retry checked",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "requested": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            },
+            "required": [
+              "requested"
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Invite unavailable or request conflict",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
+<a id="delete-invites-group-events-eventId-inviteId"></a>
+DELETE /api/v2/invites/group-events/{eventId}/{inviteId}
+Canonical passage: http://localhost:4173/v2/reference/api#delete-invites-group-events-eventId-inviteId
+
+Revoke named Group Event guest invitation  Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string",
+        "example": "k170xyz...",
+        "description": "Event ID"
+      },
+      "required": true,
+      "description": "Event ID",
+      "name": "eventId",
+      "in": "path"
+    },
+    {
+      "schema": {
+        "type": "string"
+      },
+      "required": true,
+      "name": "inviteId",
+      "in": "path"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Invitation revoked",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "revoked": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            },
+            "required": [
+              "revoked"
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Invite unavailable or request conflict",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
 <a id="get-events-eventId-invites"></a>
 GET /api/v2/events/{eventId}/invites
 Canonical passage: http://localhost:4173/v2/reference/api#get-events-eventId-invites
@@ -39705,6 +40182,148 @@ Accept bearer invitation  Source-generated operation; schemas and per-operation 
               "eventId",
               "membershipId"
             ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Invite unavailable or request conflict",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
+<a id="post-invites-token-group-event-verify"></a>
+POST /api/v2/invites/{token}/group-event/verify
+Canonical passage: http://localhost:4173/v2/reference/api#post-invites-token-group-event-verify
+
+Verify own Group Event guest invitation Requires a current legacy user key with invites write scope. Binds the verified intended recipient before returning essential logistics. Unavailable invitations and other accounts receive neutral state. Verification does not join or change RSVP. Scoped credentials have no supported invitation consent for this operation. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string"
+      },
+      "required": true,
+      "name": "token",
+      "in": "path"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Recipient-safe invitation state",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/GroupEventGuestPreview"
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "Invalid input",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "Forbidden",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "Not found",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Invite unavailable or request conflict",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        }
+      }
+    }
+  }
+}
+
+<a id="post-invites-token-group-event-accept"></a>
+POST /api/v2/invites/{token}/group-event/accept
+Canonical passage: http://localhost:4173/v2/reference/api#post-invites-token-group-event-accept
+
+Accept own Group Event guest invitation Requires a current legacy user key with invites write scope and the intended verified recipient. Explicit acceptance joins this Event with Pending RSVP. Repeating an accepted invitation returns current participation without resetting RSVP. No Group membership or additional credential scope is granted. Scoped credentials have no supported invitation consent for this operation. Source-generated operation; schemas and per-operation responses are below. Deployment compatibility must be verified against the intended instance.
+
+{
+  "parameters": [
+    {
+      "schema": {
+        "type": "string"
+      },
+      "required": true,
+      "name": "token",
+      "in": "path"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Current accepted Event participation",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/GroupEventGuestAcceptance"
           }
         }
       }

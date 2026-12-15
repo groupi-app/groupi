@@ -36,10 +36,12 @@ const MANAGEABLE_ADDON_TYPES = [
 ] as const;
 
 export function ManageAddonsForm({
+  isGroupEvent = false,
   eventId,
   existing,
 }: {
   eventId: Id<'events'>;
+  isGroupEvent?: boolean;
   existing: NonNullable<
     ReturnType<typeof useQuery<typeof api.addons.queries.getEventAddons>>
   >;
@@ -111,6 +113,7 @@ export function ManageAddonsForm({
 
   return (
     <AddonsStep
+      isGroupEvent={isGroupEvent}
       onBack={() => router.back()}
       onNext={handleSave}
       submitLabel={isSaving ? 'Saving…' : 'Save changes'}
@@ -125,7 +128,7 @@ export default function ManageAddonsScreen() {
   }>();
   const eventId = eventIdParam as Id<'events'>;
   const header = useEventHeader(eventId);
-  const role = header?.userMembership?.role;
+  const role = header?.effectiveRole ?? header?.userMembership?.role;
   const canManage = role === 'ORGANIZER' || role === 'MODERATOR';
   const addons = useQuery(
     api.addons.queries.getEventAddons,
@@ -224,7 +227,11 @@ export default function ManageAddonsScreen() {
               </Button>
             </ScrollView>
           )}
-          <ManageAddonsForm eventId={eventId} existing={addons} />
+          <ManageAddonsForm
+            isGroupEvent={header?.event?.category === 'GROUP'}
+            eventId={eventId}
+            existing={addons}
+          />
         </CreateEventProvider>
       </View>
     </DetailScreenTemplate>

@@ -9,6 +9,21 @@ describe('normalizeNativeIntentPath', () => {
 
   it.each([
     ['https://www.groupi.gg/invite/invite-token', '/invite/invite-token'],
+    [
+      'https://www.groupi.gg/invite/invite-token?kind=group-guest',
+      '/invite/invite-token?kind=group-guest',
+    ],
+    [
+      'groupi://invite/invite-token?kind=group-guest',
+      '/invite/invite-token?kind=group-guest',
+    ],
+    [
+      'https://www.groupi.gg/invite/invite-token?kind=group-guest&redirect=https://evil.test',
+      '/',
+    ],
+    ['groupi://invite/invite-token?kind=group-guest&kind=group-guest', '/'],
+    ['https://evil.test/invite/invite-token?kind=group-guest', '/'],
+    ['https://www.groupi.gg/invite/invite-token?kind=unknown', '/'],
     ['https://groupi.gg/event/event-123', '/event/event-123'],
     [
       'https://www.groupi.gg/event/event-123/post/post-456?source=email',

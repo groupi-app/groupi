@@ -1,4 +1,5 @@
 import { questionValidator } from '../eventApplications/contracts';
+import { creationPolicy } from '../groupEvents/contracts';
 import { status as questionnaireStatus } from '../groupQuestionnaires/contracts';
 import { v } from 'convex/values';
 export const role = v.union(
@@ -18,6 +19,7 @@ export const updateInput = {
   image: v.optional(v.union(v.string(), v.null())),
 };
 export const group = v.object({
+  admissionRevision: v.optional(v.number()),
   joiningQuestionnaire: questionnaireStatus,
   _id: v.id('groups'),
   _creationTime: v.number(),
@@ -39,6 +41,7 @@ export const group = v.object({
   applicationQuestions: v.array(questionValidator),
   memberCount: v.number(),
   eventSharingPolicy: v.union(v.literal('MANAGERS'), v.literal('MEMBERS')),
+  eventCreationPolicy: v.optional(creationPolicy),
   canShareEvents: v.boolean(),
 });
 export const landing = v.object({

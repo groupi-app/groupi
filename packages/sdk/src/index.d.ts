@@ -1,5 +1,10 @@
 // Generated public REST v2 types.
 export type ErrorResponse = { error: { code: string; message: string } };
+export type GroupGuestPolicyResponse = { enabled: boolean; epoch: number };
+export type GroupGuestPolicyRequest = {
+  enabled: boolean;
+  confirmGuestRemoval?: boolean;
+};
 export type EventListResponse = Array<EventSummary>;
 export type EventSummary = {
   id: string;
@@ -21,6 +26,8 @@ export type EventPageResponse = {
 };
 export type EventCreateResponse = { eventId: string; membershipId: string };
 export type CreateEventRequest = {
+  category?: 'INDEPENDENT' | 'GROUP';
+  groupId?: string;
   title: string;
   description?: string;
   location?: string;
@@ -46,6 +53,18 @@ export type CreateEventRequest = {
     | '4_WEEKS';
 };
 export type EventDetail = {
+  groupGuestPolicy?: { enabled: boolean };
+  category?: 'GROUP';
+  groupId?: string;
+  viewerAuthority?: {
+    effectiveRole: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE' | null;
+    derivedFromGroup: boolean;
+    participation: {
+      membershipId: string;
+      role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE';
+      rsvpStatus: 'YES' | 'MAYBE' | 'NO' | 'PENDING';
+    } | null;
+  };
   id: string;
   title: string;
   description: string | null;
@@ -150,7 +169,7 @@ export type UpdateRsvpRequest = {
 export type AvailabilityGridResponse = {
   eventId: string;
   potentialDates: Array<AvailabilityGridEntry>;
-  userMembershipId: string;
+  userMembershipId: string | null;
 };
 export type AvailabilityGridEntry = {
   potentialDateTime: PotentialDateTime;
@@ -1264,6 +1283,19 @@ export type UpdateCustomThemeRequest = {
   mode?: 'light' | 'dark';
   tokenOverrides?: TokenOverrides;
 };
+export type GroupGuestManagerList = {
+  enabled: boolean;
+  canInvite: boolean;
+  page: Array<{
+    inviteId: string;
+    email: string;
+    status: string;
+    delivery: string | null;
+  }>;
+  isDone: boolean;
+  continueCursor: string;
+};
+export type GroupGuestManagerSend = { email: string; expiresAt?: number };
 export type InviteSummary = {
   id: string;
   eventId: string;
@@ -1289,6 +1321,39 @@ export type InvitePublic = {
   name: string | null;
   expired: boolean;
   maxUsesReached: boolean;
+};
+export type GroupEventGuestPreview =
+  | { state: 'UNAVAILABLE' }
+  | {
+      state: 'READY';
+      event: {
+        eventId: string;
+        title: string;
+        description: string | null;
+        location: string | null;
+        chosenDateTime: number | null;
+        chosenEndDateTime: number | null;
+        timezone: string;
+      };
+    }
+  | {
+      state: 'JOINED';
+      event: {
+        eventId: string;
+        title: string;
+        description: string | null;
+        location: string | null;
+        chosenDateTime: number | null;
+        chosenEndDateTime: number | null;
+        timezone: string;
+      };
+      rsvpStatus: 'YES' | 'MAYBE' | 'NO' | 'PENDING';
+    };
+export type GroupEventGuestAcceptance = {
+  eventId: string;
+  membershipId: string;
+  role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE';
+  rsvpStatus: 'YES' | 'MAYBE' | 'NO' | 'PENDING';
 };
 export type InviteListSendResult = {
   eventId: string;
@@ -1804,8 +1869,8 @@ export class Groupi {
   ): Promise<{
     membershipId: string;
     success: boolean;
-    role: 'ATTENDEE';
-    rsvpStatus: 'PENDING';
+    role: 'ORGANIZER' | 'MODERATOR' | 'ATTENDEE';
+    rsvpStatus: 'PENDING' | 'YES' | 'MAYBE' | 'NO';
   }>;
   /** Read event visibility, admission and permissions */
   readEventVisibilityAdmissionAndPermissions(
@@ -2173,6 +2238,11 @@ export class Groupi {
     applicationId: string;
     status: 'PENDING' | 'WITHDRAWN' | 'APPROVED' | 'DECLINED';
   }>;
+  /** Set Group Event outside guest policy */
+  setGroupEventGuestPolicy(
+    input: { path: { eventId: string }; body: GroupGuestPolicyRequest },
+    options?: RequestOptions
+  ): Promise<GroupGuestPolicyResponse>;
   /** List events */
   listEvents(
     input?: {
@@ -8825,6 +8895,41 @@ export class Groupi {
     input: { path: { themeId: string } },
     options?: RequestOptions
   ): Promise<null>;
+  /** List named Group Event guest invitations */
+  listGroupEventGuestInvitations(
+    input: {
+      path: { eventId: string };
+      query?: { limit?: number; cursor?: string };
+    },
+    options?: RequestOptions
+  ): Promise<GroupGuestManagerList>;
+  listGroupEventGuestInvitationsItems(
+    input: {
+      path: { eventId: string };
+      query?: { limit?: number; cursor?: string };
+    },
+    options?: RequestOptions
+  ): AsyncIterable<{
+    inviteId: string;
+    email: string;
+    status: string;
+    delivery: string | null;
+  }>;
+  /** Send named Group Event guest invitation */
+  sendGroupEventGuestInvitation(
+    input: { path: { eventId: string }; body: GroupGuestManagerSend },
+    options?: RequestOptions
+  ): Promise<{ inviteId: string }>;
+  /** Retry named Group guest invitation delivery */
+  retryGroupEventGuestInvitation(
+    input: { path: { eventId: string; inviteId: string } },
+    options?: RequestOptions
+  ): Promise<{ requested: true }>;
+  /** Revoke named Group Event guest invitation */
+  revokeGroupEventGuestInvitation(
+    input: { path: { eventId: string; inviteId: string } },
+    options?: RequestOptions
+  ): Promise<{ revoked: true }>;
   /** List link and email invites */
   listLinkAndEmailInvites(
     input: {
@@ -8976,6 +9081,16 @@ export class Groupi {
     input: { path: { token: string } },
     options?: RequestOptions
   ): Promise<{ eventId: string; membershipId: string }>;
+  /** Verify own Group Event guest invitation */
+  verifyOwnGroupEventGuestInvitation(
+    input: { path: { token: string } },
+    options?: RequestOptions
+  ): Promise<GroupEventGuestPreview>;
+  /** Accept own Group Event guest invitation */
+  acceptOwnGroupEventGuestInvitation(
+    input: { path: { token: string } },
+    options?: RequestOptions
+  ): Promise<GroupEventGuestAcceptance>;
   /** List username invitations */
   listUsernameInvitationsMemberInvites(
     input?: {

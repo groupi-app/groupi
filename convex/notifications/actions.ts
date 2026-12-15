@@ -9,6 +9,11 @@ import { Resend } from 'resend';
 // Initialize Resend client for email sending
 const resendApiKey = process.env.RESEND_API_KEY;
 const resendClient = resendApiKey ? new Resend(resendApiKey) : null;
+const canDeliverEventNotification = makeFunctionReference<
+  'query',
+  { notificationId: Id<'notifications'>; contextFreeRemovalNotice?: boolean },
+  boolean
+>('notifications/queries:canDeliverEventNotification');
 
 /**
  * Send external notifications (email and webhooks)
@@ -16,6 +21,8 @@ const resendClient = resendApiKey ? new Resend(resendApiKey) : null;
  */
 export const sendExternalNotifications = internalAction({
   args: {
+    notificationId: v.optional(v.id('notifications')),
+    contextFreeRemovalNotice: v.optional(v.boolean()),
     emails: v.array(
       v.object({
         to: v.string(),
@@ -31,7 +38,17 @@ export const sendExternalNotifications = internalAction({
       })
     ),
   },
-  handler: async (_ctx, { emails, webhooks }) => {
+  handler: async (
+    ctx,
+    { emails, webhooks, notificationId, contextFreeRemovalNotice }
+  ) => {
+    const canDeliver = () =>
+      notificationId
+        ? ctx.runQuery(canDeliverEventNotification, {
+            notificationId,
+            contextFreeRemovalNotice,
+          })
+        : Promise.resolve(true);
     const results = {
       emailsSent: 0,
       emailsFailed: 0,
@@ -45,6 +62,7 @@ export const sendExternalNotifications = internalAction({
         process.env.RESEND_FROM_EMAIL || 'Groupi <notifications@groupi.gg>';
 
       for (const email of emails) {
+        if (!(await canDeliver())) return results;
         try {
           const result = await resendClient.emails.send({
             from: fromEmail,
@@ -78,6 +96,7 @@ export const sendExternalNotifications = internalAction({
 
     // Send webhooks
     for (const webhook of webhooks) {
+      if (!(await canDeliver())) return results;
       try {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',

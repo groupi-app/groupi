@@ -1,3 +1,5 @@
+import { ConvexError } from 'convex/values';
+import { hasEventRoleForPerson } from '../auth';
 import { TemplateSchema } from '../addonTemplates/definition';
 import { AddonConfigSchema } from './schemas';
 import type { MutationCtx } from '../_generated/server';
@@ -214,7 +216,13 @@ export async function validatedConfiguration(
       `config: ${guidance[addonType] ?? 'template must pass the existing custom add-on validator'}`
     );
   }
-  await requireDiscordGuildAuthorization(ctx, personId, addonType, config);
+  await requireDiscordGuildAuthorization(
+    ctx,
+    personId,
+    eventId,
+    addonType,
+    config
+  );
   return AddonConfigSchema.parse(config);
 }
 
@@ -283,21 +291,11 @@ export async function requireConfigurationRole(
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {
-  const event = await ctx.db.get(eventId);
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', personId).eq('eventId', eventId)
-    )
-    .first();
-  if (
-    !event ||
-    !membership ||
-    !['ORGANIZER', 'MODERATOR'].includes(membership.role)
-  )
-    throw new Error(
-      'Only organizers and moderators may configure event add-ons'
-    );
+  if (!(await hasEventRoleForPerson(ctx, eventId, personId, 'MODERATOR')))
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message: 'Only organizers and moderators may configure event add-ons',
+    });
 }
 
 /** Redacted template shape shared by event snapshots and the published picker. */

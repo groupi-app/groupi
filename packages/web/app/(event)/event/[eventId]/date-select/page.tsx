@@ -21,6 +21,10 @@ export default function EventDateSelectPage(props: {
   // Use context data (pre-fetched at layout level)
   const { headerData: eventData } = useEventData();
 
+  const isOrganizer =
+    (eventData?.effectiveRole ?? eventData?.userMembership?.role) ===
+    'ORGANIZER';
+
   useEffect(() => {
     if (!eventData) return;
 
@@ -32,19 +36,22 @@ export default function EventDateSelectPage(props: {
 
     // Check if user should be redirected to availability page
     // Only organizers can choose dates - moderators and attendees must vote
-    const userRole = eventData.userMembership?.role;
-    const isUserOrganizer = userRole === 'ORGANIZER';
-
     // Redirect non-organizers to availability page - they can't choose dates directly
-    if (!eventData.event.chosenDateTime && !isUserOrganizer) {
+    if (!eventData.event.chosenDateTime && !isOrganizer) {
       router.replace(`/event/${eventId}/availability`);
       return;
     }
-  }, [eventId, eventData, router]);
+  }, [eventId, eventData, isOrganizer, router]);
 
-  if (!eventData) {
+  if (!eventData || !isOrganizer || eventData.event.chosenDateTime) {
     return <DateSelectSkeleton />;
   }
 
-  return <DateSelectContent eventId={eventId as Id<'events'>} />;
+  return (
+    <DateSelectContent
+      eventId={eventId as Id<'events'>}
+      isParticipant={Boolean(eventData.userMembership)}
+      timezone={eventData.event.timezone}
+    />
+  );
 }

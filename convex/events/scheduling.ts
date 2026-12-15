@@ -3,8 +3,12 @@ import {
   participationRevision,
 } from './participationRevision';
 import { requireNoEventExclusion } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 import { rsvpStatus } from '../availability/contracts';
-import { guardEventReactivation } from './lifecycle';
+import {
+  guardEventReactivation,
+  retirePendingGuestInvitationsOnReactivation,
+} from './lifecycle';
 import { v, type Infer } from 'convex/values';
 import type { MutationCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -33,12 +37,7 @@ export async function updateRSVPForPerson(
   await requireNoEventExclusion(ctx, eventId, personId);
   const person = { _id: personId };
 
-  const membership = await ctx.db
-    .query('memberships')
-    .withIndex('by_person_event', q =>
-      q.eq('personId', person._id).eq('eventId', eventId)
-    )
-    .first();
+  const membership = await getEventMembershipForPerson(ctx, eventId, personId);
 
   if (!membership) {
     attendanceError('FORBIDDEN', 'You are not a member of this event');
@@ -103,7 +102,7 @@ export async function chooseEventDateForPerson(
 ) {
   // Require organizer role (single auth call)
   await requireWriteRole(ctx, eventId, personId, EVENT_SCHEDULING_ROLE);
-  await guardEventReactivation(ctx, eventId);
+  const previousEvent = await guardEventReactivation(ctx, eventId);
   const person = { _id: personId };
 
   // Validate end time is after start time if provided
@@ -190,8 +189,6 @@ export async function chooseEventDateForPerson(
     }
   }
 
-  const previousEvent = await ctx.db.get(eventId);
-
   // Update the event with chosen date
   // Always set both fields together to prevent sync issues
   // If endDateTime not provided, explicitly clear it
@@ -201,6 +198,7 @@ export async function chooseEventDateForPerson(
     chosenEndDateTime: chosenEndDateTime ?? undefined,
     updatedAt: now,
   });
+  await retirePendingGuestInvitationsOnReactivation(ctx, previousEvent);
 
   if (selectedPotentialDateTimeId) {
     const [memberships, availabilities] = await Promise.all([
@@ -270,7 +268,7 @@ export async function chooseEventDateForPerson(
     datetime: chosenDateTime,
     rsvpFromMembership: selectedPotentialDateTimeId !== undefined,
     discordDateRescheduled:
-      previousEvent?.chosenDateTime !== undefined &&
+      previousEvent.chosenDateTime !== undefined &&
       (previousEvent.chosenDateTime !== chosenDateTime ||
         previousEvent.chosenEndDateTime !== chosenEndDateTime),
   });
@@ -293,7 +291,7 @@ export async function resetEventDateForPerson(
 ) {
   // Require organizer role (single auth call)
   await requireWriteRole(ctx, eventId, personId, EVENT_SCHEDULING_ROLE);
-  await guardEventReactivation(ctx, eventId);
+  const previousEvent = await guardEventReactivation(ctx, eventId);
   const person = { _id: personId };
 
   // Dispatch onDateReset to all enabled add-ons (e.g. cancel reminders)
@@ -305,6 +303,7 @@ export async function resetEventDateForPerson(
     chosenEndDateTime: undefined,
     updatedAt: Date.now(),
   });
+  await retirePendingGuestInvitationsOnReactivation(ctx, previousEvent);
 
   // Get the updated event
   const updatedEvent = await ctx.db.get(eventId);

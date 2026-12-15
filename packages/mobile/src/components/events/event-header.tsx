@@ -1,3 +1,6 @@
+import { useMutation, useQuery } from 'convex/react';
+import { createGroupEventOrganizerHooks } from '@groupi/shared/hooks';
+import { api } from 'convex/_generated/api';
 import { useState } from 'react';
 import { getEventDirectionsUrl } from '@groupi/shared/utils';
 import { Linking, View, Pressable } from 'react-native';
@@ -22,6 +25,13 @@ import { useCSSVariable } from 'uniwind';
 import { EventVisibilityBadge } from './event-visibility-badge';
 import { MutedEventIndicator } from './muted-event-indicator';
 import { FocalImage } from './focal-image';
+import { GroupEventAssociation } from './group-event-association';
+import type { Id } from 'convex/_generated/dataModel';
+
+const { useGroupEventOrganizerRemoval } = createGroupEventOrganizerHooks(api, {
+  useMutation,
+  useQuery,
+});
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type HeaderData = any;
@@ -70,10 +80,15 @@ export function EventHeader({
   eventId,
 }: EventHeaderProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const organizerRemoval = useGroupEventOrganizerRemoval({
+    eventId: eventId as Id<'events'>,
+  });
   const deleteEvent = useDeleteEvent();
   const leaveEvent = useLeaveEvent();
   const toggleMute = useToggleEventMute();
-  const isMuted = useIsEventMuted(eventId);
+  const isMuted = useIsEventMuted(
+    headerData?.userMembership ? eventId : undefined
+  );
   const createReport = useCreateReport();
   const { showActionMenu } = useActionMenu();
   const primaryColor = String(useCSSVariable('--color-primary') ?? '');
@@ -120,12 +135,13 @@ export function EventHeader({
     }
 
     // Common options for all users
-    options.push({
-      label: isMuted ? 'Unmute Event' : 'Mute Event',
-      icon: isMuted ? 'notifications-outline' : 'notifications-off-outline',
-      showChevron: false,
-      onPress: () => toggleMute(eventId),
-    });
+    if (userMembership)
+      options.push({
+        label: isMuted ? 'Unmute Event' : 'Mute Event',
+        icon: isMuted ? 'notifications-outline' : 'notifications-off-outline',
+        showChevron: false,
+        onPress: () => toggleMute(eventId),
+      });
 
     if (!isOrganizer) {
       options.push({
@@ -142,6 +158,19 @@ export function EventHeader({
       });
     }
 
+    if (organizerRemoval.context?.namedRole === 'ORGANIZER')
+      options.push({
+        label: 'Resign Organizer role',
+        icon: 'ribbon-outline',
+        onPress: () =>
+          showConfirmDialog({
+            title: 'Resign Organizer role?',
+            message:
+              'Event participation and RSVP will stay unchanged. Group managers keep their management access.',
+            confirmLabel: 'Resign',
+            onConfirm: () => organizerRemoval.remove(),
+          }),
+      });
     // Destructive actions belong at the bottom of the menu.
     if (permissions?.canDelete) {
       options.push({
@@ -166,7 +195,11 @@ export function EventHeader({
           });
         },
       });
-    } else {
+    }
+    if (
+      userMembership &&
+      (event?.category === 'GROUP' || !permissions?.canDelete)
+    ) {
       options.push({
         label: 'Leave Event',
         icon: 'exit-outline',
@@ -174,7 +207,10 @@ export function EventHeader({
         onPress: () => {
           showConfirmDialog({
             title: 'Leave Event',
-            message: 'Are you sure you want to leave this event?',
+            message:
+              event?.category === 'GROUP'
+                ? 'Leave this Event and remove your RSVP and named Event roles? Your Group membership and any Group manager access will stay unchanged.'
+                : 'Are you sure you want to leave this event?',
             confirmLabel: 'Leave',
             destructive: true,
             onConfirm: async () => {
@@ -196,6 +232,12 @@ export function EventHeader({
 
   return (
     <View>
+      {organizerRemoval.error ? (
+        <Text accessibilityRole='alert'>{organizerRemoval.error}</Text>
+      ) : null}
+      {organizerRemoval.message ? (
+        <Text accessibilityLiveRegion='polite'>{organizerRemoval.message}</Text>
+      ) : null}
       {/* Cover image */}
       {imageUrl ? (
         <View className='relative'>
@@ -246,6 +288,9 @@ export function EventHeader({
       )}
 
       <View className='px-4'>
+        {event.category === 'GROUP' ? (
+          <GroupEventAssociation eventId={eventId as Id<'events'>} />
+        ) : null}
         {/* Title */}
         <View
           className={`flex-row items-center gap-2 ${imageUrl ? 'mt-4' : ''}`}
@@ -284,9 +329,15 @@ export function EventHeader({
               <Ionicons name='chevron-forward' size={16} color={mutedColor} />
             ) : null}
           </Pressable>
-        ) : !chosenDateTime ? (
+        ) : !chosenDateTime && (isOrganizer || userMembership) ? (
           <Pressable
-            onPress={() => router.push(`/event/${eventId}/availability`)}
+            onPress={() =>
+              router.push(
+                isOrganizer && !userMembership
+                  ? `/event/${eventId}/settings/date/choose`
+                  : `/event/${eventId}/availability`
+              )
+            }
             className='mt-3 flex-row items-center gap-2'
             accessibilityRole='button'
             accessibilityLabel={
@@ -339,7 +390,7 @@ export function EventHeader({
             eventId={eventId}
             currentStatus={userMembership.rsvpStatus}
             currentNote={userMembership.rsvpNote}
-            isOrganizer={isOrganizer}
+            isOrganizer={event?.category !== 'GROUP' && isOrganizer}
           />
         ) : null}
       </View>

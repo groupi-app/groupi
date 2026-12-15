@@ -1280,3 +1280,35 @@ test('interactive confirmation identifies the target and applies one accepted re
   expect(result.stderr).toContain(`event-1 on profile local (${url})`);
   expect(result.stdout).toBe('Updated event event-1: Dinner\n');
 });
+
+test('refuses explicit Group creation against a server without its capability before sending a write', async () => {
+  let writes = 0;
+  const url = await endpoint((_req, res) => {
+    writes++;
+    res.writeHead(201, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({ eventId: 'unexpected', membershipId: 'unexpected' })
+    );
+  });
+  await cli(['profile', 'add', 'local', '--api-url', url]);
+  const result = await cli(
+    [
+      'events',
+      'create',
+      '--title',
+      'Group plans',
+      '--category',
+      'group',
+      '--group',
+      'group-id',
+      '--profile',
+      'local',
+      '--format',
+      'json',
+    ],
+    { GROUPI_API_KEY: 'secret', GROUPI_API_KEY_PROFILE: 'local' }
+  );
+  expect(result.code).toBe(5);
+  expect(result.stderr).toContain('UNSUPPORTED_SERVER');
+  expect(writes).toBe(0);
+});

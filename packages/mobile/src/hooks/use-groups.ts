@@ -10,3 +10,9 @@ export const {
   useUpdateGroup,
   useDeleteGroup,
 } = createGroupHooks(api, { useQuery, useMutation });
+
+export function useGroupEventCreationContext(
+  groupId: Parameters<typeof useGroup>[0]
+) {
+  return useQuery(api.groupEvents.queries.getCreationContext, { groupId });
+}

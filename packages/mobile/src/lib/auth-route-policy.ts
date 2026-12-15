@@ -19,6 +19,7 @@ const SAFE_RETURN_PATH =
   /^\/(?:g\/[^/?#]+|groups\/[^/?#]+(?:\/(?:members|invitations|bans|apply|applications|events|forms(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|history|results))?))?|polls(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|history|results))?))?|lists(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|own))?))?|questionnaire(?:\/(?:settings|answers|history))?))?|invite\/[^/?#]+|event\/[^/?#]+(?:\/[^?#]*)?|profile\/[^/?#]+|settings(?:\/[^?#]*)?|friends(?:\/[^?#]*)?|invites(?:\/[^?#]*)?|create-event(?:\/[^?#]*)?|discover|notifications|you)?$/;
 const SAFE_GROUP_DESTINATION =
   /^\/groups(?:\?tab=invited|\/[a-zA-Z0-9_-]+\/settings(?:\/(?:addons|content|membership|admissions|details|ownership))?)?$/;
+const SAFE_GROUP_GUEST_INVITE = /^\/invite\/[a-zA-Z0-9_-]+\?kind=group-guest$/;
 
 export function groupsDirectoryPath(tab?: string | null) {
   return tab === 'invited' ? '/groups?tab=invited' : '/groups';
@@ -39,6 +40,7 @@ export function getSafeAuthReturnPath(value?: string): string | null {
     candidate.startsWith('//') ||
     candidate.includes('\\') ||
     (!SAFE_RETURN_PATH.test(candidate) &&
+      !SAFE_GROUP_GUEST_INVITE.test(candidate) &&
       SAFE_GROUP_DESTINATION.exec(candidate)?.[0] !== candidate)
   ) {
     return null;

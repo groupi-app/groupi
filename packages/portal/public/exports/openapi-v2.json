@@ -121,6 +121,36 @@
           "error"
         ]
       },
+      "GroupGuestPolicyResponse": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "epoch": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "epoch"
+        ]
+      },
+      "GroupGuestPolicyRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "confirmGuestRemoval": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
       "EventListResponse": {
         "type": "array",
         "items": {
@@ -260,6 +290,17 @@
       "CreateEventRequest": {
         "type": "object",
         "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "INDEPENDENT",
+              "GROUP"
+            ]
+          },
+          "groupId": {
+            "type": "string",
+            "minLength": 1
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -356,6 +397,86 @@
       "EventDetail": {
         "type": "object",
         "properties": {
+          "groupGuestPolicy": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "GROUP"
+            ]
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "viewerAuthority": {
+            "type": "object",
+            "properties": {
+              "effectiveRole": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  "ORGANIZER",
+                  "MODERATOR",
+                  "ATTENDEE",
+                  null
+                ],
+                "example": "ATTENDEE",
+                "description": "Member role in an event"
+              },
+              "derivedFromGroup": {
+                "type": "boolean"
+              },
+              "participation": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "membershipId": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "ORGANIZER",
+                      "MODERATOR",
+                      "ATTENDEE"
+                    ],
+                    "example": "ATTENDEE",
+                    "description": "Member role in an event"
+                  },
+                  "rsvpStatus": {
+                    "type": "string",
+                    "enum": [
+                      "YES",
+                      "MAYBE",
+                      "NO",
+                      "PENDING"
+                    ],
+                    "example": "YES",
+                    "description": "RSVP status for an event"
+                  }
+                },
+                "required": [
+                  "membershipId",
+                  "role",
+                  "rsvpStatus"
+                ]
+              }
+            },
+            "required": [
+              "effectiveRole",
+              "derivedFromGroup",
+              "participation"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -761,7 +882,8 @@
             }
           },
           "userMembershipId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -5133,6 +5255,73 @@
           }
         }
       },
+      "GroupGuestManagerList": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "canInvite": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inviteId": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "delivery": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "inviteId",
+                "email",
+                "status",
+                "delivery"
+              ]
+            }
+          },
+          "isDone": {
+            "type": "boolean"
+          },
+          "continueCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "canInvite",
+          "page",
+          "isDone",
+          "continueCursor"
+        ]
+      },
+      "GroupGuestManagerSend": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "expiresAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
       "InviteSummary": {
         "type": "object",
         "properties": {
@@ -5254,6 +5443,182 @@
           "name",
           "expired",
           "maxUsesReached"
+        ]
+      },
+      "GroupEventGuestPreview": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "UNAVAILABLE"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "READY"
+                ]
+              },
+              "event": {
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "location": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "chosenDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "chosenEndDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "title",
+                  "description",
+                  "location",
+                  "chosenDateTime",
+                  "chosenEndDateTime",
+                  "timezone"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "event"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "JOINED"
+                ]
+              },
+              "event": {
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "location": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "chosenDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "chosenEndDateTime": {
+                    "type": "number",
+                    "nullable": true
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "title",
+                  "description",
+                  "location",
+                  "chosenDateTime",
+                  "chosenEndDateTime",
+                  "timezone"
+                ]
+              },
+              "rsvpStatus": {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "MAYBE",
+                  "NO",
+                  "PENDING"
+                ],
+                "example": "YES",
+                "description": "RSVP status for an event"
+              }
+            },
+            "required": [
+              "state",
+              "event",
+              "rsvpStatus"
+            ]
+          }
+        ]
+      },
+      "GroupEventGuestAcceptance": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ORGANIZER",
+              "MODERATOR",
+              "ATTENDEE"
+            ],
+            "example": "ATTENDEE",
+            "description": "Member role in an event"
+          },
+          "rsvpStatus": {
+            "type": "string",
+            "enum": [
+              "YES",
+              "MAYBE",
+              "NO",
+              "PENDING"
+            ],
+            "example": "YES",
+            "description": "RSVP status for an event"
+          }
+        },
+        "required": [
+          "eventId",
+          "membershipId",
+          "role",
+          "rsvpStatus"
         ]
       },
       "InviteListSendResult": {
@@ -7492,7 +7857,7 @@
           }
         ],
         "summary": "Join a discoverable event",
-        "description": "Requires Direct admission and current audience eligibility, with block and ban checks; creates Attendee membership with Pending RSVP (joining does not confirm attendance) and dispatches notifications/add-on lifecycle. Not replay-safe.",
+        "description": "Requires Direct admission and current audience eligibility, with block and ban checks; creates Attendee membership with Pending RSVP (joining does not confirm attendance) and dispatches notifications/add-on lifecycle. A Group Event retry with current participation returns the existing membership and RSVP without repeating effects. Independent Event joining retains its existing non-replay-safe behavior.",
         "parameters": [
           {
             "schema": {
@@ -7523,13 +7888,18 @@
                     "role": {
                       "type": "string",
                       "enum": [
+                        "ORGANIZER",
+                        "MODERATOR",
                         "ATTENDEE"
                       ]
                     },
                     "rsvpStatus": {
                       "type": "string",
                       "enum": [
-                        "PENDING"
+                        "PENDING",
+                        "YES",
+                        "MAYBE",
+                        "NO"
                       ]
                     }
                   },
@@ -9676,6 +10046,85 @@
         }
       }
     },
+    "/events/{eventId}/group-guest-policy": {
+      "put": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Set Group Event outside guest policy",
+        "description": "Current human Organizer with a legacy events write key only. Disabling requires explicit confirmation and retires outside guest access. Scoped credentials are not supported.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "k170xyz...",
+              "description": "Event ID"
+            },
+            "required": true,
+            "description": "Event ID",
+            "name": "eventId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupGuestPolicyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupGuestPolicyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or confirmation required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/events": {
       "get": {
         "tags": [
@@ -9766,7 +10215,7 @@
           "Events"
         ],
         "summary": "Create event",
-        "description": "Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants.",
+        "description": "Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants. Explicit GROUP creation requires an owning groupId and current creation permission, and creates private Group participation with Pending RSVP. Supplying groupId requires category; explicit INDEPENDENT creates a normal Event shared with that Group.",
         "security": [
           {
             "apiKey": []
@@ -9823,6 +10272,16 @@
               }
             }
           },
+          "403": {
+            "description": "Current Event write scope or Group permission required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Request identifier conflict or expiry",
             "content": {
@@ -9842,7 +10301,7 @@
           "Events"
         ],
         "summary": "Get event",
-        "description": "Get details of a specific event",
+        "description": "Get authorized Event details. Group Events include their owning Group ID and current human authority separately from personal participation, without related Group data.",
         "security": [
           {
             "apiKey": []
@@ -44949,6 +45408,403 @@
         }
       }
     },
+    "/invites/group-events/{eventId}": {
+      "get": {
+        "tags": [
+          "Invites"
+        ],
+        "summary": "List named Group Event guest invitations",
+        "description": "Current human manager only; invites read permission required. Paginated records never include invitation tokens.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "k170xyz...",
+              "description": "Event ID"
+            },
+            "required": true,
+            "description": "Event ID",
+            "name": "eventId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token-free manager page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupGuestManagerList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Invites"
+        ],
+        "summary": "Send named Group Event guest invitation",
+        "description": "Current human manager only; invites write permission required. Same idempotency key reuses the canonical invitation and delivery attempt.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "k170xyz...",
+              "description": "Event ID"
+            },
+            "required": true,
+            "description": "Event ID",
+            "name": "eventId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupGuestManagerSend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Queued invitation identity without token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "inviteId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "inviteId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/group-events/{eventId}/{inviteId}/retry": {
+      "post": {
+        "tags": [
+          "Invites"
+        ],
+        "summary": "Retry named Group guest invitation delivery",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "k170xyz...",
+              "description": "Event ID"
+            },
+            "required": true,
+            "description": "Event ID",
+            "name": "eventId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "inviteId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canonical delivery retry checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requested": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "requested"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/group-events/{eventId}/{inviteId}": {
+      "delete": {
+        "tags": [
+          "Invites"
+        ],
+        "summary": "Revoke named Group Event guest invitation",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "k170xyz...",
+              "description": "Event ID"
+            },
+            "required": true,
+            "description": "Event ID",
+            "name": "eventId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "inviteId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitation revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "revoked"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/events/{eventId}/invites": {
       "get": {
         "tags": [
@@ -46083,6 +46939,158 @@
                     "eventId",
                     "membershipId"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/{token}/group-event/verify": {
+      "post": {
+        "tags": [
+          "Invites"
+        ],
+        "summary": "Verify own Group Event guest invitation",
+        "description": "Requires a current legacy user key with invites write scope. Binds the verified intended recipient before returning essential logistics. Unavailable invitations and other accounts receive neutral state. Verification does not join or change RSVP. Scoped credentials have no supported invitation consent for this operation.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recipient-safe invitation state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEventGuestPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invite unavailable or request conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invites/{token}/group-event/accept": {
+      "post": {
+        "tags": [
+          "Invites"
+        ],
+        "summary": "Accept own Group Event guest invitation",
+        "description": "Requires a current legacy user key with invites write scope and the intended verified recipient. Explicit acceptance joins this Event with Pending RSVP. Repeating an accepted invitation returns current participation without resetting RSVP. No Group membership or additional credential scope is granted. Scoped credentials have no supported invitation consent for this operation.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current accepted Event participation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEventGuestAcceptance"
                 }
               }
             }

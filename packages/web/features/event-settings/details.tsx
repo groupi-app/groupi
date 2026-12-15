@@ -15,7 +15,7 @@ const LocationInput = dynamic(
   { ssr: false }
 );
 
-export function EventDetailsFields() {
+export function EventDetailsFields({ canChangeVisibility = true } = {}) {
   const { snapshot, values, setSection, busy, imageFile, setImageFile } =
     useEventSettingsDraft();
   const details = values.details;
@@ -92,7 +92,7 @@ export function EventDetailsFields() {
           }
         />
       </div>
-      {values.role === 'ORGANIZER' && (
+      {canChangeVisibility && values.role === 'ORGANIZER' && (
         <div className='space-y-2'>
           <Label htmlFor='event-settings-visibility'>Visibility</Label>
           <select

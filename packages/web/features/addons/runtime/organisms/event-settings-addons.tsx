@@ -51,9 +51,11 @@ export function EventSettingsAddons({ eventId }: { eventId: string }) {
   const managementRoot = useRef<HTMLDivElement>(null);
   const { confirm, dialog, confirming } =
     useConfigurationConfirmation(managementRoot);
-  const role = eventData?.userMembership?.role;
+  const role = eventData?.effectiveRole ?? eventData?.userMembership?.role;
   const manager = role === 'ORGANIZER' || role === 'MODERATOR';
-  const allAddons = getEventAddonDefinitions(configs);
+  const allAddons = getEventAddonDefinitions(configs).filter(
+    addon => eventData?.event?.category !== 'GROUP' || addon.id !== 'discord'
+  );
   const unavailable = (configs ?? []).filter(
     row =>
       !getAddonById(row.addonType, row.config as Record<string, unknown>) ||

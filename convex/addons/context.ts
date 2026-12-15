@@ -1,3 +1,5 @@
+import { getEffectiveAddonEntries } from './participationAccess';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { MutationCtx } from '../_generated/server';
 import { Id } from '../_generated/dataModel';
 import { requireAuth } from '../auth';
@@ -124,7 +126,11 @@ export function createAddonContext(
         )
         .collect();
 
-      return entries.map(e => ({
+      const event = await ctx.db.get(eventId);
+      const visibleEntries = event
+        ? await getEffectiveAddonEntries(ctx, event, entries)
+        : entries;
+      return visibleEntries.map(e => ({
         _id: e._id,
         key: e.key,
         data: e.data,
@@ -143,6 +149,12 @@ export function createAddonContext(
         .first();
 
       if (!entry) return null;
+      const event = await ctx.db.get(eventId);
+      if (
+        event &&
+        (await getEffectiveAddonEntries(ctx, event, [entry])).length === 0
+      )
+        return null;
 
       return {
         _id: entry._id,
@@ -196,10 +208,14 @@ export function createAddonContext(
     },
 
     async getMembers(): Promise<MemberSnapshot[]> {
-      const memberships = await ctx.db
-        .query('memberships')
-        .withIndex('by_event', q => q.eq('eventId', eventId))
-        .collect();
+      const event = await ctx.db.get(eventId);
+      const memberships =
+        event?.category === 'GROUP'
+          ? await getEffectiveEventMemberships(ctx, event)
+          : await ctx.db
+              .query('memberships')
+              .withIndex('by_event', q => q.eq('eventId', eventId))
+              .collect();
 
       const members: MemberSnapshot[] = [];
       for (const m of memberships) {

@@ -36,6 +36,11 @@ export async function sendEventInviteForPerson(
   if (!event) {
     inviteError('NOT_FOUND', 'Event not found');
   }
+  if (event.category === 'GROUP')
+    inviteError(
+      'FORBIDDEN',
+      'Group Events require a recipient-bound guest invitation'
+    );
 
   // Enforce the event's configurable invite permission. The returned
   // membership is also used for the stricter moderator-invite rule below.
@@ -120,6 +125,11 @@ export async function acceptEventInviteForPerson(
   if (!event) {
     inviteError('NOT_FOUND', 'Event no longer exists');
   }
+  if (event.category === 'GROUP')
+    inviteError(
+      'FORBIDDEN',
+      'Group Events require a recipient-bound guest invitation'
+    );
 
   // Check if user is banned
   const isBanned = await ctx.db

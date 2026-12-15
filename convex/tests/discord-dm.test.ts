@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api, components } from '../_generated/api';
+import { api, components, internal } from '../_generated/api';
 import { setup } from './delegated-protocol.helpers';
 import { createAuthAccount } from './auth.helpers';
 
@@ -631,4 +631,67 @@ it('offers RSVP from a stale voting DM and withholds event details after removal
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('rechecks accepted Group guest access before delivering a queued Discord DM', async () => {
+  const { t, owner, attendee, eventId, membershipId, firstDate } =
+    await setupEventDelivery();
+  const groupId = await owner.auth.mutation(api.groups.mutations.createGroup, {
+    name: 'Guest notifications',
+  });
+  const now = Date.now();
+  const { inviteId, notificationId, generation } = await t.run(async ctx => {
+    await ctx.db.patch(eventId, {
+      category: 'GROUP',
+      groupId,
+      allowExternalGuests: true,
+      chosenDateTime: firstDate,
+    });
+    const inviteId = await ctx.db.insert('groupEventGuestInvites', {
+      eventId,
+      recipientEmail: attendee.user.email,
+      recipientPersonId: attendee.personId,
+      token: 'accepted-discord-guest',
+      acceptedMembershipId: membershipId,
+      acceptedAt: now - 2000,
+      expiresAt: now - 1000,
+      createdAt: now - 3000,
+      updatedAt: now - 2000,
+      policyEpoch: 0,
+    });
+    await ctx.db.patch(membershipId, { groupGuestInviteId: inviteId });
+    const notificationId = await ctx.db.insert('notifications', {
+      personId: attendee.personId,
+      eventId,
+      type: 'DATE_CHOSEN',
+      datetime: firstDate,
+      read: false,
+    });
+    const settings = await ctx.db
+      .query('personSettings')
+      .withIndex('by_person', q => q.eq('personId', attendee.personId))
+      .unique();
+    const method = await ctx.db
+      .query('notificationMethods')
+      .withIndex('by_settings_type', q =>
+        q.eq('settingsId', settings!._id).eq('type', 'DISCORD_DM')
+      )
+      .unique();
+    return {
+      inviteId,
+      notificationId,
+      generation: method!.discordDm!.generation,
+    };
+  });
+  const resolveDelivery = () =>
+    t.query(internal.notifications.discordDm.resolveDelivery, {
+      notificationId,
+      generation,
+      now: Date.now(),
+    });
+  await expect(resolveDelivery()).resolves.toMatchObject({
+    channelId: '987654321987654321',
+  });
+  await t.run(ctx => ctx.db.patch(inviteId, { revokedAt: Date.now() }));
+  await expect(resolveDelivery()).resolves.toBeNull();
 });

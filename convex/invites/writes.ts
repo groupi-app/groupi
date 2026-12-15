@@ -4,7 +4,11 @@ import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
 import { requireNoEventExclusion } from '../groups/exclusions';
 import type { MutationCtx } from '../_generated/server';
 import { v, type Infer } from 'convex/values';
-import { requireInvitePermission, inviteError } from './permissions';
+import {
+  requireInvitePermission,
+  requireIndependentEventInvitations,
+  inviteError,
+} from './permissions';
 import { Doc, Id } from '../_generated/dataModel';
 import { notifyEventModerators } from '../lib/notifications';
 import { internal } from '../_generated/api';
@@ -37,6 +41,7 @@ export async function createInviteForPerson(
 ) {
   validateInviteInput({ name, usesTotal, expiresAt });
   const membership = await requireInvitePermission(ctx, eventId, personId);
+  await requireIndependentEventInvitations(ctx, eventId);
 
   // Generate unique invite token
   const token = generateInviteToken();
@@ -100,6 +105,7 @@ export async function updateInviteForPerson(
   }
 
   await requireInvitePermission(ctx, invite.eventId, personId);
+  await requireIndependentEventInvitations(ctx, invite.eventId);
 
   const capacity = inviteCapacity(invite);
   const consumed = inviteConsumed(invite);
@@ -197,6 +203,11 @@ export async function acceptInviteForPerson(
 
   const sourceEvent = await ctx.db.get(invite.eventId);
   if (!sourceEvent) inviteError('NOT_FOUND', 'Event not found');
+  if (sourceEvent.category === 'GROUP')
+    inviteError(
+      'FORBIDDEN',
+      'Group Events require a recipient-bound guest invitation'
+    );
   await requireNoEventExclusion(ctx, invite.eventId, personId);
   // Check if invite is valid
   const now = Date.now();
@@ -350,6 +361,7 @@ export async function createEmailInvitesForPerson(
   }: Infer<typeof createEmailInvitesArgs>
 ) {
   const membership = await requireInvitePermission(ctx, eventId, personId);
+  await requireIndependentEventInvitations(ctx, eventId);
 
   // Validate custom message length (max 480 chars)
   if (customMessage && customMessage.length > 480) {
@@ -455,6 +467,7 @@ export async function sendPendingEmailInvitesForPerson(
 ) {
   // Require organizer or moderator role
   await requireInvitePermission(ctx, eventId, personId);
+  await requireIndependentEventInvitations(ctx, eventId);
 
   // Get the event details
   const event = await ctx.db.get(eventId);

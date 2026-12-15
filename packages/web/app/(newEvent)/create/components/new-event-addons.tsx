@@ -23,9 +23,14 @@ import {
 interface NewEventAddonsProps {
   onBack: () => void;
   groupId?: Id<'groups'>;
+  category?: 'INDEPENDENT' | 'GROUP';
 }
 
-export function NewEventAddons({ onBack, groupId }: NewEventAddonsProps) {
+export function NewEventAddons({
+  onBack,
+  groupId,
+  category,
+}: NewEventAddonsProps) {
   const { formState, setFormState } = useFormContext();
   const router = useRouter();
   const createEvent = useCreateEvent();
@@ -41,7 +46,9 @@ export function NewEventAddons({ onBack, groupId }: NewEventAddonsProps) {
   };
   const updateAddonState = (state: AddonCreationState) =>
     setFormState({ ...formState, addonConfigs: state.addonConfigs });
-  const addons = getCreationAddons(addonState);
+  const addons = getCreationAddons(addonState).filter(
+    addon => category !== 'GROUP' || addon.id !== 'discord'
+  );
 
   const handleToggle = (addonId: string, enabled: boolean) => {
     const addon = addons.find(a => a.id === addonId);
@@ -92,7 +99,7 @@ export function NewEventAddons({ onBack, groupId }: NewEventAddonsProps) {
     // Collect enabled add-ons and their configs from the registry
     const enabledAddons = serializeAddonConfigs({
       addonConfigs: formState.addonConfigs,
-    });
+    }).filter(addon => category !== 'GROUP' || addon.addonType !== 'discord');
 
     // Validate reminder offset isn't in the past (addon-specific validation)
     const reminderAddon = enabledAddons.find(a => a.addonType === 'reminders');
@@ -138,6 +145,7 @@ export function NewEventAddons({ onBack, groupId }: NewEventAddonsProps) {
       const eventData: Parameters<typeof createEvent>[0] = {
         title,
         ...(groupId ? { groupId, visibility: 'PRIVATE' } : { visibility }),
+        ...(category === 'GROUP' ? { category } : {}),
         description,
         location,
         locationPlace,
@@ -168,13 +176,15 @@ export function NewEventAddons({ onBack, groupId }: NewEventAddonsProps) {
         error.code === 'FORBIDDEN';
       toast.error(
         groupPermissionLost
-          ? 'You no longer have permission to share events with this group.'
+          ? category === 'GROUP'
+            ? 'You no longer have permission to create Group Events for this group.'
+            : 'You no longer have permission to share events with this group.'
           : 'The event was unable to be created.'
       );
       saving.current = false;
       setIsSaving(false);
     }
-  }, [formState, groupId, createEvent, uploadFile, router]);
+  }, [formState, groupId, category, createEvent, uploadFile, router]);
 
   if (!formState.title) {
     return null;

@@ -1,6 +1,7 @@
 'use node';
 
 import { internalAction } from '../_generated/server';
+import { internal } from '../_generated/api';
 import { v } from 'convex/values';
 import { Resend } from 'resend';
 
@@ -263,5 +264,57 @@ export const sendInviteEmails = internalAction({
     }
 
     return results;
+  },
+});
+
+export const sendGroupGuestInvite = internalAction({
+  args: { inviteId: v.id('groupEventGuestInvites') },
+  returns: v.null(),
+  handler: async (ctx, { inviteId }) => {
+    const invite = await ctx.runMutation(
+      internal.invites.groupGuestManagement.claimDelivery,
+      { inviteId }
+    );
+    if (!invite) return null;
+    let delivered = false;
+    const apiKey = process.env.RESEND_API_KEY;
+    if (apiKey && process.env.SITE_URL) {
+      try {
+        const destination = new URL(
+          '/invite/' + encodeURIComponent(invite.token),
+          process.env.SITE_URL
+        );
+        destination.searchParams.set('kind', 'group-guest');
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + apiKey,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 'group-event-guest/' + inviteId,
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'Groupi <invites@groupi.gg>',
+            to: invite.email,
+            subject: 'You have a Groupi invitation',
+            text:
+              'Open your invitation and verify this email address to see Event details. ' +
+              'If you were not expecting an invitation, you can ignore this message.\n\n' +
+              destination.href,
+          }),
+        });
+        delivered = response.ok;
+      } catch {
+        // The same provider key is reused for a manager-initiated retry.
+      }
+    }
+    await ctx.runMutation(
+      internal.invites.groupGuestManagement.finishDelivery,
+      {
+        inviteId,
+        attempt: invite.attempt,
+        delivered,
+      }
+    );
+    return null;
   },
 });

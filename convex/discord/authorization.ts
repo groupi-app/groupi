@@ -1,3 +1,4 @@
+import { ConvexError } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 
@@ -33,10 +34,21 @@ function getDiscordConfig(config: unknown): DiscordConfig | null {
 export async function requireDiscordGuildAuthorization(
   ctx: QueryCtx | MutationCtx,
   personId: Id<'persons'>,
+  eventId: Id<'events'>,
   addonType: string,
   config: unknown
 ): Promise<void> {
   if (addonType !== 'discord') return;
+
+  // Managing a Discord server does not constrain its audience to this Group.
+  const event = await ctx.db.get(eventId);
+  if (!event || event.category === 'GROUP') {
+    throw new ConvexError({
+      code: 'FORBIDDEN',
+      message:
+        'Group Events are private. Remove the Discord scheduled event add-on to continue.',
+    });
+  }
 
   const discordConfig = getDiscordConfig(config);
   if (!discordConfig) {

@@ -60,6 +60,7 @@ Table of Contents
 - [groupi events applications withdraw](#groupi-events-applications-withdraw)
 - [groupi events applications approve](#groupi-events-applications-approve)
 - [groupi events applications decline](#groupi-events-applications-decline)
+- [groupi events guest-policy](#groupi-events-guest-policy)
 - [groupi events preview](#groupi-events-preview)
 - [groupi events discover](#groupi-events-discover)
 - [groupi events join](#groupi-events-join)
@@ -262,6 +263,9 @@ Table of Contents
 - [groupi invites links revoke](#groupi-invites-links-revoke)
 - [groupi invites links get](#groupi-invites-links-get)
 - [groupi invites links list](#groupi-invites-links-list)
+- [groupi invites group-guest](#groupi-invites-group-guest)
+- [groupi invites group-guest verify](#groupi-invites-group-guest-verify)
+- [groupi invites group-guest accept](#groupi-invites-group-guest-accept)
 - [groupi invites email](#groupi-invites-email)
 - [groupi invites email send](#groupi-invites-email-send)
 - [groupi invites email send-pending](#groupi-invites-email-send-pending)
@@ -326,7 +330,7 @@ Commands:
                      formatting on edits
   replies            Read/write safe discussion content; use explicit HTML files to preserve rich
                      formatting on edits
-  invites            Manage bearer link/email and recipient-bound username invitations
+  invites            Manage bearer invitations and recipient-bound invitations
   invite-lists       Create and inspect private saved selections of existing people
   notifications      Read and clear your notifications
 
@@ -477,6 +481,8 @@ Commands:
                                                  follows accepted new Organizer
   applications                                   Configure, submit, or review private Event
                                                  applications
+  guest-policy [options] <event-id> <enabled>    Set outside guest access for a Group Event (true or
+                                                 false)
   preview <event-id>                             Read safe event logistics and entry action without
                                                  joining
   discover [options]                             Browse upcoming or undated Friends and Group Events
@@ -502,6 +508,8 @@ Create an event with replay-safe request identification
 
 Options:
   --title <title>        Event title
+  --category <category>  Event category: independent or group
+  --group <id>           Owning Group for group, or audience for independent; requires --category
   --description <text>   Event description
   --location <text>      Event location
   --start <iso>          Fixed start with explicit UTC offset or Z
@@ -1134,6 +1142,20 @@ Decline this application; eligible people can reapply
 Options:
   --reason <reason>  Private decision reason
   -h, --help         display help for command
+
+<a id="groupi-events-guest-policy"></a>
+groupi events guest-policy
+Canonical passage: http://localhost:4173/cli/0.1.0/reference#groupi-events-guest-policy
+
+Generated @groupi/cli 0.1.0 command help. Source/local availability; registry release unverified.
+
+Usage: groupi events guest-policy [options] <event-id> <enabled>
+
+Set outside guest access for a Group Event (true or false)
+
+Options:
+  --yes       Confirm ending all outside guest access
+  -h, --help  display help for command
 
 <a id="groupi-events-preview"></a>
 groupi events preview
@@ -4241,13 +4263,14 @@ Generated @groupi/cli 0.1.0 command help. Source/local availability; registry re
 
 Usage: groupi invites [options] [command]
 
-Manage bearer link/email and recipient-bound username invitations
+Manage bearer invitations and recipient-bound invitations
 
 Options:
   -h, --help      display help for command
 
 Commands:
   links           Create, inspect and manage link/email bearer invitations
+  group-guest     Verify or accept a named invitation to a Group Event
   email           Create email bearer invitations and queue delivery
   members         Send and respond to recipient-bound username invitations
   help [command]  display help for command
@@ -4364,6 +4387,50 @@ Options:
   --all              Retrieve all pages explicitly
   --kind <kind>      Filter bearer invitation kind (choices: "link", "email", "all")
   -h, --help         display help for command
+
+<a id="groupi-invites-group-guest"></a>
+groupi invites group-guest
+Canonical passage: http://localhost:4173/cli/0.1.0/reference#groupi-invites-group-guest
+
+Generated @groupi/cli 0.1.0 command help. Source/local availability; registry release unverified.
+
+Usage: groupi invites group-guest [options] [command]
+
+Verify or accept a named invitation to a Group Event
+
+Options:
+  -h, --help      display help for command
+
+Commands:
+  verify <token>  Show Event details if this profile is the intended recipient
+  accept <token>  Join the Event using a verified recipient invitation
+  help [command]  display help for command
+
+<a id="groupi-invites-group-guest-verify"></a>
+groupi invites group-guest verify
+Canonical passage: http://localhost:4173/cli/0.1.0/reference#groupi-invites-group-guest-verify
+
+Generated @groupi/cli 0.1.0 command help. Source/local availability; registry release unverified.
+
+Usage: groupi invites group-guest verify [options] <token>
+
+Show Event details if this profile is the intended recipient
+
+Options:
+  -h, --help  display help for command
+
+<a id="groupi-invites-group-guest-accept"></a>
+groupi invites group-guest accept
+Canonical passage: http://localhost:4173/cli/0.1.0/reference#groupi-invites-group-guest-accept
+
+Generated @groupi/cli 0.1.0 command help. Source/local availability; registry release unverified.
+
+Usage: groupi invites group-guest accept [options] <token>
+
+Join the Event using a verified recipient invitation
+
+Options:
+  -h, --help  display help for command
 
 <a id="groupi-invites-email"></a>
 groupi invites email

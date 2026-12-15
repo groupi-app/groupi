@@ -91,7 +91,7 @@ export const getPendingEventInvites = query({
           return null;
         // Get event details
         const event = await ctx.db.get(invite.eventId);
-        if (!event) return null;
+        if (!event || event.category === 'GROUP') return null;
 
         // Get inviter details
         const inviterPerson = await ctx.db.get(invite.inviterId);

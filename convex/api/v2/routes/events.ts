@@ -2,12 +2,11 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { createValidationHook } from '../validation';
 import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
-import {
-  requireEventMembership,
-  requireEventRole,
-} from '../../middleware/auth';
+import { requireEventRole } from '../../middleware/auth';
 import { ErrorResponseSchema, EventIdParamSchema } from '../schemas/common';
 import {
+  GroupGuestPolicyRequestSchema,
+  GroupGuestPolicyResponseSchema,
   EventListResponseSchema,
   EventPageResponseSchema,
   EventListQuerySchema,
@@ -23,12 +22,77 @@ type Variables = {
   ctx: ActionCtx;
   userId: string;
   personId: string;
+  credential: import('../../middleware/auth').CredentialContext;
 };
 
 export function createEventRoutes() {
   const app = new OpenAPIHono<{ Variables: Variables }>({
     defaultHook: createValidationHook<{ Variables: Variables }>(),
   });
+
+  app.openapi(
+    createRoute({
+      method: 'put',
+      path: '/events/{eventId}/group-guest-policy',
+      tags: ['Events'],
+      summary: 'Set Group Event outside guest policy',
+      description:
+        'Current human Organizer with a legacy events write key only. Disabling requires explicit confirmation and retires outside guest access. Scoped credentials are not supported.',
+      security: [{ apiKey: [] }],
+      request: {
+        params: EventIdParamSchema,
+        body: {
+          required: true,
+          content: {
+            'application/json': { schema: GroupGuestPolicyRequestSchema },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: 'Current policy',
+          content: {
+            'application/json': { schema: GroupGuestPolicyResponseSchema },
+          },
+        },
+        403: {
+          description: 'Forbidden',
+          content: { 'application/json': { schema: ErrorResponseSchema } },
+        },
+        404: {
+          description: 'Not found',
+          content: { 'application/json': { schema: ErrorResponseSchema } },
+        },
+        400: {
+          description: 'Invalid input or confirmation required',
+          content: { 'application/json': { schema: ErrorResponseSchema } },
+        },
+      },
+    }),
+    async c => {
+      const credential = c.get('credential');
+      if (!credential || credential.kind !== 'legacy-api-key')
+        return c.json(
+          {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Legacy human credential required.',
+            },
+          },
+          403
+        );
+      const result = await c
+        .get('ctx')
+        .runMutation(internal.invites.groupGuestRest.setPolicy, {
+          personId: c.get('personId') as Id<'persons'>,
+          userId: c.get('userId'),
+          credentialId: credential.credentialId,
+          eventId: c.req.valid('param').eventId as Id<'events'>,
+          ...c.req.valid('json'),
+        });
+      return c.json(result, 200);
+    }
+  );
 
   // GET /events - List user's events
   const listEventsRoute = createRoute({
@@ -109,7 +173,7 @@ export function createEventRoutes() {
     tags: ['Events'],
     summary: 'Create event',
     description:
-      'Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants.',
+      'Create an event. Optional Idempotency-Key (<unix-ms>.<uuid-v4>) provides atomic replay for 24 hours from its timestamp. Reuse returns the original IDs; changed payload or expired key returns 409. Keys over five minutes in the future are rejected. Without a key creation is not replay-safe. Dates require explicit offsets and are stored as UTC instants. Explicit GROUP creation requires an owning groupId and current creation permission, and creates private Group participation with Pending RSVP. Supplying groupId requires category; explicit INDEPENDENT creates a normal Event shared with that Group.',
     security: [{ apiKey: [] }],
     request: {
       headers: z.object({ 'Idempotency-Key': z.string().optional() }),
@@ -123,6 +187,10 @@ export function createEventRoutes() {
       },
     },
     responses: {
+      403: {
+        description: 'Current Event write scope or Group permission required',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
       409: {
         description: 'Request identifier conflict or expiry',
         content: { 'application/json': { schema: ErrorResponseSchema } },
@@ -158,6 +226,7 @@ export function createEventRoutes() {
     const result = await c.get('ctx').runMutation(internal.events.rest.create, {
       personId: c.get('personId') as Id<'persons'>,
       userId: c.get('userId'),
+      credentialId: c.get('credential')?.credentialId,
       requestId: c.req.header('Idempotency-Key'),
       body: c.req.valid('json'),
     });
@@ -170,7 +239,8 @@ export function createEventRoutes() {
     path: '/events/{eventId}',
     tags: ['Events'],
     summary: 'Get event',
-    description: 'Get details of a specific event',
+    description:
+      'Get authorized Event details. Group Events include their owning Group ID and current human authority separately from personal participation, without related Group data.',
     security: [{ apiKey: [] }],
     request: {
       params: EventIdParamSchema,
@@ -215,9 +285,6 @@ export function createEventRoutes() {
     const ctx = c.get('ctx');
     const personId = c.get('personId');
     const { eventId } = c.req.valid('param');
-
-    // Verify membership
-    await requireEventMembership(ctx, eventId, personId);
 
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)

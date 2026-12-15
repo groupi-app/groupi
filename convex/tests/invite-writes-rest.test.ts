@@ -147,6 +147,162 @@ describe('Invitation management and recipient boundaries', () => {
     vi.clearAllTimers();
     vi.useRealTimers();
   });
+  it('keeps Group Event logistics out of legacy bearer previews', async () => {
+    const { organizer, stranger, eventId } = await eventFixture();
+    const invite = await body(
+      await organizer.request(`/events/${eventId}/invites`, 'POST', {}),
+      201
+    );
+    const groupId = await organizer.auth.mutation(
+      api.groups.mutations.createGroup,
+      { name: 'Private community' }
+    );
+    await organizer.t.run(ctx =>
+      ctx.db.patch(eventId, { category: 'GROUP', groupId })
+    );
+
+    expect(
+      await organizer.t.query(api.invites.queries.getInviteByToken, {
+        token: invite.token,
+      })
+    ).toBeNull();
+    expect(
+      await stranger.auth.query(api.invites.queries.getInviteByToken, {
+        token: invite.token,
+      })
+    ).toBeNull();
+    expect(
+      (await stranger.request(`/invites/${invite.token}`, 'GET')).status
+    ).toBe(404);
+    expect(
+      (await organizer.t.fetch(`/api/invite-meta/${invite.token}`)).status
+    ).toBe(404);
+    expect(
+      await organizer.t.query(internal.invites.rest.getInviteByToken, {
+        token: invite.token,
+      })
+    ).toBeNull();
+  });
+  it('rejects legacy token and person invitations to a Group Event', async () => {
+    const { organizer, invitee, stranger, eventId } = await eventFixture();
+    const tokenInvite = await body(
+      await organizer.request(`/events/${eventId}/invites`, 'POST', {}),
+      201
+    );
+    const personInvite = await body(
+      await organizer.request(`/events/${eventId}/member-invites`, 'POST', {
+        username: 'invited-user',
+      }),
+      201
+    );
+    const groupId = await organizer.auth.mutation(
+      api.groups.mutations.createGroup,
+      { name: 'Private community' }
+    );
+    await organizer.t.run(ctx =>
+      ctx.db.patch(eventId, { category: 'GROUP', groupId })
+    );
+
+    expect(
+      (await stranger.request(`/invites/${tokenInvite.token}/accept`, 'POST'))
+        .status
+    ).toBe(403);
+    await expect(
+      stranger.auth.mutation(api.invites.mutations.acceptInvite, {
+        token: tokenInvite.token,
+      })
+    ).rejects.toThrow('recipient-bound');
+    expect(
+      (
+        await invitee.request(
+          `/member-invites/${personInvite.inviteId}/accept`,
+          'POST'
+        )
+      ).status
+    ).toBe(403);
+    await expect(
+      invitee.auth.mutation(api.eventInvites.mutations.acceptEventInvite, {
+        inviteId: personInvite.inviteId,
+      })
+    ).rejects.toThrow('FORBIDDEN');
+    expect(
+      await organizer.auth.query(api.invites.queries.getEventInvites, {
+        eventId,
+      })
+    ).toMatchObject({ invites: [{ usesConsumed: 0 }] });
+  });
+  it('does not issue or expand legacy invitations for Group Events', async () => {
+    const { organizer, stranger, eventId } = await eventFixture();
+    const invite = await body(
+      await organizer.request(`/events/${eventId}/invites`, 'POST', {}),
+      201
+    );
+    const groupId = await organizer.auth.mutation(
+      api.groups.mutations.createGroup,
+      { name: 'Private community' }
+    );
+    await organizer.t.run(ctx =>
+      ctx.db.patch(eventId, { category: 'GROUP', groupId })
+    );
+    await expect(
+      organizer.auth.mutation(api.invites.mutations.createInvite, {
+        eventId,
+      })
+    ).rejects.toThrow('recipient-bound');
+    await expect(
+      organizer.auth.mutation(api.invites.mutations.updateInvite, {
+        inviteId: invite.id,
+        usesTotal: 20,
+      })
+    ).rejects.toThrow('recipient-bound');
+    await expect(
+      organizer.auth.mutation(api.invites.mutations.createEmailInvites, {
+        eventId,
+        invites: [{ email: 'external@example.com', plusOnes: 2 }],
+      })
+    ).rejects.toThrow('recipient-bound');
+    await expect(
+      organizer.auth.mutation(api.invites.mutations.sendPendingEmailInvites, {
+        eventId,
+      })
+    ).rejects.toThrow('recipient-bound');
+    await expect(
+      organizer.auth.mutation(api.eventInvites.mutations.sendEventInvite, {
+        eventId,
+        inviteePersonId: stranger.personId,
+        role: 'ATTENDEE',
+      })
+    ).rejects.toThrow('recipient-bound');
+  });
+  it('omits legacy Group Event invitations from recipient inbox projections', async () => {
+    const { organizer, invitee, eventId } = await eventFixture();
+    const invite = await body(
+      await organizer.request(`/events/${eventId}/member-invites`, 'POST', {
+        username: 'invited-user',
+      }),
+      201
+    );
+    const groupId = await organizer.auth.mutation(
+      api.groups.mutations.createGroup,
+      { name: 'Private community' }
+    );
+    await organizer.t.run(ctx =>
+      ctx.db.patch(eventId, { category: 'GROUP', groupId })
+    );
+    expect(
+      await invitee.auth.query(
+        api.eventInvites.queries.getPendingEventInvites,
+        {}
+      )
+    ).toEqual([]);
+    expect(
+      await body(await invitee.request('/member-invites', 'GET'), 200)
+    ).toMatchObject({ items: [] });
+    expect(
+      (await invitee.request(`/member-invites/${invite.inviteId}`, 'GET'))
+        .status
+    ).toBe(404);
+  });
   it('advertises the invitation protocol in health', async () => {
     const { request } = await setup();
     const health = await body(await request('/health', 'GET'), 200);

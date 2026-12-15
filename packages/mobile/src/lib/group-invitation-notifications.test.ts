@@ -138,3 +138,18 @@ it('opens actionable Discord synchronization status from a manager alert', () =>
   ).toBe('/groups/group-123/settings/addons');
   expect(getNotificationDestination(notification)).toBe('/groups/group-123');
 });
+
+it('keeps a Group Event removal notice in the inbox', () => {
+  const notification = {
+    type: 'USER_LEFT',
+    groupEventRemovalNotice: true,
+    eventId: 'event-123' as Id<'events'>,
+  } satisfies NotificationPresentationInput;
+  expect(getNotificationMessage(notification)).toBe(
+    'You were removed from a Group Event'
+  );
+  expect(getNotificationDestination(notification)).toBeNull();
+  expect(getPushNotificationDestination({ destination: 'notifications' })).toBe(
+    '/notifications'
+  );
+});

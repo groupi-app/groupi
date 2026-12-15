@@ -14,7 +14,12 @@ import { useEventData } from '../../context';
 
 export function EventDeleteCard() {
   const { headerData } = useEventData();
-  if (headerData?.userMembership?.role !== 'ORGANIZER') return null;
+  if (
+    !headerData ||
+    (headerData.effectiveRole ?? headerData.userMembership?.role) !==
+      'ORGANIZER'
+  )
+    return null;
   return (
     <Card>
       <CardHeader>

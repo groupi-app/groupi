@@ -37,6 +37,13 @@ export function normalizeNativeIntentPath(path: string): string {
     if (!isCustomScheme && !isTrustedWebLink) return FALLBACK_ROUTE;
 
     const candidatePath = getCandidatePath(url, isCustomScheme);
+    if (
+      /^\/invite\/[a-zA-Z0-9_-]+$/.test(candidatePath) &&
+      url.searchParams.has('kind')
+    )
+      return (
+        getSafeAuthReturnPath(`${candidatePath}${url.search}`) ?? FALLBACK_ROUTE
+      );
 
     if (candidatePath === '/groups') {
       return groupsDirectoryPath(url.searchParams.get('tab'));

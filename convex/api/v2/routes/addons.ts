@@ -6,10 +6,7 @@ import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { createValidationHook } from '../validation';
 import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
-import {
-  requireEventMembership,
-  requireEventRole,
-} from '../../middleware/auth';
+import { requireAddonAccess } from '../../middleware/addonAccess';
 import {
   ErrorResponseSchema,
   EventIdParamSchema,
@@ -150,7 +147,12 @@ export function createAddonRoutes() {
   });
   app.openapi(participationRoute, async c => {
     const { eventId, addonType } = c.req.valid('param');
-    await requireEventMembership(c.get('ctx'), eventId, c.get('personId'));
+    await requireAddonAccess(
+      c.get('ctx'),
+      eventId,
+      c.get('personId'),
+      'canParticipate'
+    );
     try {
       const input = c.req.valid('json');
       const result = await c
@@ -233,7 +235,7 @@ export function createAddonRoutes() {
     const personId = c.get('personId');
     const { eventId } = c.req.valid('param');
 
-    await requireEventMembership(ctx, eventId, personId);
+    await requireAddonAccess(ctx, eventId, personId, 'canRead');
 
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)
@@ -243,10 +245,11 @@ export function createAddonRoutes() {
       query.pagination === 'cursor'
         ? await ctx.runQuery(internal.addons.rest.listEventAddonsPage, {
             eventId,
+            personId,
             limit: query.limit,
             cursor: query.cursor ?? null,
           })
-        : await ctx.runQuery(listFn, { eventId });
+        : await ctx.runQuery(listFn, { eventId, personId });
 
     return c.json(result, 200);
   });
@@ -313,7 +316,7 @@ export function createAddonRoutes() {
     const { eventId, addonType } = c.req.valid('param');
     const { config } = c.req.valid('json');
 
-    await requireEventRole(ctx, eventId, personId, 'MODERATOR');
+    await requireAddonAccess(ctx, eventId, personId, 'canConfigure');
 
     try {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -326,6 +329,7 @@ export function createAddonRoutes() {
         config,
       });
     } catch (error) {
+      if (error instanceof ConvexError) throw error;
       const message =
         error instanceof Error ? error.message : 'Failed to enable add-on';
       return c.json(
@@ -384,7 +388,7 @@ export function createAddonRoutes() {
     const personId = c.get('personId');
     const { eventId, addonType } = c.req.valid('param');
 
-    await requireEventRole(ctx, eventId, personId, 'MODERATOR');
+    await requireAddonAccess(ctx, eventId, personId, 'canConfigure');
 
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)
@@ -459,7 +463,7 @@ export function createAddonRoutes() {
     const { eventId, addonType } = c.req.valid('param');
     const { config } = c.req.valid('json');
 
-    await requireEventRole(ctx, eventId, personId, 'MODERATOR');
+    await requireAddonAccess(ctx, eventId, personId, 'canConfigure');
 
     try {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -474,6 +478,7 @@ export function createAddonRoutes() {
 
       return c.json(result, 200);
     } catch (error) {
+      if (error instanceof ConvexError) throw error;
       const message =
         error instanceof Error
           ? error.message
@@ -541,7 +546,7 @@ export function createAddonRoutes() {
     const personId = c.get('personId');
     const { eventId, addonType } = c.req.valid('param');
 
-    await requireEventMembership(ctx, eventId, personId);
+    await requireAddonAccess(ctx, eventId, personId, 'canRead');
 
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)
@@ -556,7 +561,7 @@ export function createAddonRoutes() {
             limit: query.limit,
             cursor: query.cursor ?? null,
           })
-        : await ctx.runQuery(getDataFn, { eventId, addonType });
+        : await ctx.runQuery(getDataFn, { eventId, addonType, personId });
 
     return c.json(result, 200);
   });
@@ -623,7 +628,7 @@ export function createAddonRoutes() {
     const { eventId, addonType, key } = c.req.valid('param');
     const { data } = c.req.valid('json');
 
-    await requireEventMembership(ctx, eventId, personId);
+    await requireAddonAccess(ctx, eventId, personId, 'canParticipate');
 
     try {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -701,7 +706,7 @@ export function createAddonRoutes() {
     const personId = c.get('personId');
     const { eventId, addonType, key } = c.req.valid('param');
 
-    await requireEventMembership(ctx, eventId, personId);
+    await requireAddonAccess(ctx, eventId, personId, 'canParticipate');
 
     try {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -709,6 +714,7 @@ export function createAddonRoutes() {
       const deleteFn = internal.addons.rest.deleteAddonData;
       await ctx.runMutation(deleteFn, { eventId, addonType, key, personId });
     } catch (error) {
+      if (error instanceof ConvexError) throw error;
       const message =
         error instanceof Error ? error.message : 'Failed to delete add-on data';
       return c.json(

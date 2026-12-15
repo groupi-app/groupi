@@ -2,6 +2,71 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Group Events #401 candidate (2026-12-12)
+
+The candidate targets `test` at `58e2b329`. On Android 16, the app and
+isolated Convex runtime both used source `5cc479e8`. Signed-out and wrong-account
+invitation previews withheld the private Event title and acceptance action.
+The intended recipient explicitly accepted and became an Attendee with RSVP
+Pending and no Group access.
+
+A derived Group manager with no Event membership edited Event details and
+offered Organizer to a participating Group member. The member accepted and
+later resigned in the native app. The role returned to Attendee with the same
+Event membership and RSVP Yes throughout.
+
+The [live email checkpoint](https://github.com/groupi-app/groupi/issues/401#issuecomment-7393783471)
+records real delivery and authenticated acceptance. Automated checks passed
+for 882 Convex contracts, 1,617 Convex tests, 1,748 web tests, 778 mobile tests,
+406 CLI tests, and 29 developer portal tests. SDK and installed-package
+checks passed. The CLI and portal references were regenerated from the
+candidate. Native runtime evidence covers Android. Staging acceptance remains
+pending review, merge and deployment.
+
+## Groups specification continuation (2026-12-03)
+
+Private Invite Lists #254 and its inline editor task #258 are closed. The
+authenticated Chromium check on staging frontend `c763b6d2` exercised the
+actual reload confirmation at 1440 and 390 pixels. The Android 16 touch run
+verified Save, Save and use, dirty Back, and absence of invitation writes.
+TalkBack spoke editor and discard transitions, restored focus to the retained
+draft after Keep Editing, and returned to From list after Discard and Save.
+
+The #261 applicant-label patch merged through #478 as `58e2b329` on `test`,
+and #261 is closed. All 732 native tests passed. The Android build spoke the
+applicant's name in Approve and Decline and exercised approval, required
+onboarding, private application history, and pending ownership navigation.
+The exact PR head passed the local macOS Node 24 workflow; the optional hosted
+macOS Node 24 job was cancelled. The staging readiness endpoint confirmed
+`58e2b329` with its existing test Convex backend.
+
+The #404 implementation at `c763b6d2` passed 204 focused Convex, SDK, web and
+native tests. Independent standards and spec reviews found no additional
+confirmed source defects. The [acceptance crosswalk](https://github.com/groupi-app/groupi/issues/413#issuecomment-7393588456)
+records the remaining controlled Discord checks. They require an ordinary
+consenting Discord account, which is currently unavailable.
+
+The #401 local branch `codex/groups-spec-integration` starts at `c763b6d2` on
+`test` and includes #478. It contains the accepted ADR, internal creation,
+explicit Join, derived management, named Organizer offers, lifecycle and
+history guards, bounded departure retirement, and private notification
+barriers. Group Upcoming events can show owned and shared Events in one
+section on web and native. The local checkpoint `e79bde2d` passed all 1,507
+Convex tests and `pnpm check`, with 860 generated and source contracts.
+The internal guest acceptance checkpoint `936f7c21` passed 1,530 Convex
+tests. The subsequent safe integration checkpoint passed `pnpm check` with
+861 matching contracts.
+
+The unpublished `codex/groups-spec-activation` draft joins the explicit
+creation adapter with both standard wizards, owner policy controls and the
+REST, SDK and CLI creation drafts. Authenticated loopback Chromium created a
+private Group Event with Organizer/Pending, showed it in Group Upcoming at
+390 pixels, and preserved the Independent default. The `86751b58` draft
+passed owner policy save and reload after the Group return contract fix,
+and passed `pnpm check` with 863 matching Convex contracts. Guest lifecycle
+continuity, role and provider integration, and matched native and
+nonproduction email acceptance remain release gates.
+
 ## Cover photo upload candidate — 2026-12-02
 
 Based on `main` at `e48327b05b4f1cbae16f44e843f168db0d437b4e`. Web cover photo

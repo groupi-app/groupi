@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { query } from '../_generated/server';
 import { getCurrentPerson } from '../auth';
+import { hasCurrentGroupEventParticipation } from '../groupEvents/access';
 import { rememberedConsent } from './rememberedConsent';
 import {
   app,
@@ -90,7 +91,12 @@ export const getConsentRequest = query({
     const events = [];
     for (const member of members) {
       const event = await ctx.db.get(member.eventId);
-      if (event) events.push({ _id: event._id, title: event.title });
+      if (
+        event &&
+        (await hasCurrentGroupEventParticipation(ctx, event, member))
+      ) {
+        events.push({ _id: event._id, title: event.title });
+      }
     }
     return {
       interactionId: request.interactionId,

@@ -64,8 +64,6 @@ export function createAvailabilityRoutes() {
     const personId = c.get('personId');
     const { eventId } = c.req.valid('param');
 
-    const membership = await requireEventMembership(ctx, eventId, personId);
-
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589)
     const getGridFn = internal.availability.rest.getAvailabilityGrid;
@@ -80,7 +78,7 @@ export function createAvailabilityRoutes() {
         data: {
           eventId,
           potentialDates: result.potentialDates,
-          userMembershipId: membership.membershipId,
+          userMembershipId: result.userMembershipId,
         },
       },
       200

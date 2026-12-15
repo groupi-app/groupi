@@ -1,7 +1,7 @@
 'use client';
 
 import type { ComponentProps } from 'react';
-import type { Doc } from '@/convex/_generated/dataModel';
+import type { Doc, Id } from '@/convex/_generated/dataModel';
 import { PostCard } from '@/components/post-card';
 import { NewContentMenu } from '@/features/content';
 import { ContentFeed } from '@/features/content/feed';
@@ -11,7 +11,9 @@ import { canCreatePosts, type EventPermissions } from '@/lib/event-permissions';
 interface PostFeedProps {
   data: {
     event: Pick<Doc<'events'>, '_id' | 'chosenDateTime'>;
-    userMembership: Pick<Doc<'memberships'>, 'personId' | 'role'>;
+    userMembership: Pick<Doc<'memberships'>, 'personId' | 'role'> | null;
+    viewerPersonId?: Id<'persons'>;
+    effectiveRole?: Doc<'memberships'>['role'];
     permissions?: EventPermissions;
   };
   members?: ComponentProps<typeof PostCard>['postData']['event']['memberships'];
@@ -20,7 +22,9 @@ interface PostFeedProps {
 export function PostFeed({ data, members = [] }: PostFeedProps) {
   const { event, userMembership, permissions } = data;
   const eventId = event._id;
-  const { personId, role } = userMembership;
+  const personId = data.viewerPersonId ?? userMembership?.personId;
+  const role = data.effectiveRole ?? userMembership?.role;
+  if (!personId || !role) return null;
   const eventDateTime = event.chosenDateTime
     ? new Date(event.chosenDateTime)
     : null;

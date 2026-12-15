@@ -13,8 +13,12 @@ import type { Id } from '../_generated/dataModel';
 import { requireAuth } from '../auth';
 import { accountActive } from '../authorization/model';
 import { requireWriteRole } from './writes';
-import { eventViewer } from './attendance';
-import { guardEventReactivation, isEventComplete } from './lifecycle';
+import { eventAuthorityViewer } from './attendance';
+import {
+  guardEventReactivation,
+  isEventComplete,
+  retirePendingGuestInvitationsOnReactivation,
+} from './lifecycle';
 import {
   chooseEventDateForPerson,
   resetEventDateForPerson,
@@ -66,8 +70,8 @@ async function lifecycleForPerson(
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {
-  const { event, membership } = await eventViewer(ctx, eventId, personId);
-  if (membership.role !== 'ORGANIZER')
+  const { event, role } = await eventAuthorityViewer(ctx, eventId, personId);
+  if (role !== 'ORGANIZER')
     operationError('FORBIDDEN', 'ORGANIZER role required.');
   const audienceConflicts = [];
   for await (const link of ctx.db
@@ -177,6 +181,7 @@ export async function setLifecycleForPerson(
       updatedAt: Math.max(now, event.updatedAt + 1),
     });
   }
+  await retirePendingGuestInvitationsOnReactivation(ctx, event);
   const updated = await ctx.db.get(event._id);
   if (!updated) operationError('NOT_FOUND', 'Event not found.');
   const result: Infer<typeof resultValidator> = {

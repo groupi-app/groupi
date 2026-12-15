@@ -48,6 +48,22 @@ export const EventSummarySchema = z
 // Full event details (creator may be null if the creator's account was deleted)
 export const EventDetailSchema = z
   .object({
+    groupGuestPolicy: z.object({ enabled: z.boolean() }).optional(),
+    category: z.literal('GROUP').optional(),
+    groupId: z.string().optional(),
+    viewerAuthority: z
+      .object({
+        effectiveRole: RoleSchema.nullable(),
+        derivedFromGroup: z.boolean(),
+        participation: z
+          .object({
+            membershipId: z.string(),
+            role: RoleSchema,
+            rsvpStatus: RsvpStatusSchema,
+          })
+          .nullable(),
+      })
+      .optional(),
     id: z.string(),
     title: z.string(),
     description: z.string().nullable(),
@@ -79,6 +95,8 @@ export const EventDetailSchema = z
 // Create event request body
 export const CreateEventRequestSchema = z
   .object({
+    category: z.enum(['INDEPENDENT', 'GROUP']).optional(),
+    groupId: z.string().min(1).optional(),
     title: z.string().min(1).max(200).openapi({
       example: 'Team Offsite 2024',
       description: 'Event title',
@@ -124,6 +142,17 @@ export const CreateEventRequestSchema = z
     }),
   })
   .strict()
+  .refine(value => value.category !== 'GROUP' || value.groupId !== undefined, {
+    message: 'A Group Event requires an owning Group.',
+    path: ['groupId'],
+  })
+  .refine(
+    value => value.groupId === undefined || value.category !== undefined,
+    {
+      message: 'Select an explicit Event category when providing a Group.',
+      path: ['category'],
+    }
+  )
   .openapi('CreateEventRequest');
 
 // Update event request body
@@ -178,3 +207,11 @@ export const EventListQuerySchema = z
       message: 'Set pagination=cursor when using limit or cursor',
     }
   );
+
+export const GroupGuestPolicyRequestSchema = z
+  .object({ enabled: z.boolean(), confirmGuestRemoval: z.boolean().optional() })
+  .strict()
+  .openapi('GroupGuestPolicyRequest');
+export const GroupGuestPolicyResponseSchema = z
+  .object({ enabled: z.boolean(), epoch: z.number().int() })
+  .openapi('GroupGuestPolicyResponse');

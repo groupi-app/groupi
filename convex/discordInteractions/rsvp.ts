@@ -2,7 +2,7 @@ import { classifyEventLifecycle } from '@groupi/shared/utils';
 import { v } from 'convex/values';
 import { internalMutation } from '../_generated/server';
 import { updateRSVPForPerson } from '../events/scheduling';
-import { isEventExcludedForPerson } from '../groups/exclusions';
+import { getEventMembershipForPerson } from '../auth';
 import { resolveDiscordPerson } from './identity';
 import { rsvpDateKey } from './rsvpControls';
 
@@ -34,20 +34,13 @@ export const save = internalMutation({
     if (!person) return 'unlinked';
     if (!normalizedId) return null;
 
-    const [event, membership, excluded] = await Promise.all([
+    const [event, membership] = await Promise.all([
       ctx.db.get(normalizedId),
-      ctx.db
-        .query('memberships')
-        .withIndex('by_person_event', q =>
-          q.eq('personId', person._id).eq('eventId', normalizedId)
-        )
-        .first(),
-      isEventExcludedForPerson(ctx, normalizedId, person._id),
+      getEventMembershipForPerson(ctx, normalizedId, person._id),
     ]);
     if (
       !event ||
       !membership ||
-      excluded ||
       event.chosenDateTime == null ||
       classifyEventLifecycle(event, Date.now()) !== 'UPCOMING'
     )

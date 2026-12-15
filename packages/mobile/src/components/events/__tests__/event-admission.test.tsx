@@ -30,8 +30,10 @@ const network = vi.hoisted(() => ({
   pending: null as null | Record<string, unknown>,
   pathname: '/event/event-123/preview',
   entryAction: 'JOIN',
+  canManageEvent: false,
   admissionPolicy: 'DIRECT',
   role: 'ORGANIZER',
+  isParticipant: true,
   visibility: 'PUBLIC',
   applicationQueryError: null as Error | null,
   queryError: null as Error | null,
@@ -40,6 +42,8 @@ const network = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
+  dismissTo: vi.fn(),
+  confirm: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
 vi.mock('../../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
@@ -66,11 +70,18 @@ vi.mock('expo-router', () => ({
     push: network.push,
     replace: network.replace,
     back: network.back,
+    dismissTo: network.dismissTo,
     canGoBack: () => true,
   },
   useLocalSearchParams: () => ({ eventId: 'event-123' }),
   usePathname: () => network.pathname,
   Stack: 'Stack',
+}));
+vi.mock('@groupi/shared/platform', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+vi.mock('../../../components/ui/confirm-dialog', () => ({
+  showConfirmDialog: network.confirm,
 }));
 vi.mock('../../../lib/auth-client', () => ({
   authClient: {
@@ -125,13 +136,28 @@ vi.mock('../../../lib/convex', () => ({
               isDone: false,
               continueCursor: 'page-two',
             };
+          if (name === 'availability/queries:getEventPotentialDates')
+            return [
+              {
+                id: 'date-123',
+                dateTime: 1900000000000,
+                endDateTime: 1900003600000,
+                note: 'From the poll',
+              },
+            ];
+          if (name === 'events/queries:getEventHeader')
+            return {
+              event: { timezone: 'America/New_York' },
+              effectiveRole: network.role,
+              userMembership: network.isParticipant
+                ? { role: network.role }
+                : null,
+            };
           return name === 'events/queries:getEventLogistics'
             ? logistics()
-            : name === 'events/queries:getEventHeader'
-              ? { userMembership: { role: network.role } }
-              : name === 'events/queries:getDiscoverableEvents'
-                ? network.discoverEvents
-                : undefined;
+            : name === 'events/queries:getDiscoverableEvents'
+              ? network.discoverEvents
+              : undefined;
         },
         onUpdate: (listener: () => void) => {
           network.subscribers.add(listener);
@@ -169,6 +195,7 @@ const logistics = () => ({
     image: null,
   },
   entryAction: network.entryAction,
+  canManageEvent: network.canManageEvent,
 });
 import { ConvexClientProvider } from '../../../providers/convex-provider';
 import EventAdmissionSettingsScreen from '../../../../app/event/[eventId]/settings/admission';
@@ -177,6 +204,7 @@ import DiscoverScreen from '../../../../app/(tabs)/discover';
 import ApplicationScreen from '../../../../app/event/[eventId]/application';
 import ApplicationsScreen from '../../../../app/event/[eventId]/applications';
 import EventPreviewScreen from '../../../../app/event/[eventId]/preview';
+import ChooseEventDateScreen from '../../../../app/event/[eventId]/settings/date/choose';
 function screen(component: () => ReactNode) {
   return createElement(ConvexClientProvider, null, createElement(component));
 }
@@ -201,8 +229,10 @@ describe('native safe event admission', () => {
     network.visibility = 'PUBLIC';
     network.pathname = '/event/event-123/preview';
     network.entryAction = 'JOIN';
+    network.canManageEvent = false;
     network.admissionPolicy = 'DIRECT';
     network.role = 'ORGANIZER';
+    network.isParticipant = true;
     network.mutation.mockResolvedValue({
       success: true,
       rsvpStatus: 'PENDING',
@@ -586,6 +616,61 @@ describe('native safe event admission', () => {
     expect(text).toContain('Riverside park');
     await act(async () => mounted!.unmount());
   });
+  it('opens Event management without joining or changing RSVP', async () => {
+    network.canManageEvent = true;
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(EventPreviewScreen));
+    });
+    expect(pressable(mounted!, 'Join Park picnic')).toBeDefined();
+    await act(async () => {
+      (pressable(mounted!, 'Manage Park picnic').props.onPress as () => void)();
+    });
+    expect(network.push).toHaveBeenCalledWith('/event/event-123');
+    expect(network.mutation).not.toHaveBeenCalled();
+    await act(async () => mounted!.unmount());
+  });
+  it('lets an unjoined organizer choose a proposed date without reading responses', async () => {
+    network.isParticipant = false;
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(ChooseEventDateScreen));
+    });
+    expect(network.watches).toHaveBeenCalledWith(
+      'availability/queries:getEventPotentialDates',
+      { eventId: 'event-123' }
+    );
+    expect(network.watches).not.toHaveBeenCalledWith(
+      'availability/queries:getEventAvailabilityData',
+      expect.anything()
+    );
+    const proposed = mounted!.root.findAll(
+      node =>
+        node.type === 'Pressable' &&
+        typeof node.props.accessibilityLabel === 'string' &&
+        node.props.accessibilityLabel.startsWith('Choose ')
+    )[0];
+    expect(proposed).toBeDefined();
+    await act(async () => {
+      (proposed!.props.onPress as () => void)();
+      const confirmation = network.confirm.mock.calls[0][0] as {
+        onConfirm: () => Promise<void>;
+      };
+      await confirmation.onConfirm();
+    });
+    expect(network.mutation).toHaveBeenCalledWith(
+      'events/mutations:chooseEventDate',
+      {
+        eventId: 'event-123',
+        chosenDateTime: 1900000000000,
+        chosenEndDateTime: 1900003600000,
+        potentialDateTimeId: 'date-123',
+        selectionSource: 'POLL',
+      }
+    );
+    expect(network.dismissTo).toHaveBeenCalledWith('/event/event-123');
+    await act(async () => mounted!.unmount());
+  });
   it('joins explicitly with a Pending RSVP and opens the member route only after success', async () => {
     let mounted: Mounted;
     await act(async () => {
@@ -710,6 +795,7 @@ describe('native safe event admission', () => {
         ],
       },
       entryAction: 'JOIN',
+      canManageEvent: false,
     };
     network.discoverEvents = [item];
     let mounted: Mounted;
@@ -826,6 +912,7 @@ describe('native safe event admission', () => {
         groups: [{ groupId: 'group-123', name: 'Book club' }],
       },
       entryAction: 'JOIN',
+      canManageEvent: false,
     };
     network.discoverEvents = [item];
     let mounted: Mounted;
@@ -1001,6 +1088,7 @@ describe('native safe event admission', () => {
         groups: [{ groupId: 'group-123', name: 'Book club' }],
       },
       entryAction: 'JOIN',
+      canManageEvent: false,
       location: 'Riverside park',
     };
     const card = (

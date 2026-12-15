@@ -96,6 +96,212 @@ async function body(response: Response, status = 200) {
   expect(response.status, await response.clone().text()).toBe(status);
   return response.json();
 }
+async function groupFixture() {
+  const current = await fixture();
+  const { organizer, attendee, moderator, eventId } = current;
+  const groupId = await organizer.auth.mutation(
+    api.groups.mutations.createGroup,
+    {
+      name: 'Attendance Group',
+    }
+  );
+  for (const person of [attendee, moderator]) {
+    const invitation = await organizer.auth.mutation(
+      api.groupInvites.mutations.sendGroupInvite,
+      { groupId, inviteePersonId: person.personId }
+    );
+    await person.auth.mutation(api.groupInvites.mutations.acceptGroupInvite, {
+      inviteId: invitation.inviteId,
+    });
+  }
+  await organizer.t.run(async ctx => {
+    await ctx.db.patch(eventId, { category: 'GROUP', groupId });
+    for (const person of [organizer, attendee, moderator]) {
+      const membership = await ctx.db
+        .query('memberships')
+        .withIndex('by_person_event', q =>
+          q.eq('personId', person.personId).eq('eventId', eventId)
+        )
+        .unique();
+      if (person === organizer) await ctx.db.delete(membership!._id);
+      else {
+        const groupMembership = await ctx.db
+          .query('groupMemberships')
+          .withIndex('by_groupId_and_personId', q =>
+            q.eq('groupId', groupId).eq('personId', person.personId)
+          )
+          .unique();
+        await ctx.db.patch(membership!._id, {
+          groupMembershipId: groupMembership!._id,
+        });
+      }
+    }
+  });
+  return { ...current, groupId };
+}
+
+describe('Group Event REST attendance authority', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+  it('hides departed Group participants from the roster and availability before physical cleanup', async () => {
+    const { organizer, attendee, moderator, eventId, event, groupId } =
+      await groupFixture();
+    const option = event.potentialDateTimeOptions[0].id;
+    for (const person of [attendee, moderator])
+      await body(
+        await person.request(`/events/${eventId}/availability`, 'POST', {
+          responses: [
+            {
+              potentialDateTimeId: option,
+              status: 'YES',
+              note: 'Private attendance',
+            },
+          ],
+        })
+      );
+    await attendee.auth.mutation(api.groupModeration.mutations.leaveGroup, {
+      groupId,
+    });
+    const roster = await body(
+      await moderator.request(`/events/${eventId}/members`, 'GET')
+    );
+    expect(roster.map((row: { personId: string }) => row.personId)).toEqual([
+      moderator.personId,
+    ]);
+    const rosterPage = await body(
+      await moderator.request(
+        `/events/${eventId}/members?pagination=cursor`,
+        'GET'
+      )
+    );
+    expect(
+      rosterPage.items.map((row: { personId: string }) => row.personId)
+    ).toEqual([moderator.personId]);
+    const responses = await body(
+      await moderator.request(
+        `/events/${eventId}/availability/responses?potentialDateTimeId=${option}`,
+        'GET'
+      )
+    );
+    expect(
+      responses.items.map((row: { personId: string }) => row.personId)
+    ).toEqual([moderator.personId]);
+    const grid = await body(
+      await moderator.request(`/events/${eventId}/availability`, 'GET')
+    );
+    expect(
+      grid.potentialDates[0].availabilities.map(
+        (row: { user: { id: string } }) => row.user.id
+      )
+    ).toEqual([moderator.user._id]);
+    expect(grid.potentialDates[0].summary).toEqual({
+      yes: 1,
+      maybe: 0,
+      no: 0,
+      pending: 0,
+    });
+    expect(
+      (await attendee.request(`/events/${eventId}/members`, 'GET')).status
+    ).toBe(403);
+    expect(
+      (await attendee.request(`/events/${eventId}/availability`, 'GET')).status
+    ).toBe(403);
+    expect(
+      (
+        await organizer.auth.query(api.groupEvents.queries.getEventContext, {
+          eventId,
+        })
+      )?.membershipId
+    ).toBeNull();
+  });
+  it('lets derived Group managers read attendance through both REST versions without joining', async () => {
+    const { organizer, attendee, eventId, event } = await groupFixture();
+    const option = event.potentialDateTimeOptions[0].id;
+    await body(
+      await attendee.request(`/events/${eventId}/availability`, 'POST', {
+        responses: [
+          {
+            potentialDateTimeId: option,
+            status: 'MAYBE',
+            note: 'Organizer context',
+          },
+        ],
+      })
+    );
+    for (const path of [
+      'members',
+      'members?pagination=cursor',
+      'potential-dates',
+    ])
+      await body(await organizer.request(`/events/${eventId}/${path}`, 'GET'));
+    const grid = await body(
+      await organizer.request(`/events/${eventId}/availability`, 'GET')
+    );
+    expect(grid.userMembershipId).toBeNull();
+    expect(grid.potentialDates[0].availabilities[0].note).toBe(
+      'Organizer context'
+    );
+    const responses = await body(
+      await organizer.request(
+        `/events/${eventId}/availability/responses?potentialDateTimeId=${option}`,
+        'GET'
+      )
+    );
+    expect(responses.items[0].note).toBe('Organizer context');
+    const v1Headers = { 'x-api-key': organizer.rawKey };
+    const v1Members = await body(
+      await organizer.t.fetch(`/api/v1/events/${eventId}/members`, {
+        headers: v1Headers,
+      })
+    );
+    expect(v1Members.data).toHaveLength(2);
+    const v1Grid = await body(
+      await organizer.t.fetch(`/api/v1/events/${eventId}/availability`, {
+        headers: v1Headers,
+      })
+    );
+    expect(v1Grid.data.userMembershipId).toBeNull();
+    for (const path of ['rsvp', 'availability/mine'])
+      expect(
+        (await organizer.request(`/events/${eventId}/${path}`, 'GET')).status
+      ).toBe(403);
+    expect(
+      (
+        await organizer.auth.query(api.groupEvents.queries.getEventContext, {
+          eventId,
+        })
+      )?.membershipId
+    ).toBeNull();
+  });
+  it('keeps unrelated identities and credentials without Event read scope out of attendance', async () => {
+    const { organizer, outsider, eventId, event } = await groupFixture();
+    const paths = [
+      'members',
+      'members?pagination=cursor',
+      'availability',
+      'potential-dates',
+      `availability/responses?potentialDateTimeId=${event.potentialDateTimeOptions[0].id}`,
+    ];
+    for (const path of paths)
+      expect(
+        (await outsider.request(`/events/${eventId}/${path}`, 'GET')).status
+      ).toBe(403);
+    await organizer.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'apikey',
+        where: [{ field: '_id', value: organizer.keyId }],
+        update: { permissions: JSON.stringify({ groups: ['read'] }) },
+      },
+    });
+    for (const path of paths)
+      expect(
+        (await organizer.request(`/events/${eventId}/${path}`, 'GET')).status
+      ).toBe(403);
+  });
+});
 describe('Authenticated attendance and scheduling', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {

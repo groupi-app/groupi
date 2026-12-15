@@ -1,9 +1,18 @@
-import { requireNoEventExclusion } from '../groups/exclusions';
-import { canViewAttendance, privateNote } from '../events/attendance';
+import {
+  canViewAttendance,
+  eventAuthorityViewer,
+  privateNote,
+} from '../events/attendance';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { latestResponses } from './reads';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
-import { requireAuth, getPersonWithUser } from '../auth';
+import {
+  getEventMembershipForPerson,
+  getPersonWithUser,
+  hasEventRoleForPerson,
+  requireAuth,
+} from '../auth';
 
 /**
  * Availability queries for the Convex backend
@@ -24,14 +33,11 @@ export const getEventAvailabilityData = query({
   handler: async (ctx, { eventId }) => {
     // Require authentication and membership
     const { person: currentPerson } = await requireAuth(ctx);
-    await requireNoEventExclusion(ctx, eventId, currentPerson._id);
-
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
+    const userMembership = await getEventMembershipForPerson(
+      ctx,
+      eventId,
+      currentPerson._id
+    );
 
     if (!userMembership) {
       throw new Error('You are not a member of this event');
@@ -43,6 +49,13 @@ export const getEventAvailabilityData = query({
       throw new Error('Event not found');
     }
 
+    const canOrganize = await hasEventRoleForPerson(
+      ctx,
+      eventId,
+      currentPerson._id,
+      'ORGANIZER'
+    );
+
     // Get all potential date times
     const potentialDates = await ctx.db
       .query('potentialDateTimes')
@@ -52,10 +65,7 @@ export const getEventAvailabilityData = query({
 
     // Get all memberships for this event
     const memberships = canViewAttendance(event, userMembership)
-      ? await ctx.db
-          .query('memberships')
-          .withIndex('by_event', q => q.eq('eventId', eventId))
-          .collect()
+      ? await getEffectiveEventMemberships(ctx, event)
       : [userMembership];
 
     // Get user data for each member
@@ -125,7 +135,7 @@ export const getEventAvailabilityData = query({
 
     return {
       potentialDateTimes,
-      userRole: userMembership.role,
+      userRole: canOrganize ? ('ORGANIZER' as const) : userMembership.role,
       userId: currentPerson._id,
     };
   },
@@ -140,20 +150,8 @@ export const getEventPotentialDates = query({
     _traceId: v.optional(v.string()),
   },
   handler: async (ctx, { eventId }) => {
-    // Verify access to event
-    const { person: currentPerson } = await requireAuth(ctx);
-    await requireNoEventExclusion(ctx, eventId, currentPerson._id);
-
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-
-    if (!membership) {
-      throw new Error('Access denied to this event');
-    }
+    const { person } = await requireAuth(ctx);
+    await eventAuthorityViewer(ctx, eventId, person._id);
 
     // Get all potential date times for this event
     const potentialDates = await ctx.db
@@ -166,6 +164,8 @@ export const getEventPotentialDates = query({
       id: date._id,
       eventId: date.eventId,
       dateTime: date.dateTime,
+      endDateTime: date.endDateTime,
+      note: date.note,
     }));
   },
 });

@@ -10,6 +10,18 @@ export function inviteError(
 ): never {
   throw new ConvexError({ code, message });
 }
+export async function requireIndependentEventInvitations(
+  ctx: QueryCtx | MutationCtx,
+  eventId: Id<'events'>
+) {
+  const event = await ctx.db.get(eventId);
+  if (!event) inviteError('NOT_FOUND', 'Event not found');
+  if (event.category === 'GROUP')
+    inviteError(
+      'FORBIDDEN',
+      'Group Events require a recipient-bound guest invitation'
+    );
+}
 export async function requireInvitePermission(
   ctx: QueryCtx | MutationCtx,
   eventId: Id<'events'>,

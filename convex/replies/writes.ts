@@ -54,7 +54,7 @@ export async function createReplyForPerson(
     postId,
     text: normalizedText,
     authorId: person._id,
-    membershipId: membership?._id,
+    membershipId: membership?.membership?._id,
   });
 
   if (attachments.length > 0) {
