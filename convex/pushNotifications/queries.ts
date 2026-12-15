@@ -1,4 +1,7 @@
-import { groupEventNotificationAccess } from '../notifications/eventAccess';
+import {
+  groupEventNotificationAccess,
+  groupEventRemovalMessage,
+} from '../notifications/eventAccess';
 import { canDeliverGroupDiscussion } from '../lib/notifications';
 import { canDeliverAnnouncement } from '../groupAnnouncements/model';
 import {
@@ -162,10 +165,10 @@ export const resolveDeliveryJobs = internalQuery({
         cancelled.push({ deliveryId, attempts: delivery.attempts });
         continue;
       }
-      if (
-        notification.eventId &&
-        !(await groupEventNotificationAccess(ctx, notification)).canDeliver
-      ) {
+      const eventAccess = notification.eventId
+        ? await groupEventNotificationAccess(ctx, notification)
+        : undefined;
+      if (eventAccess && !eventAccess.canDeliver) {
         cancelled.push({ deliveryId, attempts: delivery.attempts });
         continue;
       }
@@ -176,15 +179,23 @@ export const resolveDeliveryJobs = internalQuery({
       ready.push({
         deliveryId,
         token: token.token,
-        title: delivery.title,
-        body: delivery.body,
-        destination: openGroupDetail
-          ? ('group' as const)
-          : delivery.destination,
-        groupId: delivery.groupId,
-        ...(openGroupDetail ? { openGroupDetail } : {}),
-        eventId: delivery.eventId,
-        postId: delivery.postId,
+        ...(eventAccess?.removalNotice
+          ? {
+              title: groupEventRemovalMessage,
+              body: groupEventRemovalMessage,
+              destination: 'notifications' as const,
+            }
+          : {
+              title: delivery.title,
+              body: delivery.body,
+              destination: openGroupDetail
+                ? ('group' as const)
+                : delivery.destination,
+              groupId: delivery.groupId,
+              ...(openGroupDetail ? { openGroupDetail } : {}),
+              eventId: delivery.eventId,
+              postId: delivery.postId,
+            }),
         notificationId: delivery.notificationId,
         ticketId: delivery.ticketId,
         attempts: delivery.attempts,

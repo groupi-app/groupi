@@ -105,6 +105,27 @@ describe('NotificationSlate', () => {
     vi.clearAllMocks();
   });
 
+  test('keeps a Group Event removal notice in the inbox', () => {
+    render(
+      <NotificationSlate
+        notification={{
+          ...mockNotification,
+          type: 'USER_LEFT',
+          groupEventRemovalNotice: true,
+          event: undefined,
+          post: undefined,
+          author: undefined,
+        }}
+      />
+    );
+    expect(
+      screen.getByRole('button', {
+        name: /You were removed from a Group Event/,
+      })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   test('routes canonical Group post notifications to the Group thread', () => {
     render(
       <NotificationSlate

@@ -8,6 +8,23 @@ type NotificationAccess = Pick<
   'personId' | 'eventId' | 'type' | 'postId' | 'eventRemovalNotice'
 >;
 
+export const groupEventRemovalMessage = 'You were removed from a Group Event';
+
+export function isGroupEventRemovalNotice(
+  notification: Pick<
+    NotificationAccess,
+    'type' | 'eventRemovalNotice' | 'postId'
+  >,
+  event: Doc<'events'> | null
+) {
+  return (
+    event?.category === 'GROUP' &&
+    notification.type === 'USER_LEFT' &&
+    notification.eventRemovalNotice === true &&
+    !notification.postId
+  );
+}
+
 /** Old inbox entries do not grant current Group Event access. */
 export async function groupEventNotificationAccess(
   ctx: QueryCtx | MutationCtx,
@@ -19,6 +36,7 @@ export async function groupEventNotificationAccess(
   if (event?.category !== 'GROUP') {
     return {
       event,
+      removalNotice: false,
       canRead: true,
       canDeliver: !notification.eventId || !!event,
     };
@@ -32,12 +50,15 @@ export async function groupEventNotificationAccess(
   const post = notification.postId
     ? await ctx.db.get(notification.postId)
     : null;
+  const removalNotice = isGroupEventRemovalNotice(notification, event);
   const canRead =
+    !removalNotice &&
     Boolean(hasCurrentAccess) &&
     (!notification.postId || post?.eventId === event._id);
-  const removalNotice =
-    notification.type === 'USER_LEFT' &&
-    notification.eventRemovalNotice === true &&
-    !notification.postId;
-  return { event, canRead, canDeliver: canRead || removalNotice };
+  return {
+    event,
+    canRead,
+    canDeliver: canRead || removalNotice,
+    removalNotice,
+  };
 }

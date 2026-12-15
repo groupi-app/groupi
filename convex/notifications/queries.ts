@@ -38,10 +38,11 @@ export const fetchNotificationsForPerson = query({
     // Enrich notifications with related data
     const enrichedNotifications = [];
     for (const notification of notifications) {
-      const { event: eventDoc, canRead } = await groupEventNotificationAccess(
-        ctx,
-        notification
-      );
+      const {
+        event: eventDoc,
+        canRead,
+        removalNotice,
+      } = await groupEventNotificationAccess(ctx, notification);
       const event =
         canRead && eventDoc
           ? { id: eventDoc._id, title: eventDoc.title }
@@ -92,6 +93,7 @@ export const fetchNotificationsForPerson = query({
 
       enrichedNotifications.push({
         ...notification,
+        groupEventRemovalNotice: removalNotice,
         ...(!canRead
           ? {
               eventId: undefined,
@@ -226,13 +228,18 @@ export const fetchUserNotificationSettings = query({
 
 /** Check the recipient's current Group Event access just before external delivery. */
 export const canDeliverEventNotification = internalQuery({
-  args: { notificationId: v.id('notifications') },
+  args: {
+    notificationId: v.id('notifications'),
+    contextFreeRemovalNotice: v.optional(v.boolean()),
+  },
   returns: v.boolean(),
-  handler: async (ctx, { notificationId }) => {
+  handler: async (ctx, { notificationId, contextFreeRemovalNotice }) => {
     const notification = await ctx.db.get(notificationId);
+    if (!notification) return false;
+    const access = await groupEventNotificationAccess(ctx, notification);
     return (
-      notification !== null &&
-      (await groupEventNotificationAccess(ctx, notification)).canDeliver
+      access.canDeliver &&
+      (!access.removalNotice || contextFreeRemovalNotice === true)
     );
   },
 });

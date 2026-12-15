@@ -316,6 +316,32 @@ it('redacts old Group Event inbox context and cancels queued delivery after a me
 
 it('keeps a direct removal notice deliverable after the Event registration ends', async () => {
   const f = await fixture();
+  await f.member.auth.mutation(api.pushNotifications.mutations.registerDevice, {
+    token: 'ExpoPushToken[group-event-removal]',
+    deviceId: 'group-event-removal',
+    platform: 'ios',
+    projectId: 'project-a',
+    appId: 'gg.groupi.mobile',
+  });
+  await f.t.run(async ctx => {
+    const settings = await ctx.db
+      .query('personSettings')
+      .withIndex('by_person', q => q.eq('personId', f.member.personId))
+      .unique();
+    await ctx.db.insert('notificationMethods', {
+      settingsId: settings!._id,
+      type: 'EMAIL',
+      enabled: true,
+      value: f.member.user.email,
+    });
+    await ctx.db.insert('notificationMethods', {
+      settingsId: settings!._id,
+      type: 'WEBHOOK',
+      enabled: true,
+      value: 'https://example.test/webhook',
+      webhookFormat: 'DISCORD',
+    });
+  });
   const membership = await f.t.run(ctx =>
     ctx.db
       .query('memberships')
@@ -332,12 +358,80 @@ it('keeps a direct removal notice deliverable after the Event registration ends'
     { limit: 100 }
   );
   const removal = rows.notifications.find(n => n.type === 'USER_LEFT');
-  expect(removal).toMatchObject({ event: null, author: null });
+  expect(removal).toMatchObject({
+    groupEventRemovalNotice: true,
+    event: null,
+    author: null,
+  });
+  const delivery = await f.t.run(ctx =>
+    ctx.db
+      .query('pushDeliveries')
+      .withIndex('by_notification', q => q.eq('notificationId', removal!.id))
+      .unique()
+  );
+  expect(delivery).toMatchObject({
+    destination: 'notifications',
+    title: 'You were removed from a Group Event',
+    body: 'You were removed from a Group Event',
+  });
+  expect(delivery).not.toHaveProperty('eventId');
+  expect(delivery).not.toHaveProperty('groupId');
+  const jobs = await f.t.run(ctx =>
+    ctx.db.system.query('_scheduled_functions').collect()
+  );
+  const job = jobs
+    .filter(
+      job => job.name === 'notifications/actions:sendExternalNotifications'
+    )
+    .flatMap(job => job.args)
+    .find(args => args.notificationId === removal!.id);
+  expect(job).toMatchObject({
+    contextFreeRemovalNotice: true,
+    emails: [
+      {
+        to: f.member.user.email,
+        subject: 'You were removed from a Group Event',
+        html: expect.stringContaining('/notifications"'),
+      },
+    ],
+    webhooks: [
+      {
+        url: 'https://example.test/webhook',
+        payload: expect.stringContaining('You were removed from a Group Event'),
+      },
+    ],
+  });
+  expect(job.emails[0].html).toContain('You were removed from a Group Event');
+  expect(JSON.parse(job.webhooks[0].payload).embeds[0].url).toMatch(
+    /\/notifications$/
+  );
+  const content = JSON.stringify({
+    emails: job.emails,
+    webhooks: job.webhooks,
+  });
+  for (const secret of [
+    'Group gathering',
+    f.eventId,
+    f.owner.user.email,
+    f.owner.user.name,
+  ]) {
+    expect(content).not.toContain(secret);
+  }
   expect(
     await f.t.query(
       internal.notifications.queries.canDeliverEventNotification,
       {
         notificationId: removal!.id,
+      }
+    )
+  ).toBe(false);
+
+  expect(
+    await f.t.query(
+      internal.notifications.queries.canDeliverEventNotification,
+      {
+        notificationId: removal!.id,
+        contextFreeRemovalNotice: true,
       }
     )
   ).toBe(true);

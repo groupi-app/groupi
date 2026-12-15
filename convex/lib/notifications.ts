@@ -12,6 +12,10 @@ import {
 } from '../auth';
 import { makeFunctionReference } from 'convex/server';
 import { MAX_ACTIVE_PUSH_DEVICES } from '../pushNotifications/constants';
+import {
+  groupEventRemovalMessage,
+  isGroupEventRemovalNotice,
+} from '../notifications/eventAccess';
 import { scheduleDiscordDm } from '../notifications/discordDm';
 
 /**
@@ -132,6 +136,7 @@ export async function shouldSkipNotification(
  * Avoids redundant event/post/author lookups when sending to multiple recipients.
  */
 interface PreFetchedMessageContext {
+  groupEventRemovalNotice?: boolean;
   groupTitle?: string;
   announcementTitle?: string;
   announcementMessage?: string;
@@ -464,6 +469,7 @@ async function getEnabledEmailsForNotification(
  * Context data for generating notification messages
  */
 export interface NotificationMessageContext {
+  groupEventRemovalNotice?: boolean;
   type: NotificationType;
   groupTitle?: string;
   announcementTitle?: string;
@@ -494,6 +500,7 @@ function getRsvpDisplayText(rsvp: RsvpStatus): string {
 export function getNotificationEmailSubject(
   ctx: NotificationMessageContext
 ): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, groupTitle } = ctx;
   const prefix = eventTitle ? `[${eventTitle}] ` : '';
 
@@ -593,6 +600,7 @@ export function getNotificationEmailSubject(
  * Generate descriptive message for a notification (used in email body and webhooks)
  */
 function getNotificationMessage(ctx: NotificationMessageContext): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, rsvp } = ctx;
   const author = authorName ? `<strong>${authorName}</strong>` : 'Someone';
   const event = eventTitle ? `<strong>${eventTitle}</strong>` : 'an event';
@@ -692,6 +700,7 @@ function getNotificationMessage(ctx: NotificationMessageContext): string {
 function getNotificationMessageMarkdown(
   ctx: NotificationMessageContext
 ): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, rsvp } = ctx;
   const author = authorName ? `**${authorName}**` : 'Someone';
   const event = eventTitle ? `**${eventTitle}**` : 'an event';
@@ -790,6 +799,7 @@ function getNotificationMessageMarkdown(
 export function getNotificationMessagePlain(
   ctx: NotificationMessageContext
 ): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, rsvp } = ctx;
   const author = authorName || 'Someone';
   const event = eventTitle || 'an event';
@@ -1027,6 +1037,7 @@ export async function collectEmailData(
   if (preFetchedCtx) {
     messageContext = {
       type: data.type,
+      groupEventRemovalNotice: preFetchedCtx.groupEventRemovalNotice,
       groupTitle: preFetchedCtx.groupTitle,
       announcementTitle: preFetchedCtx.announcementTitle,
       announcementMessage: preFetchedCtx.announcementMessage,
@@ -1320,6 +1331,7 @@ export async function collectWebhookData(
   if (preFetchedCtx) {
     messageContext = {
       type: data.type,
+      groupEventRemovalNotice: preFetchedCtx.groupEventRemovalNotice,
       groupTitle: preFetchedCtx.groupTitle,
       announcementTitle: preFetchedCtx.announcementTitle,
       announcementMessage: preFetchedCtx.announcementMessage,
@@ -1468,6 +1480,7 @@ async function resolveNotificationMessageContext(
   if (preFetchedCtx) {
     return {
       type: data.type,
+      groupEventRemovalNotice: preFetchedCtx.groupEventRemovalNotice,
       groupTitle: preFetchedCtx.groupTitle,
       announcementTitle: preFetchedCtx.announcementTitle,
       announcementMessage: preFetchedCtx.announcementMessage,
@@ -1663,17 +1676,30 @@ export async function createNotification(
     return notificationId;
   }
 
-  const notificationData = {
-    personId: data.personId,
-    type: data.type,
-    authorId: data.authorId,
-    groupId: data.groupId,
-    groupInviteId: data.groupInviteId,
-    groupApplicationId: data.groupApplicationId,
-    eventId: data.eventId,
-    postId: data.postId,
-    rsvp: data.rsvp,
-  };
+  const groupEventRemovalNotice =
+    data.eventRemovalNotice && data.eventId
+      ? isGroupEventRemovalNotice(data, await ctx.db.get(data.eventId))
+      : false;
+  const messageContext = groupEventRemovalNotice
+    ? {
+        groupEventRemovalNotice: true,
+        notificationUrl: `${process.env.SITE_URL || 'https://groupi.gg'}/notifications`,
+      }
+    : preFetched?.messageContext;
+
+  const notificationRecipient = { personId: data.personId, type: data.type };
+  const notificationData = groupEventRemovalNotice
+    ? notificationRecipient
+    : {
+        ...notificationRecipient,
+        authorId: data.authorId,
+        groupId: data.groupId,
+        groupInviteId: data.groupInviteId,
+        groupApplicationId: data.groupApplicationId,
+        eventId: data.eventId,
+        postId: data.postId,
+        rsvp: data.rsvp,
+      };
 
   if (data.type === 'GROUP_ONBOARDING_REQUIRED' && data.groupId) {
     await ctx.db.insert('groupOnboardingDispatches', {
@@ -1694,7 +1720,7 @@ export async function createNotification(
       ctx,
       notificationId,
       notificationData,
-      preFetched?.messageContext
+      messageContext
     );
     if (pushes.length)
       await ctx.scheduler.runAfter(
@@ -1726,14 +1752,9 @@ export async function createNotification(
   const [emails, webhooks, pushes] = await Promise.all([
     decisionEmail
       ? Promise.resolve([])
-      : collectEmailData(ctx, notificationData, preFetched?.messageContext),
-    collectWebhookData(ctx, notificationData, preFetched?.messageContext),
-    collectPushData(
-      ctx,
-      notificationId,
-      notificationData,
-      preFetched?.messageContext
-    ),
+      : collectEmailData(ctx, notificationData, messageContext),
+    collectWebhookData(ctx, notificationData, messageContext),
+    collectPushData(ctx, notificationId, notificationData, messageContext),
     scheduleDiscordDm(
       ctx,
       notificationId,
@@ -1750,6 +1771,7 @@ export async function createNotification(
       emails,
       webhooks,
       ...(data.eventId ? { notificationId } : {}),
+      ...(groupEventRemovalNotice ? { contextFreeRemovalNotice: true } : {}),
     });
   }
 

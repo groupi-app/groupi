@@ -11,7 +11,7 @@ const resendApiKey = process.env.RESEND_API_KEY;
 const resendClient = resendApiKey ? new Resend(resendApiKey) : null;
 const canDeliverEventNotification = makeFunctionReference<
   'query',
-  { notificationId: Id<'notifications'> },
+  { notificationId: Id<'notifications'>; contextFreeRemovalNotice?: boolean },
   boolean
 >('notifications/queries:canDeliverEventNotification');
 
@@ -22,6 +22,7 @@ const canDeliverEventNotification = makeFunctionReference<
 export const sendExternalNotifications = internalAction({
   args: {
     notificationId: v.optional(v.id('notifications')),
+    contextFreeRemovalNotice: v.optional(v.boolean()),
     emails: v.array(
       v.object({
         to: v.string(),
@@ -37,10 +38,16 @@ export const sendExternalNotifications = internalAction({
       })
     ),
   },
-  handler: async (ctx, { emails, webhooks, notificationId }) => {
+  handler: async (
+    ctx,
+    { emails, webhooks, notificationId, contextFreeRemovalNotice }
+  ) => {
     const canDeliver = () =>
       notificationId
-        ? ctx.runQuery(canDeliverEventNotification, { notificationId })
+        ? ctx.runQuery(canDeliverEventNotification, {
+            notificationId,
+            contextFreeRemovalNotice,
+          })
         : Promise.resolve(true);
     const results = {
       emailsSent: 0,

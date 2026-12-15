@@ -5,6 +5,7 @@ export interface NotificationPresentationInput
     Doc<'notifications'>,
     'type' | 'eventId' | 'postId' | 'rsvp' | 'groupId'
   > {
+  groupEventRemovalNotice?: boolean;
   group?: { id: Id<'groups'>; title: string } | null;
   groupAnnouncement?: { title: string; message: string } | null;
   groupInvite?: {
@@ -35,6 +36,8 @@ function getAuthorName(notification: NotificationPresentationInput) {
 export function getNotificationMessage(
   notification: NotificationPresentationInput
 ) {
+  if (notification.groupEventRemovalNotice)
+    return 'You were removed from a Group Event';
   const authorName = getAuthorName(notification);
   const eventTitle =
     notification.group?.title ?? notification.event?.title ?? 'an event';
@@ -120,6 +123,7 @@ export function getNotificationMessage(
 export function getNotificationDestination(
   notification: NotificationPresentationInput
 ): string | null {
+  if (notification.groupEventRemovalNotice) return null;
   if (notification.type === 'GROUP_DISCORD_SYNC_BLOCKED') {
     if (notification.group)
       return `/groups/${notification.group.id}/settings/addons`;
