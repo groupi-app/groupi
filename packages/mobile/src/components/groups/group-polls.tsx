@@ -11,6 +11,7 @@ import { ConvexError } from 'convex/values';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useGlobalUser } from '@/context/global-user-context';
 import * as hooks from '@/hooks/use-group-polls';
 
 import { GroupPageControls } from './group-page-controls';
@@ -469,12 +470,13 @@ function AnswerLoader({
   inline?: boolean;
 }) {
   const poll = hooks.usePoll({ toolId });
-  if (!poll) return <Text>Loading poll…</Text>;
+  const { activeSessionId } = useGlobalUser();
+  if (!activeSessionId || !poll) return <Text>Loading poll…</Text>;
   if (!belongsToOwner(poll, groupId))
     return <Text>Poll belongs to another context.</Text>;
   return (
     <PollVotes
-      key={`${poll._id}-${poll.version}`}
+      key={`${activeSessionId}-${poll._id}-${poll.version}`}
       groupId={groupId}
       poll={poll}
       inline={inline}
@@ -491,6 +493,7 @@ function PollVotes({
   inline: boolean;
 }) {
   const router = useToolRouter();
+  const { isCurrentSession } = useGlobalUser();
   const submit = hooks.useSubmitPollVote();
   const remove = hooks.useRemovePollVote();
   const mounted = useRef(false);
@@ -527,7 +530,8 @@ function PollVotes({
     setStatus('saving');
     setMessage('');
     try {
-      while (mounted.current && (attempt.current || queued.current)) {
+      while (attempt.current || queued.current) {
+        if (!isCurrentSession()) return;
         if (!attempt.current && queued.current) {
           attempt.current = {
             selections: queued.current,

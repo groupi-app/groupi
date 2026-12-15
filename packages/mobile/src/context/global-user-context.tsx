@@ -1,6 +1,9 @@
 import {
   createContext,
   useContext,
+  useCallback,
+  useLayoutEffect,
+  useRef,
   ReactNode,
   useMemo,
   useEffect,
@@ -29,6 +32,8 @@ interface GlobalUserContextValue {
   needsOnboarding: boolean | null | undefined;
   session: { user: { id: string } } | null;
   isSessionPending: boolean;
+  activeSessionId: string | undefined;
+  isCurrentSession: () => boolean;
   isConvexAuthenticated: boolean;
   isConvexAuthLoading: boolean;
   isLoading: boolean;
@@ -70,6 +75,21 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
   } = useConvexAuth();
 
   const isActive = useIsAppActive();
+
+  // A queued write can outlive a screen, but must never follow a user
+  // into a different session on the same Convex client.
+  const sessionId = isConvexAuthenticated ? session?.session?.id : undefined;
+  const activeSession = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    activeSession.current = sessionId;
+    return () => {
+      activeSession.current = undefined;
+    };
+  }, [sessionId]);
+  const isCurrentSession = useCallback(
+    () => !!sessionId && activeSession.current === sessionId,
+    [sessionId]
+  );
 
   // Cache query results in state to avoid ref-during-render lint errors
   const [cachedUserAndPerson, setCachedUserAndPerson] =
@@ -145,6 +165,8 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
       needsOnboarding,
       session: session as { user: { id: string } } | null,
       isSessionPending,
+      activeSessionId: sessionId,
+      isCurrentSession,
       isConvexAuthenticated,
       isConvexAuthLoading,
       isLoading,
@@ -157,7 +179,9 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
       userAndPerson,
       needsOnboarding,
       session,
+      sessionId,
       isSessionPending,
+      isCurrentSession,
       isConvexAuthenticated,
       isConvexAuthLoading,
       isLoading,

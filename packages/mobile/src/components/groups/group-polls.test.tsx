@@ -278,6 +278,41 @@ it('supports native checkbox multi selection', async () => {
   );
   await act(async () => m.unmount());
 });
+it.each(['same', 'signed out', 'replaced'])(
+  'drains the latest vote after navigation only for the original session (%s)',
+  async state => {
+    let finish!: (result: { revision: number }) => void;
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const m = await mount(PollScreen);
+    await press(m, 'Vote Books');
+    await press(m, 'Vote Films');
+    expect(network.mutation).toHaveBeenCalledTimes(1);
+    network.authenticated = state !== 'signed out';
+    if (state === 'replaced') session.session.id = 'another-session';
+    await act(async () => m.update(screen(() => null)));
+    await act(async () => finish({ revision: 1 }));
+    await act(async () => m.unmount());
+    network.authenticated = true;
+    session.session.id = 'session-123';
+    expect(network.mutation).toHaveBeenCalledTimes(state === 'same' ? 2 : 1);
+    if (state === 'same') {
+      expect(network.mutation).toHaveBeenLastCalledWith(
+        'groupPolls/mutations:submitVote',
+        {
+          toolId: 'tool-123',
+          version: 3,
+          expectedRevision: 1,
+          selections: ['film'],
+        }
+      );
+    }
+  }
+);
 it('serializes a delayed vote and retries with the original revision before saving the latest choices', async () => {
   network.mode = 'MULTIPLE';
   let rejectVote!: (error: Error) => void;
