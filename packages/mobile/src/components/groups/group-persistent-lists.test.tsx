@@ -23,7 +23,11 @@ const renderer = require(
 ) as { create: (element: ReactNode) => Mounted };
 const network = vi.hoisted(() => ({
   authenticated: true,
+  event: false,
+  canAdd: true,
+  hasEntries: true,
   member: true,
+  listType: 'CHECKLIST' as 'CHECKLIST' | 'SIMPLE' | 'BRING',
   manager: true,
   moderator: false,
   targetRole: 'MEMBER',
@@ -62,7 +66,11 @@ vi.mock('expo-router', () => ({
     back: vi.fn(),
     canGoBack: () => true,
   },
-  useLocalSearchParams: () => ({ groupId: 'group-123', toolId: 'tool-123' }),
+  useLocalSearchParams: () => ({
+    groupId: 'group-123',
+    eventId: 'event-123',
+    toolId: 'tool-123',
+  }),
 }));
 const session = { user: { id: 'user-123' }, session: { id: 'session-123' } };
 const profile = { user: session.user, person: { _id: 'person-123' } };
@@ -104,6 +112,12 @@ vi.mock('../../lib/convex', () => ({
 }));
 
 function result(name: string, _args: Record<string, unknown>) {
+  if (name === 'eventContent/queries:getContext')
+    return {
+      title: 'Reading night',
+      canManage: network.manager,
+      canCreate: true,
+    };
   if (name === 'groups/queries:getGroup')
     return network.member
       ? {
@@ -127,12 +141,17 @@ function result(name: string, _args: Record<string, unknown>) {
   )
     return {
       _id: 'tool-123',
-      groupId: 'group-123',
+      ...(network.event ? { eventId: 'event-123' } : { groupId: 'group-123' }),
       kind: 'LIST',
       title: 'Reading suggestions',
       description: 'Books',
       resultsVisibility: network.ownInvite ? 'MANAGERS' : 'MEMBERS',
       version: 3,
+      listType: network.listType,
+      canAdd: network.canAdd,
+      hasEntries: network.hasEntries,
+      canConfigure: network.manager,
+      canDelete: network.manager,
       canManage: network.manager,
     };
   if (name === 'groupLists/queries:listLists')
@@ -141,6 +160,17 @@ function result(name: string, _args: Record<string, unknown>) {
       isDone: false,
       continueCursor: 'next',
     };
+  if (name === 'groupLists/queries:listBringClaims')
+    return [
+      {
+        entryId: 'entry-123',
+        totalClaimed: 1,
+        myQuantity: 1,
+        myRevision: 2,
+        claimants: [{ personId: 'person-123', name: 'Sam', quantity: 1 }],
+        hasMoreClaimants: false,
+      },
+    ];
   if (
     name === 'groupLists/queries:listEntries' ||
     name === 'groupLists/queries:getOwnEntries'
@@ -155,6 +185,10 @@ function result(name: string, _args: Record<string, unknown>) {
           listTitle: 'Saved title',
           text: 'Dune',
           completed: false,
+          canComplete: network.listType === 'CHECKLIST',
+          quantity: network.listType === 'BRING' ? 3 : undefined,
+          claimedQuantity: network.listType === 'BRING' ? 1 : undefined,
+          addedByName: 'Sam',
           revision: 4,
           canEdit:
             name === 'groupLists/queries:listEntries' &&
@@ -177,6 +211,7 @@ import { GlobalUserProvider } from '../../context/global-user-context';
 import ListScreen, {
   ErrorBoundary as ListErrorBoundary,
 } from '../../../app/groups/[groupId]/lists/[toolId]';
+import EventListScreen from '../../../app/event/[eventId]/lists/[toolId]/index';
 import OwnScreen from '../../../app/groups/[groupId]/lists/[toolId]/own';
 import ManageScreen from '../../../app/groups/[groupId]/lists/[toolId]/manage';
 import CreateScreen from '../../../app/groups/[groupId]/lists/create';
@@ -233,7 +268,11 @@ function control(mounted: Mounted, label: string, type = 'Pressable') {
 }
 beforeEach(() => {
   network.formEditable = true;
+  network.event = false;
+  network.canAdd = true;
+  network.hasEntries = true;
   network.member = true;
+  network.listType = 'CHECKLIST';
   network.manager = true;
   network.moderator = false;
   network.enabled = true;
@@ -286,18 +325,105 @@ it('preserves the frozen request and body for an uncertain retry', async () => {
   await press(mounted, 'Retry saved list entry');
   expect(network.mutation.mock.calls[1]).toEqual(first);
 });
-it('edits text and completion with the current entry revision', async () => {
+it('retries the same Bring quantity and revision after an uncertain result', async () => {
+  network.listType = 'BRING';
+  network.ownInvite = false;
+  const mounted = await mount();
+  expect(control(mounted, 'Completed: Dune')).toBeUndefined();
+  network.mutation.mockRejectedValueOnce(new Error('Connection lost'));
+  await press(mounted, 'Claim more Dune');
+  expect(network.mutation).toHaveBeenLastCalledWith(
+    'groupLists/mutations:setBringClaim',
+    {
+      toolId: 'tool-123',
+      entryId: 'entry-123',
+      version: 3,
+      expectedClaimRevision: 2,
+      quantity: 2,
+    }
+  );
+  const first = network.mutation.mock.calls[0];
+  network.mutation.mockResolvedValueOnce({
+    quantity: 2,
+    revision: 3,
+    totalClaimed: 2,
+  });
+  await press(mounted, 'Retry claim for Dune');
+  expect(network.mutation.mock.calls[1]).toEqual(first);
+  network.mutation.mockResolvedValueOnce({
+    quantity: 0,
+    revision: 4,
+    totalClaimed: 0,
+  });
+  await press(mounted, 'Release claim for Dune');
+  expect(network.mutation).toHaveBeenLastCalledWith(
+    'groupLists/mutations:setBringClaim',
+    {
+      toolId: 'tool-123',
+      entryId: 'entry-123',
+      version: 3,
+      expectedClaimRevision: 3,
+      quantity: 0,
+    }
+  );
+});
+it.each(['SIMPLE', 'CHECKLIST', 'BRING'] as const)(
+  'renders a web-authored %s list at the native Event route',
+  async listType => {
+    network.event = true;
+    network.listType = listType;
+    network.ownInvite = false;
+    network.canAdd = false;
+    const mounted = await mount(EventListScreen);
+    expect(control(mounted, 'New list entry', 'TextInput')).toBeUndefined();
+    expect(Boolean(control(mounted, 'Completed: Dune'))).toBe(
+      listType === 'CHECKLIST'
+    );
+    expect(Boolean(control(mounted, 'Claim more Dune'))).toBe(
+      listType === 'BRING'
+    );
+    expect(
+      network.watches.mock.calls.some(
+        ([name]) => name === 'groups/queries:getGroup'
+      )
+    ).toBe(false);
+    await press(mounted, 'Manage list');
+    expect(network.push).toHaveBeenCalledWith(
+      '/event/event-123/lists/tool-123/manage'
+    );
+  }
+);
+
+it('keeps the Bring conversion unavailable when the existing list has entries', async () => {
+  network.ownInvite = false;
+  const mounted = await mount(ManageScreen);
+  await press(mounted, 'List settings');
+  expect(control(mounted, 'Bring list').props.disabled).toBe(true);
+});
+
+it('adds and retries a Bring item with the original requested quantity', async () => {
+  network.listType = 'BRING';
+  network.ownInvite = false;
+  const mounted = await mount();
+  await type(mounted, 'New list entry', 'Water');
+  await type(mounted, 'Quantity needed', '12');
+  network.mutation.mockRejectedValueOnce(new Error('Connection lost'));
+  await press(mounted, 'Add list entry');
+  const first = network.mutation.mock.calls[0];
+  expect(first).toEqual([
+    'groupLists/mutations:addEntry',
+    expect.objectContaining({ text: 'Water', quantity: 12 }),
+  ]);
+  expect(control(mounted, 'Quantity needed', 'TextInput').props.editable).toBe(
+    false
+  );
+  await press(mounted, 'Retry saved list entry');
+  expect(network.mutation.mock.calls[1]).toEqual(first);
+});
+it('edits text without changing completion with the current entry revision', async () => {
   network.manager = false;
   const mounted = await mount();
   await type(mounted, 'Edit entry Dune', 'Dune revised');
-  expect(control(mounted, 'Completed: Dune').props.role).toBe('checkbox');
-  expect(
-    control(mounted, 'Completed: Dune').props.accessibilityState
-  ).toMatchObject({ checked: false });
-  await press(mounted, 'Completed: Dune');
-  expect(
-    control(mounted, 'Completed: Dune').props.accessibilityState
-  ).toMatchObject({ checked: true });
   await press(mounted, 'Save entry Dune');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupLists/mutations:editEntry',
@@ -306,8 +432,19 @@ it('edits text and completion with the current entry revision', async () => {
       version: 3,
       expectedRevision: 4,
       text: 'Dune revised',
-      completed: true,
+      completed: false,
     }
+  );
+});
+it('completes another member’s checklist entry independently of text editing', async () => {
+  network.manager = false;
+  network.ownInvite = false;
+  const mounted = await mount();
+  expect(control(mounted, 'Edit entry Dune', 'TextInput')).toBeUndefined();
+  await press(mounted, 'Completed: Dune');
+  expect(network.mutation).toHaveBeenCalledWith(
+    'groupLists/mutations:setEntryCompleted',
+    { entryId: 'entry-123', version: 3, expectedRevision: 4, completed: true }
   );
 });
 it('ordinary members cannot edit or remove another or anonymous contribution', async () => {
@@ -369,7 +506,15 @@ it('disabled ordinary content stays unmounted while eligible managers can config
   await press(mounted, 'Save list');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupLists/mutations:configureList',
-    { toolId: 'tool-123', version: 3, title: 'Renamed', description: 'Books' }
+    {
+      toolId: 'tool-123',
+      version: 3,
+      title: 'Renamed',
+      description: 'Books',
+      listType: 'CHECKLIST',
+      addPolicy: 'PARTICIPANTS',
+      completionPolicy: 'PARTICIPANTS',
+    }
   );
 });
 it('required onboarding blocks manager content and configuration without blocking narrow owner policy', async () => {
@@ -388,17 +533,21 @@ it('required onboarding blocks manager content and configuration without blockin
     { groupId: 'group-123', enabled: false, creation: 'MEMBERS' }
   );
 });
-it('creates a templated list with disclosed immutable visibility', async () => {
+it('creates a simple list with disclosed immutable visibility', async () => {
   network.mutation.mockResolvedValue('tool-created');
   const mounted = await mount(CreateScreen);
-  await press(mounted, 'Use list template Reading suggestions');
+  await type(mounted, 'List title', 'Reading suggestions');
+  await press(mounted, 'List settings');
+  await press(mounted, 'Simple list');
   await press(mounted, 'List visible to managers');
+  await press(mounted, 'Done');
   await press(mounted, 'Save list');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupLists/mutations:createList',
     expect.objectContaining({
       groupId: 'group-123',
       title: 'Reading suggestions',
+      listType: 'SIMPLE',
       resultsVisibility: 'MANAGERS',
     })
   );
@@ -496,7 +645,15 @@ it('keeps configuration visibility immutable and reports a stale-version conflic
   await press(mounted, 'Save list');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupLists/mutations:configureList',
-    { toolId: 'tool-123', version: 3, title: 'Renamed', description: 'Books' }
+    {
+      toolId: 'tool-123',
+      version: 3,
+      title: 'Renamed',
+      description: 'Books',
+      listType: 'CHECKLIST',
+      addPolicy: 'PARTICIPANTS',
+      completionPolicy: 'PARTICIPANTS',
+    }
   );
   expect(
     mounted.root.findAll(node => node.props.accessibilityRole === 'alert')
