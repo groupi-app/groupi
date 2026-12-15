@@ -46,7 +46,7 @@ const outputStem = responsive
             : 'verification-components-browser';
 const evidence = {
   fixture: responsive
-    ? 'Actual production UnifiedInviteDialog and add-on ConditionRow with application CSS; isolated Convex and Next boundaries'
+    ? 'Actual production UnifiedInviteDialog and add-on BuilderPage with application CSS; isolated Convex and Next boundaries'
     : 'Actual production Settings, UnifiedInviteDialog, NavigationGuardProvider, Radix controls and Zustand store; isolated reactive Convex and Next boundaries; no server/auth/external network',
   assertions: [],
   errors: [],
@@ -925,6 +925,99 @@ async function inspectLegacyHistory(page) {
     'Unattributed hash entry is created through actual location.hash navigation, analogous to address-bar/manual fragment changes; headless browser address-bar input itself was not automated. No history entry was overwritten to restore the URL.'
   );
 }
+async function inspectResponsive(page) {
+  for (const width of [320, 375, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(origin);
+    await page.evaluate(() => window.componentFixture.mount('invite'));
+    await page.getByRole('button', { name: 'Open invitation fixture' }).click();
+    await page.getByRole('dialog').evaluate(async el => {
+      await Promise.all(
+        el
+          .getAnimations({ subtree: true })
+          .filter(a => a.effect.getTiming().iterations !== Infinity)
+          .map(a => a.finished.catch(() => {}))
+      );
+    });
+    for (const name of ['Link', 'Email', 'Username', 'From list']) {
+      const tab = page.getByRole('tab', { name, exact: true });
+      const label = tab.getByText(name, { exact: true });
+      await expect(label).toBeVisible();
+      const fit = await label.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const tab = el.closest('[role=tab]').getBoundingClientRect();
+        const dialog = el.closest('[role=dialog]').getBoundingClientRect();
+        return {
+          left: r.left,
+          right: r.right,
+          lower: Math.max(0, tab.left, dialog.left),
+          upper: Math.min(innerWidth, tab.right, dialog.right),
+          width: r.width,
+          scroll: el.scrollWidth,
+        };
+      });
+      expect(
+        fit.left >= fit.lower &&
+          fit.right <= fit.upper &&
+          fit.width + 1 >= fit.scroll,
+        `${name} label fits at ${width}px`
+      ).toBe(true);
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+    }
+    await page.screenshot({
+      path: join(outputRoot, 'responsive-invitations-' + width + '.png'),
+    });
+    await page.evaluate(() => window.componentFixture.mountCondition());
+    await page.getByText(/^Automations/).click();
+    const remove = page.getByRole('button', { name: 'Remove condition' });
+    const row = remove.locator('..');
+    const field = row.getByRole('combobox').nth(0);
+    const operator = row.getByRole('combobox').nth(1);
+    await field.click();
+    await page.getByRole('option', { name: /A much longer/ }).click();
+    await operator.click();
+    await page
+      .getByRole('option', { name: 'does not equal', exact: true })
+      .click();
+    const value = row.getByPlaceholder('Value');
+    await expect(operator).toHaveText('does not equal');
+    await value.click();
+    await value.pressSequentially('example');
+    await expect(value).toHaveValue('example');
+    const bounds = await row.evaluate(el => {
+      const parent = el.getBoundingClientRect();
+      return Array.from(
+        el.querySelectorAll(
+          '[role=combobox],input,[aria-label="Remove condition"]'
+        )
+      ).map(control => {
+        const r = control.getBoundingClientRect();
+        return (
+          r.left >= Math.max(0, parent.left) &&
+          r.right <= Math.min(innerWidth, parent.right) &&
+          r.width > 0
+        );
+      });
+    });
+    expect(bounds, `condition controls fit at ${width}px`).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    await page.screenshot({
+      path: join(outputRoot, 'responsive-condition-' + width + '.png'),
+    });
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+    evidence.assertions.push(
+      width +
+        'px: invitation labels fit and select; condition field, operator, value and remove usable'
+    );
+  }
+}
+
 const result = await esbuild.build({
   entryPoints: [join(fixtureRoot, 'component-entry.tsx')],
   bundle: true,
@@ -934,7 +1027,7 @@ const result = await esbuild.build({
   jsx: 'automatic',
   absWorkingDir: webRoot,
   tsconfig: join(webRoot, 'tsconfig.json'),
-  define: { 'process.env.NODE_ENV': '"development"' },
+  define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
   nodePaths: [join(webRoot, 'node_modules')],
   plugins: [
     {
@@ -1040,89 +1133,7 @@ try {
     expect(audit.violations).toEqual([]);
   };
   if (responsive) {
-    for (const width of [320, 375, 430]) {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(origin);
-      await page.evaluate(() => window.componentFixture.mount('invite'));
-      await page
-        .getByRole('button', { name: 'Open invitation fixture' })
-        .click();
-      await page.getByRole('dialog').evaluate(async el => {
-        await Promise.all(
-          el
-            .getAnimations({ subtree: true })
-            .filter(a => a.effect.getTiming().iterations !== Infinity)
-            .map(a => a.finished.catch(() => {}))
-        );
-      });
-      for (const name of ['Link', 'Email', 'Username', 'From list']) {
-        const tab = page.getByRole('tab', { name, exact: true });
-        const label = tab.getByText(name, { exact: true });
-        await expect(label).toBeVisible();
-        const fit = await label.evaluate(el => {
-          const r = el.getBoundingClientRect();
-          const tab = el.closest('[role=tab]').getBoundingClientRect();
-          const dialog = el.closest('[role=dialog]').getBoundingClientRect();
-          return {
-            left: r.left,
-            right: r.right,
-            lower: Math.max(0, tab.left, dialog.left),
-            upper: Math.min(innerWidth, tab.right, dialog.right),
-            width: r.width,
-            scroll: el.scrollWidth,
-          };
-        });
-        expect(
-          fit.left >= fit.lower &&
-            fit.right <= fit.upper &&
-            fit.width + 1 >= fit.scroll
-        ).toBe(true);
-        await tab.click();
-        await expect(tab).toHaveAttribute('aria-selected', 'true');
-      }
-      await page.screenshot({
-        path: join(outputRoot, 'responsive-invitations-' + width + '.png'),
-      });
-      await page.evaluate(() => window.componentFixture.mountCondition());
-      const row = page.locator('[data-condition]');
-      const field = row.getByRole('combobox').nth(0);
-      const operator = row.getByRole('combobox').nth(1);
-      await field.click();
-      await page.getByRole('option', { name: /A much longer/ }).click();
-      await operator.click();
-      await page
-        .getByRole('option', { name: 'does not equal', exact: true })
-        .click();
-      const value = row.getByPlaceholder('Value');
-      await expect(operator).toHaveText('does not equal');
-      await value.click();
-      await value.pressSequentially('example');
-      await expect(value).toHaveValue('example');
-      const remove = row.getByRole('button', { name: 'Remove condition' });
-      const bounds = await row.evaluate(el => {
-        const parent = el.getBoundingClientRect();
-        return Array.from(
-          el.querySelectorAll(
-            '[role=combobox],input,[aria-label="Remove condition"]'
-          )
-        ).map(control => {
-          const r = control.getBoundingClientRect();
-          return (
-            r.left >= parent.left && r.right <= parent.right && r.width > 0
-          );
-        });
-      });
-      expect(bounds).toEqual([true, true, true, true]);
-      await page.screenshot({
-        path: join(outputRoot, 'responsive-condition-' + width + '.png'),
-      });
-      await remove.click();
-      await expect(remove).toHaveCount(0);
-      evidence.assertions.push(
-        width +
-          'px: invitation labels fit and select; condition field, operator, value and remove usable'
-      );
-    }
+    await inspectResponsive(page);
   } else if (unknownDiscard) {
     await inspectUnknownDiscard(page);
   } else if (bootstrapGap) {
