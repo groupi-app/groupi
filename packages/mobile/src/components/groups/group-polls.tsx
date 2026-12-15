@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View, TextInput } from 'react-native';
 import {
   useToolRouter,
@@ -7,7 +7,7 @@ import {
   type ContentOwnerId,
 } from '../content/event-tool-scope';
 import type { Id } from 'convex/_generated/dataModel';
-import { GROUP_POLL_TEMPLATES } from '@groupi/shared/utils';
+import { ConvexError } from 'convex/values';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -272,23 +272,6 @@ function PollEditor({
   }
   return (
     <View className='gap-3'>
-      {!poll
-        ? GROUP_POLL_TEMPLATES.map(template => (
-            <Button
-              key={template.id}
-              disabled={busy}
-              accessibilityLabel={`Use poll template ${template.title}`}
-              onPress={() => {
-                setTitle(template.title);
-                setDescription(template.description);
-                setOptions(template.options.map(o => ({ ...o })));
-                setMode(template.mode);
-              }}
-            >
-              {template.title}
-            </Button>
-          ))
-        : null}
       <TextInput
         className='rounded-input border border-border p-3 text-foreground'
         accessibilityLabel='Poll title'
@@ -461,21 +444,10 @@ export function GroupOrdinaryPoll({
   groupId: GroupId;
   toolId: ToolId;
 }) {
-  const router = useToolRouter();
   return (
-    <View className='gap-3'>
-      <Button
-        accessibilityLabel='My poll vote history'
-        onPress={() =>
-          router.push(`/groups/${groupId}/polls/${toolId}/history`)
-        }
-      >
-        My saved vote history
-      </Button>
-      <OrdinaryPollGate groupId={groupId}>
-        <AnswerLoader groupId={groupId} toolId={toolId} />
-      </OrdinaryPollGate>
-    </View>
+    <OrdinaryPollGate groupId={groupId}>
+      <AnswerLoader groupId={groupId} toolId={toolId} />
+    </OrdinaryPollGate>
   );
 }
 export function InlineGroupPollVote({
@@ -502,7 +474,7 @@ function AnswerLoader({
     return <Text>Poll belongs to another context.</Text>;
   return (
     <PollVotes
-      key={`${poll.version}-${poll.voteRevision}`}
+      key={`${poll._id}-${poll.version}`}
       groupId={groupId}
       poll={poll}
       inline={inline}
@@ -521,43 +493,146 @@ function PollVotes({
   const router = useToolRouter();
   const submit = hooks.useSubmitPollVote();
   const remove = hooks.useRemovePollVote();
-  const [selections, setSelections] = useState(poll.selections);
-  const [busy, setBusy] = useState(false);
+  const mounted = useRef(false);
+  const queued = useRef<string[] | null>(null);
+  const attempt = useRef<{
+    selections: string[];
+    expectedRevision: number;
+  } | null>(null);
+  const running = useRef(false);
+  const receipt = useRef<{ selections: string[]; revision: number } | null>(
+    null
+  );
+  const [confirmed, setConfirmed] = useState<typeof receipt.current>(null);
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [status, setStatus] = useState<
+    'idle' | 'saving' | 'retry' | 'conflict'
+  >('idle');
+  const [removing, setRemoving] = useState(false);
   const [message, setMessage] = useState('');
-  async function run(action: () => Promise<unknown>, success: string) {
-    setBusy(true);
+  const selections =
+    draft ??
+    (confirmed && confirmed.revision > poll.voteRevision
+      ? confirmed.selections
+      : poll.selections);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function drain() {
+    if (running.current) return;
+    running.current = true;
+    setStatus('saving');
+    setMessage('');
     try {
-      await action();
-      setMessage(success);
+      while (mounted.current && (attempt.current || queued.current)) {
+        if (!attempt.current && queued.current) {
+          attempt.current = {
+            selections: queued.current,
+            expectedRevision: Math.max(
+              poll.voteRevision,
+              receipt.current?.revision ?? 0
+            ),
+          };
+          queued.current = null;
+        }
+        const write = attempt.current!;
+        const { revision } = await submit({
+          toolId: poll._id,
+          version: poll.version,
+          ...write,
+        });
+        receipt.current = { revision, selections: write.selections };
+        attempt.current = null;
+      }
+      if (mounted.current) {
+        setConfirmed(receipt.current);
+        setDraft(null);
+        setStatus('idle');
+        setMessage('Vote saved.');
+      }
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Could not save vote.'
-      );
+      if (!mounted.current) return;
+      if (error instanceof ConvexError && error.data?.code === 'CONFLICT') {
+        attempt.current = null;
+        queued.current = null;
+        setConfirmed(receipt.current);
+        setDraft(null);
+        setStatus('conflict');
+        setMessage(
+          'Your saved vote changed. Review your choices and try again.'
+        );
+      } else {
+        setStatus('retry');
+        setMessage('Vote could not be saved.');
+      }
     } finally {
-      setBusy(false);
+      running.current = false;
     }
+  }
+
+  function removeSelection() {
+    showConfirmDialog({
+      title: 'Remove your vote?',
+      message: 'This deletes your saved vote and its history.',
+      destructive: true,
+      onConfirm: async () => {
+        if (running.current || attempt.current || !mounted.current) return;
+        const expectedRevision = Math.max(
+          poll.voteRevision,
+          receipt.current?.revision ?? 0
+        );
+        setRemoving(true);
+        try {
+          await remove({ toolId: poll._id, expectedRevision });
+          receipt.current = { revision: expectedRevision + 1, selections: [] };
+          setConfirmed(receipt.current);
+          setMessage('Vote removed.');
+        } catch {
+          setMessage(
+            'Vote could not be removed. Review your vote and try again.'
+          );
+        } finally {
+          setRemoving(false);
+        }
+      },
+    });
+  }
+
+  function choose(id: string) {
+    const current = queued.current ?? attempt.current?.selections ?? selections;
+    const selected = current.includes(id);
+    if (poll.mode === 'SINGLE' && selected) return;
+    const next =
+      poll.mode === 'SINGLE'
+        ? [id]
+        : selected
+          ? current.filter(value => value !== id)
+          : [...current, id];
+    if (next.length === 0) {
+      if (!running.current && !attempt.current) removeSelection();
+      return;
+    }
+    queued.current = next;
+    setDraft(next);
+    if (!attempt.current) void drain();
   }
   return (
     <View className='gap-3'>
       {!inline ? (
         <>
           <Text accessibilityRole='header'>{poll.title}</Text>
-          <Text>
-            Polls do not choose Event dates or change RSVP. Votes save one
-            latest selection; editing uses the current revision. If choices or
-            voting rules change, review the new choices before voting again.
-          </Text>
           <Text>{poll.description}</Text>
         </>
       ) : null}
       <Text>
-        {inline
-          ? poll.resultsVisibility === 'MANAGERS'
-            ? 'Your vote is visible to you and eligible managers.'
-            : 'Your vote is visible to eligible members.'
-          : poll.resultsVisibility === 'MANAGERS'
-            ? 'Private votes are visible to you and current eligible managers. Leaving or being removed from this context retains your saved vote with your author identity and private snapshots. Explicitly removing your vote clears its selections and private history. Account deletion purges your private votes and history.'
-            : 'Shared votes are visible to current eligible members. Leaving or being removed from this context retains your saved vote with your author identity and private snapshots. Explicitly removing your vote clears its selections and private history. Account deletion preserves shared latest votes anonymously and purges private history.'}
+        {poll.resultsVisibility === 'MANAGERS'
+          ? 'Your vote is visible to you and eligible managers.'
+          : 'Your vote is visible to eligible members.'}
       </Text>
       <Text>
         {poll.mode === 'SINGLE'
@@ -572,75 +647,34 @@ function PollVotes({
           accessibilityRole={poll.mode === 'SINGLE' ? 'radio' : 'checkbox'}
           accessibilityState={{
             checked: selections.includes(option.id),
-            disabled: busy,
+            disabled: removing,
           }}
-          disabled={busy}
+          disabled={removing}
           variant={selections.includes(option.id) ? 'default' : 'outline'}
-          onPress={() =>
-            setSelections(
-              poll.mode === 'SINGLE'
-                ? [option.id]
-                : selections.includes(option.id)
-                  ? selections.filter(id => id !== option.id)
-                  : [...selections, option.id]
-            )
-          }
+          onPress={() => choose(option.id)}
         >
           {option.label}
         </Button>
       ))}
-      <Button
-        accessibilityLabel='Save poll votes'
-        disabled={busy}
-        accessibilityState={{ busy, disabled: busy }}
-        onPress={() =>
-          run(
-            () =>
-              submit({
-                toolId: poll._id,
-                version: poll.version,
-                expectedRevision: poll.voteRevision,
-                selections,
-              }),
-            'Votes saved.'
-          )
-        }
-      >
-        Save votes
-      </Button>
+      {status === 'saving' ? (
+        <Text accessibilityLiveRegion='polite'>Saving vote…</Text>
+      ) : null}
+      {status === 'retry' ? (
+        <Button
+          accessibilityLabel='Retry vote'
+          variant='outline'
+          onPress={() => void drain()}
+        >
+          Retry vote
+        </Button>
+      ) : null}
       {!inline && poll.savedVersion !== null ? (
-        <>
-          <Text>
-            Saved definitions from version {poll.savedVersion}. Your original
-            choices remain in private history; historical votes do not count
-            under a changed rule.
-          </Text>
-          {poll.savedOptions.map(q => (
-            <Text key={q.id}>{q.label}</Text>
-          ))}
-          <Button
-            accessibilityLabel='Remove my poll vote'
-            disabled={busy}
-            onPress={() =>
-              showConfirmDialog({
-                title: 'Remove your vote?',
-                message: 'This deletes your saved vote and its history.',
-                destructive: true,
-                onConfirm: () =>
-                  void run(
-                    () =>
-                      remove({
-                        toolId: poll._id,
-                        expectedRevision: poll.voteRevision,
-                      }),
-                    'Vote removed.'
-                  ),
-              })
-            }
-          >
-            Remove my vote
-          </Button>
-        </>
+        <Button
+          disabled={removing || status === 'saving' || status === 'retry'}
+          onPress={removeSelection}
+        >
+          Remove my vote
+        </Button>
       ) : null}
       {!inline && poll.canManage ? (
         <Button

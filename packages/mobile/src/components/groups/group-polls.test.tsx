@@ -48,6 +48,10 @@ const network = vi.hoisted(() => ({
   replace: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: vi.fn() }),
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
 vi.unmock('react');
 vi.unmock('convex/react');
 vi.unmock('convex/_generated/api');
@@ -234,7 +238,7 @@ beforeEach(() => {
   network.requiredOnboarding = false;
   network.enabled = true;
   network.mutation.mockReset();
-  network.mutation.mockResolvedValue('tool-created');
+  network.mutation.mockResolvedValue({ revision: 1 });
   network.watches.mockClear();
   setToastAdapter({
     show: vi.fn(),
@@ -248,13 +252,13 @@ it('submits single stable choice through native production radio and actual prov
   expect(control(m, 'Vote Books').props.role).toBe('radio');
   await press(m, 'Vote Books');
   await press(m, 'Vote Films');
-  await press(m, 'Save poll votes');
+  expect(control(m, 'Save poll votes')).toBeUndefined();
   expect(network.mutation).toHaveBeenCalledWith(
     'groupPolls/mutations:submitVote',
     {
       toolId: 'tool-123',
       version: 3,
-      expectedRevision: 0,
+      expectedRevision: 1,
       selections: ['film'],
     }
   );
@@ -265,7 +269,7 @@ it('supports native checkbox multi selection', async () => {
   const m = await mount(PollScreen);
   await press(m, 'Vote Books');
   await press(m, 'Vote Films');
-  await press(m, 'Save poll votes');
+  expect(control(m, 'Save poll votes')).toBeUndefined();
   expect(control(m, 'Vote Books').props.accessibilityRole).toBe('checkbox');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupPolls/mutations:submitVote',
@@ -273,23 +277,44 @@ it('supports native checkbox multi selection', async () => {
   );
   await act(async () => m.unmount());
 });
-it('surfaces stale vote failure and recovers current revision through subscription', async () => {
-  network.mutation.mockRejectedValueOnce(new Error('Vote changed'));
-  const m = await mount(PollScreen);
-  await press(m, 'Save poll votes');
-  expect(
-    m.root.findAll(n => n.type === 'Text').map(n => n.props.children)
-  ).toContain('Vote changed');
-  await act(async () => {
-    network.revision = 4;
-    network.selections = ['film'];
-    network.subscribers.forEach(f => f());
-  });
-  await press(m, 'Save poll votes');
-  expect(network.mutation).toHaveBeenLastCalledWith(
-    'groupPolls/mutations:submitVote',
-    expect.objectContaining({ expectedRevision: 4, selections: ['film'] })
+it('serializes a delayed vote and retries with the original revision before saving the latest choices', async () => {
+  network.mode = 'MULTIPLE';
+  let rejectVote!: (error: Error) => void;
+  network.mutation.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectVote = reject;
+      })
   );
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  await press(m, 'Vote Films');
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+  await act(async () => rejectVote(new Error('Offline')));
+  network.mutation
+    .mockResolvedValueOnce({ revision: 1 })
+    .mockResolvedValueOnce({ revision: 2 });
+  await press(m, 'Retry vote');
+  expect(network.mutation.mock.calls.map(([, args]) => args)).toEqual([
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 0,
+      selections: ['book'],
+    },
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 0,
+      selections: ['book'],
+    },
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 1,
+      selections: ['book', 'film'],
+    },
+  ]);
   await act(async () => m.unmount());
 });
 it('required onboarding hides poll controls and skips protected query for managers', async () => {
@@ -327,17 +352,15 @@ it('disabled management still configures stable options without visibility chang
   );
   await act(async () => m.unmount());
 });
-it('creates shared reusable poll template through ordinary native controls', async () => {
+it('creates a poll directly from editable choices without templates', async () => {
   const m = await mount(CreateScreen);
-  await press(m, 'Use poll template Topics');
+  expect(control(m, 'Use poll template Topics')).toBeUndefined();
   await press(m, 'Save poll');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupPolls/mutations:createPoll',
     expect.objectContaining({
-      mode: 'MULTIPLE',
-      options: expect.arrayContaining([
-        { id: 'discussion', label: 'Discussion' },
-      ]),
+      mode: 'SINGLE',
+      options: expect.arrayContaining([{ id: 'yes', label: 'Yes' }]),
     })
   );
   await act(async () => m.unmount());
@@ -384,7 +407,7 @@ it('current onboarding revocation reactively removes native voting and protected
     network.subscribers.forEach(f => f());
   });
   expect(control(m, 'Vote Books')).toBeUndefined();
-  expect(control(m, 'My poll vote history')).toBeDefined();
+  expect(control(m, 'My poll vote history')).toBeUndefined();
   await act(async () => m.unmount());
 });
 it('native moderation confirms and sends the exact latest result revision', async () => {
@@ -430,7 +453,7 @@ it('failed removal retains history and retries only after explicit current-revis
 });
 
 it.each(['MANAGERS', 'MEMBERS'] as const)(
-  'discloses %s vote retention before saving without promising departure erasure',
+  'discloses %s vote visibility before saving',
   async visibility => {
     network.visibility = visibility;
     const m = await mount(PollScreen);
@@ -440,15 +463,9 @@ it.each(['MANAGERS', 'MEMBERS'] as const)(
       .filter(value => typeof value === 'string')
       .join(' ');
     expect(text).toContain(
-      'Leaving or being removed from this context retains your saved vote with your author identity and private snapshots.'
-    );
-    expect(text).toContain(
-      'Explicitly removing your vote clears its selections and private history.'
-    );
-    expect(text).toContain(
       visibility === 'MANAGERS'
-        ? 'Account deletion purges your private votes and history.'
-        : 'Account deletion preserves shared latest votes anonymously and purges private history.'
+        ? 'Your vote is visible to you and eligible managers.'
+        : 'Your vote is visible to eligible members.'
     );
     expect(network.mutation).not.toHaveBeenCalled();
     await act(async () => m.unmount());

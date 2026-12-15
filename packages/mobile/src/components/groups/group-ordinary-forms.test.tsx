@@ -22,6 +22,7 @@ const renderer = require(
   })
 ) as { create: (element: ReactNode) => Mounted };
 const network = vi.hoisted(() => ({
+  menu: vi.fn(),
   authenticated: true,
   member: true,
   manager: true,
@@ -44,6 +45,10 @@ const network = vi.hoisted(() => ({
   replace: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: network.menu }),
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
 vi.unmock('react');
 vi.unmock('convex/react');
 vi.unmock('convex/_generated/api');
@@ -279,6 +284,7 @@ beforeEach(() => {
   network.enabled = true;
   network.ownInvite = true;
   network.answers = {};
+  network.menu.mockClear();
   network.mutation.mockReset();
   network.mutation.mockResolvedValue('tool-created');
   network.watches.mockClear();
@@ -311,7 +317,7 @@ it('submits all seven native answer types through the actual provider with revis
     'Question 6: No',
   ])
     await press(mounted, label);
-  await press(mounted, 'Save form answers');
+  await press(mounted, 'Submit');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupForms/mutations:submitResponse',
     {
@@ -333,7 +339,7 @@ it('submits all seven native answer types through the actual provider with revis
 it('never mounts current content queries while onboarding is required but permits policy recovery', async () => {
   network.requiredOnboarding = true;
   const mounted = await mount(FormScreen);
-  expect(control(mounted, 'Save form answers')).toBeUndefined();
+  expect(control(mounted, 'Submit')).toBeUndefined();
   expect(
     network.watches.mock.calls.some(
       ([name]) => name === 'groupForms/queries:getForm'
@@ -361,20 +367,46 @@ it('own history remains accessible without current form reads when forms are dis
     )
   ).toBe(false);
 });
-it('creates a shared form from a reusable template with fixed visibility', async () => {
+it('creates a shared form directly with fixed visibility', async () => {
   const mounted = await mount(CreateScreen);
-  await press(mounted, 'Use form template Feedback');
+  expect(control(mounted, 'Use form template Feedback')).toBeUndefined();
+  await press(mounted, 'Add form question');
+  await act(async () => {
+    const input = control(mounted, 'Form question 1 label', 'TextInput');
+    (input.props.onChangeText as (text: string) => void)('Feedback');
+  });
   await press(mounted, 'Form results MEMBERS');
   await press(mounted, 'Save form');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupForms/mutations:createForm',
     expect.objectContaining({
       groupId: 'group-123',
-      title: 'Feedback',
+      title: 'New form',
       resultsVisibility: 'MEMBERS',
-      questions: [expect.objectContaining({ type: 'LONG_ANSWER' })],
+      questions: [expect.objectContaining({ type: 'SHORT_ANSWER' })],
     })
   );
+});
+it('puts private response actions in the manager menu and removes the trigger after access is revoked', async () => {
+  const mounted = await mount(FormScreen);
+  const trigger = 'Actions for Feedback';
+  expect(control(mounted, 'View responses')).toBeUndefined();
+  await press(mounted, trigger);
+  expect(network.menu).toHaveBeenCalledWith(
+    expect.objectContaining({
+      options: expect.arrayContaining([
+        expect.objectContaining({ label: 'Manage form' }),
+        expect.objectContaining({ label: 'View responses' }),
+      ]),
+    })
+  );
+
+  await act(async () => {
+    network.manager = false;
+    network.subscribers.forEach(listener => listener());
+  });
+  expect(control(mounted, trigger)).toBeUndefined();
+  expect(control(mounted, 'Submit')).toBeDefined();
 });
 it('keeps private results unmounted for ordinary members', async () => {
   network.manager = false;
@@ -415,7 +447,7 @@ it('drops drafts on a realtime form version change and displays conflicts access
   });
   expect(control(mounted, 'Question 0', 'TextInput').props.value).toBe('');
   network.mutation.mockRejectedValueOnce(new Error('Stale response revision'));
-  await press(mounted, 'Save form answers');
+  await press(mounted, 'Submit');
   expect(
     mounted.root.findAll(n => n.props.accessibilityRole === 'alert').length
   ).toBeGreaterThan(0);
@@ -444,13 +476,13 @@ it('removes own history through narrow recovery without loading current content'
 });
 it('unmounts answer controls when owner policy disables ordinary forms in realtime', async () => {
   const mounted = await mount(FormScreen);
-  expect(control(mounted, 'Save form answers')).toBeDefined();
+  expect(control(mounted, 'Submit')).toBeDefined();
   await act(async () => {
     network.enabled = false;
     network.subscribers.forEach(fn => fn());
   });
-  expect(control(mounted, 'Save form answers')).toBeUndefined();
-  expect(control(mounted, 'My form response history')).toBeDefined();
+  expect(control(mounted, 'Submit')).toBeUndefined();
+  expect(control(mounted, 'My form response history')).toBeUndefined();
 });
 it('keeps policy owner-only even when a moderator manages form content', async () => {
   network.moderator = true;
