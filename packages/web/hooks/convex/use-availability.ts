@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery, useMutation } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
 import { useCallback } from 'react';
 import { useToast } from '@/components/ui/use-toast';
@@ -47,7 +48,7 @@ export function useEventAvailabilityDataWithSkip(eventId: Id<'events'> | null) {
  * Get potential date times for an event (simpler version)
  */
 export function useEventPotentialDates(eventId: Id<'events'>) {
-  return useQuery(availabilityQueries.getEventPotentialDates, { eventId });
+  return useQuery(api.availability.queries.getEventPotentialDates, { eventId });
 }
 
 // ===== AVAILABILITY MUTATIONS =====
