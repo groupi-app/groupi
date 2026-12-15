@@ -44,14 +44,13 @@ vi.mock('../events/member-drawer', () => ({
   useMemberDrawer: () => ({ showMember: external.showMember }),
 }));
 vi.mock('../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
-vi.mock('lucide-react-native', () => ({ Check: 'Icon', X: 'Icon' }));
 vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
 }));
 vi.mock('expo-router', () => ({
   router: { push: external.push, back: vi.fn(), canGoBack: () => true },
-  useLocalSearchParams: () => ({ groupId: 'group-123', eventId: 'event-123' }),
+  useLocalSearchParams: () => ({ groupId: 'group-123' }),
 }));
 vi.mock('../../lib/auth-client', () => ({
   authClient: {
@@ -69,34 +68,27 @@ vi.mock('../../lib/convex', () => ({
       external.watches(name, args);
       return {
         localQueryResult: () =>
-          name === 'eventApplications/queries:getForm'
+          name.endsWith(':getGroupApplicationForm')
             ? {
-                canReview: external.canReview,
-                canApply: external.canApply,
+                applicationsEnabled: external.enabled,
+                questions: external.questions,
                 pending: external.pending,
+                canApply: external.canApply,
+                canReview: external.canReview,
               }
-            : name.endsWith(':getGroupApplicationForm')
+            : name.endsWith(':listMyGroupApplications')
               ? {
-                  applicationsEnabled: external.enabled,
-                  questions: external.questions,
-                  pending: external.pending,
-                  canApply: external.canApply,
-                  canReview: external.canReview,
+                  page: external.history,
+                  isDone: false,
+                  continueCursor: 'next',
                 }
-              : name.endsWith(':listMyGroupApplications')
+              : name.endsWith(':listGroupApplications')
                 ? {
-                    page: external.history,
+                    page: external.queue,
                     isDone: false,
                     continueCursor: 'next',
                   }
-                : name.endsWith(':listGroupApplications') ||
-                    name === 'eventApplications/queries:list'
-                  ? {
-                      page: external.queue,
-                      isDone: false,
-                      continueCursor: 'next',
-                    }
-                  : null,
+                : null,
         onUpdate: (listener: () => void) => {
           external.subscribers.add(listener);
           return () => external.subscribers.delete(listener);
@@ -111,7 +103,6 @@ vi.mock('../../lib/convex', () => ({
     clearAuth: vi.fn(),
   },
 }));
-import EventReviewScreen from '../../../app/event/[eventId]/applications';
 import { ConvexClientProvider } from '../../providers/convex-provider';
 import { GroupApplicationScreen } from './group-application-screen';
 import { GroupApplicationReviewScreen } from './group-application-review-screen';
@@ -470,82 +461,6 @@ describe('native Group application production provider screens', () => {
     expect(control(m!, 'Decline alex-reads')).toBeUndefined();
     await act(async () => m!.unmount());
   });
-  it('keeps the Event decision reason through an authority change and hides decided actions', async () => {
-    external.canReview = true;
-    const pending = {
-      _id: 'event-application-1',
-      personId: 'person-1',
-      eventId: 'event-123',
-      status: 'PENDING',
-      questions: [question],
-      answers: { why: 'I can help set up the event.' },
-      decisions: [],
-      applicant: {
-        name: 'Alex',
-        username: 'alex',
-        image: null,
-        personId: 'person-1',
-      },
-    };
-    external.queue = [pending];
-    let mounted: Mounted;
-    await act(async () => {
-      mounted = renderer.create(screen(EventReviewScreen));
-    });
-    expect(texts(mounted!)).toContain('I can help set up the event.');
-    await type(
-      mounted!,
-      'Optional decision reason for Alex',
-      'The event is full.'
-    );
-    await act(async () => {
-      external.canReview = false;
-      for (const listener of external.subscribers) listener();
-    });
-    expect(control(mounted!, 'Decline Alex')).toBeUndefined();
-    expect(external.mutation).not.toHaveBeenCalled();
-    await act(async () => {
-      external.canReview = true;
-      for (const listener of external.subscribers) listener();
-    });
-    expect(
-      input(mounted!, 'Optional decision reason for Alex').props.value
-    ).toBe('The event is full.');
-    external.mutation.mockResolvedValue({
-      applicationId: pending._id,
-      status: 'DECLINED',
-    });
-    await press(mounted!, 'Decline Alex');
-    expect(external.mutation).toHaveBeenCalledWith(
-      'eventApplications/mutations:decide',
-      {
-        applicationId: pending._id,
-        decision: 'DECLINED',
-        reason: 'The event is full.',
-      }
-    );
-    await act(async () => {
-      external.queue = [
-        {
-          ...pending,
-          status: 'DECLINED',
-          decisions: [
-            {
-              status: 'DECLINED',
-              reason: 'The event is full.',
-              at: 11,
-              actorId: 'reviewer',
-            },
-          ],
-        },
-      ];
-      for (const listener of external.subscribers) listener();
-    });
-    expect(control(mounted!, 'Decline Alex')).toBeUndefined();
-    expect(texts(mounted!)).toContain('The event is full.');
-    await act(async () => mounted!.unmount());
-  });
-
   it('configures admission through ordinary owner field controls without questionnaire resets', async () => {
     let m: Mounted;
     await act(async () => {

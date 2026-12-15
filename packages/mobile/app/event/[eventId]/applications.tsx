@@ -71,8 +71,10 @@ function ReviewContent({
       decision === 'APPROVED'
         ? 'Applicant admitted with a Pending RSVP.'
         : 'Application declined.',
-      () =>
-        'Review unavailable. Your authority or the application status may have changed.',
+      error =>
+        error instanceof Error
+          ? error.message
+          : 'Could not review application.',
       applicationId
     );
   }

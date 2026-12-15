@@ -63,6 +63,9 @@ const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   back: vi.fn(),
 }));
+vi.mock('./group-application-review-screen', () => ({
+  GroupApplicationReviewScreen: 'GroupApplicationReviewScreen',
+}));
 vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ groupId: 'group' }),
   router: navigation,

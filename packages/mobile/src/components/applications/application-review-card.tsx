@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import { Check, X } from 'lucide-react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useCSSVariable } from 'uniwind';
 import type { Id } from 'convex/_generated/dataModel';
 import { MemberAvatar } from '@/components/members/member-avatar';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -44,6 +44,12 @@ export function ApplicationReviewCard({
   reason?: { value: string; onChangeText: (value: string) => void };
   delivery?: ReactNode;
 }) {
+  const primaryForeground = String(
+    useCSSVariable('--color-primary-foreground') ?? 'transparent'
+  );
+  const foreground = String(
+    useCSSVariable('--color-foreground') ?? 'transparent'
+  );
   const hasProfile = Boolean(
     applicant.name || applicant.username || applicant.image
   );
@@ -106,7 +112,12 @@ export function ApplicationReviewCard({
             disabled={busy}
             onPress={() => onDecision('APPROVED')}
           >
-            <Icon as={Check} accessible={false} />
+            <Ionicons
+              name='checkmark'
+              size={18}
+              color={primaryForeground}
+              accessible={false}
+            />
             <Text>Approve</Text>
           </Button>
           <Button
@@ -115,7 +126,12 @@ export function ApplicationReviewCard({
             variant='outline'
             onPress={() => onDecision('DECLINED')}
           >
-            <Icon as={X} accessible={false} />
+            <Ionicons
+              name='close'
+              size={18}
+              color={foreground}
+              accessible={false}
+            />
             <Text>Decline</Text>
           </Button>
         </View>

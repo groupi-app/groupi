@@ -42,6 +42,7 @@ const network = vi.hoisted(() => ({
   back: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
+vi.mock('../../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
 vi.mock('../../members/member-avatar', () => ({
   MemberAvatar: 'MemberAvatar',
 }));
@@ -356,14 +357,32 @@ describe('native safe event admission', () => {
     await act(async () => {
       mounted = renderer.create(screen(ApplicationsScreen));
     });
-    const reason = mounted!.root.findAll(
-      node =>
-        node.type === 'TextInput' &&
-        node.props.accessibilityLabel === 'Decision reason Jordan'
-    )[0];
+    expect(
+      mounted!.root.findAll(
+        node => node.type === 'Text' && node.props.children === 'Meet neighbors'
+      )
+    ).toHaveLength(1);
+    const reasonInput = () =>
+      mounted!.root.findAll(
+        node =>
+          node.type === 'TextInput' &&
+          node.props.accessibilityLabel ===
+            'Optional decision reason for Jordan'
+      )[0];
     await act(async () => {
-      (reason.props.onChangeText as (text: string) => void)('Welcome');
+      (reasonInput().props.onChangeText as (text: string) => void)('Welcome');
     });
+    await act(async () => {
+      network.canReview = false;
+      for (const listener of network.subscribers) listener();
+    });
+    expect(pressable(mounted!, 'Approve Jordan')).toBeUndefined();
+    expect(network.mutation).not.toHaveBeenCalled();
+    await act(async () => {
+      network.canReview = true;
+      for (const listener of network.subscribers) listener();
+    });
+    expect(reasonInput().props.value).toBe('Welcome');
     await act(async () => {
       await (
         pressable(mounted!, 'Approve Jordan').props
@@ -378,6 +397,27 @@ describe('native safe event admission', () => {
         reason: 'Welcome',
       }
     );
+    await act(async () => {
+      network.reviewPage = network.reviewPage.map(application => ({
+        ...application,
+        status: 'APPROVED',
+        decisions: [
+          {
+            status: 'APPROVED',
+            reason: 'Welcome',
+            at: 11,
+            actorId: 'reviewer',
+          },
+        ],
+      }));
+      for (const listener of network.subscribers) listener();
+    });
+    expect(pressable(mounted!, 'Approve Jordan')).toBeUndefined();
+    expect(
+      mounted!.root.findAll(
+        node => node.type === 'Text' && node.props.children === 'Welcome'
+      )
+    ).toHaveLength(1);
     await act(async () => {
       (pressable(mounted!, 'Next review page').props.onPress as () => void)();
     });
