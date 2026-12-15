@@ -46,7 +46,9 @@ export function NewEventAddons({
   };
   const updateAddonState = (state: AddonCreationState) =>
     setFormState({ ...formState, addonConfigs: state.addonConfigs });
-  const addons = getCreationAddons(addonState);
+  const addons = getCreationAddons(addonState).filter(
+    addon => category !== 'GROUP' || addon.id !== 'discord'
+  );
 
   const handleToggle = (addonId: string, enabled: boolean) => {
     const addon = addons.find(a => a.id === addonId);
@@ -97,7 +99,7 @@ export function NewEventAddons({
     // Collect enabled add-ons and their configs from the registry
     const enabledAddons = serializeAddonConfigs({
       addonConfigs: formState.addonConfigs,
-    });
+    }).filter(addon => category !== 'GROUP' || addon.addonType !== 'discord');
 
     // Validate reminder offset isn't in the past (addon-specific validation)
     const reminderAddon = enabledAddons.find(a => a.addonType === 'reminders');

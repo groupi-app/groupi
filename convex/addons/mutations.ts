@@ -108,7 +108,13 @@ export const enableAddon = mutation({
 
     // Validate config size
     validateDataSize(config);
-    await requireDiscordGuildAuthorization(ctx, person._id, addonType, config);
+    await requireDiscordGuildAuthorization(
+      ctx,
+      person._id,
+      eventId,
+      addonType,
+      config
+    );
 
     return enableAddonConfiguration(ctx, eventId, addonType, config);
   },
@@ -230,7 +236,13 @@ export const updateAddonConfig = mutation({
 
     // Validate config size
     validateDataSize(config);
-    await requireDiscordGuildAuthorization(ctx, person._id, addonType, config);
+    await requireDiscordGuildAuthorization(
+      ctx,
+      person._id,
+      eventId,
+      addonType,
+      config
+    );
 
     const existing = await ctx.db
       .query('eventAddonConfigs')
@@ -313,6 +325,7 @@ export const replaceBuiltInAddonConfigs = mutation({
       await requireDiscordGuildAuthorization(
         ctx,
         person._id,
+        eventId,
         addon.addonType,
         addon.config
       );

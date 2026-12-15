@@ -168,6 +168,7 @@ const CHOICE_TYPES: QuestionType[] = [
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 interface AddonsStepProps {
+  isGroupEvent?: boolean;
   onNext: () => void;
   onBack: () => void;
   submitLabel?: string;
@@ -175,6 +176,7 @@ interface AddonsStepProps {
 }
 
 export function AddonsStep({
+  isGroupEvent = false,
   onNext,
   onBack,
   submitLabel = 'Next',
@@ -230,7 +232,11 @@ export function AddonsStep({
     }
 
     const discordConfig = formState.addonConfigs.discord;
-    if (discordConfig && (!discordConfig.guildId || !discordConfig.guildName)) {
+    if (
+      !isGroupEvent &&
+      discordConfig &&
+      (!discordConfig.guildId || !discordConfig.guildName)
+    ) {
       toast.error('Choose a Discord server or turn off the Discord add-on.');
       return;
     }
@@ -249,6 +255,7 @@ export function AddonsStep({
         </View>
 
         {ADDONS.map(addon => {
+          if (isGroupEvent && addon.id === 'discord') return null;
           const enabled = addon.isEnabled(formState);
           return (
             <View

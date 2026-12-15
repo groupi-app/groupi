@@ -90,6 +90,16 @@ describe('add-on configuration validation', () => {
     vi.clearAllMocks();
   });
 
+  it('does not offer Discord publication for a private Group Event', () => {
+    mocks.formState = createFormState({});
+    const labels = (isGroupEvent: boolean) =>
+      elements(
+        AddonsStep({ isGroupEvent, onNext: mocks.onNext, onBack: vi.fn() })
+      ).map(node => node.props.children);
+    expect(labels(false)).toContain('Discord');
+    expect(labels(true)).not.toContain('Discord');
+  });
+
   it.each([
     [
       'empty bring list',

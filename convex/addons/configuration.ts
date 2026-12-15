@@ -216,7 +216,13 @@ export async function validatedConfiguration(
       `config: ${guidance[addonType] ?? 'template must pass the existing custom add-on validator'}`
     );
   }
-  await requireDiscordGuildAuthorization(ctx, personId, addonType, config);
+  await requireDiscordGuildAuthorization(
+    ctx,
+    personId,
+    eventId,
+    addonType,
+    config
+  );
   return AddonConfigSchema.parse(config);
 }
 

@@ -101,9 +101,11 @@ export function ReviewStep({ onBack, group, category }: ReviewStepProps) {
     imageUri,
     imageFile,
     imageFocalPoint,
-    addonConfigs,
+    addonConfigs: configuredAddons,
     permissions,
   } = formState;
+  const addonConfigs = { ...configuredAddons };
+  if (category === 'GROUP') delete addonConfigs.discord;
   const createEvent = useCreateEvent();
   const { uploadFile, isUploading } = useFileUpload();
   const [isSubmitting, setIsSubmitting] = useState(false);

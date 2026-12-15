@@ -415,6 +415,7 @@ export async function createEventForPerson(
     await requireDiscordGuildAuthorization(
       ctx,
       personId,
+      eventId,
       addon.addonType,
       addon.config
     );

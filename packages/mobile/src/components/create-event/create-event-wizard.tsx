@@ -255,7 +255,11 @@ function WizardContent({ group, onExit }: CreateEventWizardProps) {
             onBack={handlePermissionsBack}
           />
         ) : step === 'add-ons' ? (
-          <AddonsStep onNext={handleAddonsNext} onBack={handleAddonsBack} />
+          <AddonsStep
+            isGroupEvent={category === 'GROUP'}
+            onNext={handleAddonsNext}
+            onBack={handleAddonsBack}
+          />
         ) : (
           <ReviewStep
             onBack={() => goToStep('add-ons')}
