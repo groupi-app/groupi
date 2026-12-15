@@ -1,6 +1,9 @@
 import {
   createContext,
   useContext,
+  useCallback,
+  useLayoutEffect,
+  useRef,
   ReactNode,
   useMemo,
   useEffect,
@@ -29,6 +32,9 @@ interface GlobalUserContextValue {
   needsOnboarding: boolean | null | undefined;
   session: { user: { id: string } } | null;
   isSessionPending: boolean;
+  activeSessionId: string | undefined;
+  isCurrentSession: () => boolean;
+  canWriteForSession: () => boolean;
   isConvexAuthenticated: boolean;
   isConvexAuthLoading: boolean;
   isLoading: boolean;
@@ -70,6 +76,28 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
   } = useConvexAuth();
 
   const isActive = useIsAppActive();
+
+  // A queued write can outlive a screen, but must never follow a user
+  // into a different session on the same Convex client.
+  const sessionId = session?.session?.id;
+  const activeSession = useRef<string | undefined>(undefined);
+  const convexAuthenticated = useRef(false);
+  useLayoutEffect(() => {
+    activeSession.current = sessionId;
+    convexAuthenticated.current = isConvexAuthenticated;
+    return () => {
+      activeSession.current = undefined;
+      convexAuthenticated.current = false;
+    };
+  }, [sessionId, isConvexAuthenticated]);
+  const isCurrentSession = useCallback(
+    () => !!sessionId && activeSession.current === sessionId,
+    [sessionId]
+  );
+  const canWriteForSession = useCallback(
+    () => isCurrentSession() && convexAuthenticated.current,
+    [isCurrentSession]
+  );
 
   // Cache query results in state to avoid ref-during-render lint errors
   const [cachedUserAndPerson, setCachedUserAndPerson] =
@@ -145,6 +173,9 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
       needsOnboarding,
       session: session as { user: { id: string } } | null,
       isSessionPending,
+      activeSessionId: isConvexAuthenticated ? sessionId : undefined,
+      isCurrentSession,
+      canWriteForSession,
       isConvexAuthenticated,
       isConvexAuthLoading,
       isLoading,
@@ -157,7 +188,10 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
       userAndPerson,
       needsOnboarding,
       session,
+      sessionId,
       isSessionPending,
+      isCurrentSession,
+      canWriteForSession,
       isConvexAuthenticated,
       isConvexAuthLoading,
       isLoading,

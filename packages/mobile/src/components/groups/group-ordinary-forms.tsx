@@ -7,7 +7,11 @@ import {
   type ContentOwnerId,
 } from '../content/event-tool-scope';
 import type { Id } from 'convex/_generated/dataModel';
-import { groupFormTemplates } from '@groupi/shared/utils';
+import {
+  useActionMenu,
+  type ActionMenuOption,
+} from '@/components/ui/action-menu';
+import { ContentCardActions } from '../content/content-card-actions';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -278,22 +282,6 @@ function FormEditor({
   }
   return (
     <View className='gap-3'>
-      {!form
-        ? groupFormTemplates.map(template => (
-            <Button
-              key={template.id}
-              disabled={busy}
-              accessibilityLabel={`Use form template ${template.title}`}
-              onPress={() => {
-                setTitle(template.title);
-                setDescription(template.description);
-                setQuestions(template.questions.map(q => ({ ...q })));
-              }}
-            >
-              {template.title}
-            </Button>
-          ))
-        : null}
       <TextInput
         accessibilityLabel='Form title'
         editable={!busy}
@@ -386,21 +374,10 @@ export function GroupOrdinaryForm({
   groupId: GroupId;
   toolId: ToolId;
 }) {
-  const router = useToolRouter();
   return (
-    <View className='gap-3'>
-      <Button
-        accessibilityLabel='My form response history'
-        onPress={() =>
-          router.push(`/groups/${groupId}/forms/${toolId}/history`)
-        }
-      >
-        My saved response history
-      </Button>
-      <OrdinaryFormGate groupId={groupId}>
-        <AnswerLoader groupId={groupId} toolId={toolId} />
-      </OrdinaryFormGate>
-    </View>
+    <OrdinaryFormGate groupId={groupId}>
+      <AnswerLoader groupId={groupId} toolId={toolId} />
+    </OrdinaryFormGate>
   );
 }
 function AnswerLoader({
@@ -424,6 +401,7 @@ function AnswerLoader({
 }
 function FormAnswers({ groupId, form }: { groupId: GroupId; form: Form }) {
   const router = useToolRouter();
+  const { showActionMenu } = useActionMenu();
   const submit = hooks.useSubmitFormResponse();
   const remove = hooks.useRemoveFormResponse();
   const [answers, setAnswers] = useState(form.answers);
@@ -442,14 +420,56 @@ function FormAnswers({ groupId, form }: { groupId: GroupId; form: Form }) {
       setBusy(false);
     }
   }
+  const options: ActionMenuOption[] = [];
+  if (form.canManage) {
+    options.push({
+      label: 'Manage form',
+      icon: 'settings-outline',
+      onPress: () => router.push(`/groups/${groupId}/forms/${form._id}/manage`),
+    });
+  }
+  if (form.canReview) {
+    options.push({
+      label: 'View responses',
+      icon: 'document-text-outline',
+      onPress: () =>
+        router.push(`/groups/${groupId}/forms/${form._id}/results`),
+    });
+  }
+  if (form.savedVersion !== null) {
+    options.push({
+      label: 'Remove my response',
+      icon: 'trash-outline',
+      destructive: true,
+      disabled: busy,
+      onPress: () =>
+        showConfirmDialog({
+          title: 'Remove your response?',
+          message: 'This deletes your saved response and its history.',
+          destructive: true,
+          onConfirm: () =>
+            void run(() => remove({ toolId: form._id }), 'Response removed.'),
+        }),
+    });
+  }
   return (
     <View className='gap-3'>
-      <Text accessibilityRole='header'>{form.title}</Text>
-      <Text>{form.description}</Text>
+      <View className='flex-row items-start justify-between gap-2'>
+        <Text className='flex-1' accessibilityRole='header'>
+          {form.title}
+        </Text>
+        {options.length ? (
+          <ContentCardActions
+            title={form.title}
+            onPress={() => showActionMenu({ title: form.title, options })}
+          />
+        ) : null}
+      </View>
+      {form.description ? <Text>{form.description}</Text> : null}
       <Text>
         {form.resultsVisibility === 'MANAGERS'
-          ? 'Private answers are visible to you and current managers. Your saved response history remains available through its direct link if you leave. You can remove your response and history.'
-          : 'Shared answers are visible to eligible members. Leaving retains your saved response. Account deletion preserves shared answers anonymously; your private revision history is removed.'}
+          ? 'Your answers are visible to you and eligible managers.'
+          : 'Your answers are visible to eligible members.'}
       </Text>
       {form.questions.map(q => (
         <GroupQuestionField
@@ -466,7 +486,7 @@ function FormAnswers({ groupId, form }: { groupId: GroupId; form: Form }) {
         />
       ))}
       <Button
-        accessibilityLabel='Save form answers'
+        accessibilityLabel='Submit'
         disabled={busy}
         accessibilityState={{ busy, disabled: busy }}
         onPress={() =>
@@ -478,60 +498,12 @@ function FormAnswers({ groupId, form }: { groupId: GroupId; form: Form }) {
                 expectedRevision: form.responseRevision,
                 answers,
               }),
-            'Answers saved.'
+            'Response submitted.'
           )
         }
       >
-        Save answers
+        Submit
       </Button>
-      {form.savedVersion !== null ? (
-        <>
-          <Text>Saved definitions from version {form.savedVersion}</Text>
-          {form.savedQuestions.map(q => (
-            <Text key={q.id}>
-              {q.label} · {q.type.toLowerCase().replaceAll('_', ' ')}
-            </Text>
-          ))}
-          <Button
-            accessibilityLabel='Remove my form response'
-            disabled={busy}
-            onPress={() =>
-              showConfirmDialog({
-                title: 'Remove your response?',
-                message: 'This deletes your saved response and its history.',
-                destructive: true,
-                onConfirm: () =>
-                  void run(
-                    () => remove({ toolId: form._id }),
-                    'Response removed.'
-                  ),
-              })
-            }
-          >
-            Remove my response
-          </Button>
-        </>
-      ) : null}
-      {form.canManage ? (
-        <Button
-          accessibilityLabel='Manage form'
-          onPress={() =>
-            router.push(`/groups/${groupId}/forms/${form._id}/manage`)
-          }
-        >
-          Manage form
-        </Button>
-      ) : null}
-      {form.canReview ? (
-        <Button
-          accessibilityLabel='View form results'
-          onPress={() =>
-            router.push(`/groups/${groupId}/forms/${form._id}/results`)
-          }
-        >
-          Results
-        </Button>
-      ) : null}
       {message ? <Text accessibilityRole='alert'>{message}</Text> : null}
     </View>
   );

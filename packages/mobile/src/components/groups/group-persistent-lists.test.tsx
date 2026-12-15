@@ -58,6 +58,10 @@ vi.unmock('@groupi/shared/hooks');
 vi.unmock('@convex-dev/better-auth/react');
 vi.unmock('../../providers/convex-provider');
 vi.unmock('../../context/global-user-context');
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: vi.fn() }),
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
 vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
