@@ -13,6 +13,8 @@ import { listEntryRequestId } from '@groupi/shared/utils';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { showConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useGlobalUser } from '@/context/global-user-context';
+import { useAddEntryAttempt, useBringClaimAttempt } from './list-request-retry';
 import * as hooks from '@/hooks/use-group-lists';
 import { GroupPageControls } from './group-page-controls';
 import { GroupToolListItem } from './group-tool-list-item';
@@ -390,6 +392,7 @@ function Editor({ groupId, list }: { groupId: GroupId; list?: List }) {
                 ) : (
                   <>
                     <Button
+                      variant={visibility === 'MEMBERS' ? 'default' : 'outline'}
                       accessibilityLabel='List visible to members'
                       accessibilityState={{
                         selected: visibility === 'MEMBERS',
@@ -399,6 +402,9 @@ function Editor({ groupId, list }: { groupId: GroupId; list?: List }) {
                       Members see results
                     </Button>
                     <Button
+                      variant={
+                        visibility === 'MANAGERS' ? 'default' : 'outline'
+                      }
                       accessibilityLabel='List visible to managers'
                       accessibilityState={{
                         selected: visibility === 'MANAGERS',
@@ -481,7 +487,7 @@ function PolicyOptions(
       }
     >
       <Button
-        variant='outline'
+        variant={props.value === 'PARTICIPANTS' ? 'default' : 'outline'}
         accessibilityState={{ selected: props.value === 'PARTICIPANTS' }}
         onPress={() => props.onChange('PARTICIPANTS')}
       >
@@ -489,7 +495,7 @@ function PolicyOptions(
       </Button>
       {props.completion && (
         <Button
-          variant='outline'
+          variant={props.value === 'AUTHORS' ? 'default' : 'outline'}
           accessibilityState={{ selected: props.value === 'AUTHORS' }}
           onPress={() => props.onChange('AUTHORS')}
         >
@@ -497,7 +503,7 @@ function PolicyOptions(
         </Button>
       )}
       <Button
-        variant='outline'
+        variant={props.value === 'CREATOR_MANAGERS' ? 'default' : 'outline'}
         accessibilityState={{ selected: props.value === 'CREATOR_MANAGERS' }}
         onPress={() => props.onChange('CREATOR_MANAGERS')}
       >
@@ -515,6 +521,7 @@ export function GroupPersistentList({
   toolId: ToolId;
 }) {
   const router = useToolRouter();
+  const actorId = useGlobalUser().session?.user.id;
   return (
     <View className='gap-3'>
       <Button
@@ -524,15 +531,24 @@ export function GroupPersistentList({
         My saved entries
       </Button>
       <ListGate groupId={groupId}>
-        <CurrentList groupId={groupId} toolId={toolId} />
+        {actorId && (
+          <CurrentList
+            key={`${actorId}:${toolId}`}
+            actorId={actorId}
+            groupId={groupId}
+            toolId={toolId}
+          />
+        )}
       </ListGate>
     </View>
   );
 }
 function CurrentList({
+  actorId,
   groupId,
   toolId,
 }: {
+  actorId: string;
   groupId: GroupId;
   toolId: ToolId;
 }) {
@@ -543,9 +559,8 @@ function CurrentList({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [attempt, setAttempt] = useState<Parameters<typeof add>[0] | null>(
-    null
-  );
+  const requestScope = `${actorId}:${toolId}`;
+  const { attempt, begin, clear } = useAddEntryAttempt(requestScope);
   const pending = useRef(false);
   if (!list) return <Text>Loading list…</Text>;
   if (!belongsToOwner(list, groupId))
@@ -556,14 +571,13 @@ function CurrentList({
     if (!attempt && (!text.trim() || (bring && !validQuantity(quantity))))
       return;
     pending.current = true;
-    const body = attempt ?? {
+    const body = begin({
       toolId,
       requestId: listEntryRequestId(),
       text,
       version: list.version,
       ...(bring ? { quantity: Number(quantity) } : {}),
-    };
-    setAttempt(body);
+    });
     setBusy(true);
     try {
       const result = await add(body);
@@ -572,12 +586,12 @@ function CurrentList({
           ? 'This request already succeeded; its entry was removed.'
           : 'Entry saved.'
       );
-      setAttempt(null);
+      clear(body);
       setText('');
       setQuantity('1');
     } catch (error) {
       if (!attempt && error instanceof ConvexError) {
-        setAttempt(null);
+        clear(body);
         setNotice(message(error));
       } else {
         setNotice(
@@ -649,7 +663,7 @@ function CurrentList({
                   message:
                     'Inspect saved entries first. A previous request may have succeeded; using a new request can create a duplicate.',
                   onConfirm: () => {
-                    setAttempt(null);
+                    clear(attempt);
                     setNotice(
                       'Enter a new contribution after inspecting saved entries.'
                     );
@@ -663,7 +677,7 @@ function CurrentList({
         </>
       )}
       {notice ? <Text accessibilityRole='alert'>{notice}</Text> : null}
-      <Entries toolId={toolId} list={list} />
+      <Entries toolId={toolId} list={list} claimScope={requestScope} />
     </View>
   );
 }
@@ -683,23 +697,32 @@ function Entries({
   toolId,
   list,
   own = false,
+  claimScope,
 }: {
   toolId: ToolId;
   list?: List;
   own?: boolean;
+  claimScope?: string;
 }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const args = { toolId, paginationOpts: { numItems: 20, cursor } };
   const ordinary = hooks.useListEntries(own ? 'skip' : args),
     personal = hooks.useOwnListEntries(own ? args : 'skip');
   const page = own ? personal : ordinary;
-  const claims = hooks.useBringListClaims(
+  const claimResult = hooks.useBringListClaims(
     list?.listType === 'BRING' && page?.page.length
       ? { toolId, entryIds: page.page.map(entry => entry._id) }
       : 'skip'
   );
+  const claims =
+    claimResult.status === 'success' ? claimResult.data : undefined;
   return (
     <View className='gap-3'>
+      {claimResult.status === 'error' && (
+        <Text accessibilityRole='alert'>
+          Claims are temporarily unavailable. List entries are still visible.
+        </Text>
+      )}
       {page === undefined ? (
         <Text>Loading entries…</Text>
       ) : page.page.length === 0 ? (
@@ -711,14 +734,14 @@ function Entries({
             className='gap-2 border border-border rounded-card p-3'
           >
             <EntryRow
-              key={entry.revision}
               entry={entry}
               list={list}
               canEdit={!own && entry.canEdit}
               canRemove={entry.canRemove}
             />
-            {list?.listType === 'BRING' && (
+            {list?.listType === 'BRING' && claimScope && (
               <BringClaimControls
+                requestKey={`${claimScope}:${entry._id}`}
                 entry={entry}
                 list={list}
                 claim={claims?.find(claim => claim.entryId === entry._id)}
@@ -752,15 +775,36 @@ function EntryRow({
   const complete = hooks.useSetListEntryCompleted();
   const checklist = list?.listType === 'CHECKLIST';
   const bring = list?.listType === 'BRING';
-  const [quantity, setQuantity] = useState(String(entry.quantity ?? 1));
+  const [draft, setDraft] = useState<{
+    text: string;
+    quantity: string;
+    baseText: string;
+    baseQuantity: number | undefined;
+  }>();
+  const current = {
+    text: entry.text,
+    quantity: String(entry.quantity ?? 1),
+    baseText: entry.text,
+    baseQuantity: entry.quantity,
+  };
+  const { text, quantity } = draft ?? current;
+  const draftConflict =
+    draft &&
+    (draft.baseText !== entry.text || draft.baseQuantity !== entry.quantity);
   const quantityValid =
     !bring ||
     (validQuantity(quantity) &&
       Number(quantity) >= (entry.claimedQuantity ?? 0));
-  const [confirmedCompletion, setConfirmedCompletion] = useState<boolean>();
+  const [completionReceipt, setCompletionReceipt] = useState<{
+    previousRevision: number;
+    completed: boolean;
+  }>();
+  const confirmedCompletion =
+    completionReceipt?.previousRevision === entry.revision
+      ? completionReceipt.completed
+      : undefined;
   const pending = useRef(false);
-  const [text, setText] = useState(entry.text),
-    [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
   async function setCompleted() {
     if (
@@ -782,7 +826,10 @@ function EntryRow({
         expectedRevision: entry.revision,
         completed: !entry.completed,
       });
-      setConfirmedCompletion(!entry.completed);
+      setCompletionReceipt({
+        previousRevision: entry.revision,
+        completed: !entry.completed,
+      });
     } catch (error) {
       setNotice(message(error));
     } finally {
@@ -794,6 +841,7 @@ function EntryRow({
     if (
       !list ||
       !quantityValid ||
+      draftConflict ||
       pending.current ||
       busy ||
       confirmedCompletion !== undefined
@@ -810,6 +858,7 @@ function EntryRow({
         completed: entry.completed,
         ...(bring ? { quantity: Number(quantity) } : {}),
       });
+      setDraft(undefined);
       setNotice('Entry saved.');
     } catch (error) {
       setNotice(message(error));
@@ -828,7 +877,7 @@ function EntryRow({
             editable={!busy}
             value={text}
             maxLength={2000}
-            onChangeText={setText}
+            onChangeText={text => setDraft({ ...(draft ?? current), text })}
             className='border border-border rounded-input p-3 text-foreground'
           />
           {bring && (
@@ -836,7 +885,9 @@ function EntryRow({
               label={`Quantity needed for ${entry.text}`}
               editable={!busy}
               value={quantity}
-              onChange={setQuantity}
+              onChange={quantity =>
+                setDraft({ ...(draft ?? current), quantity })
+              }
             />
           )}
           {bring && !quantityValid && (
@@ -845,9 +896,20 @@ function EntryRow({
               999.
             </Text>
           )}
+          {draftConflict && (
+            <>
+              <Text accessibilityRole='alert'>
+                This item changed while you were editing it.
+              </Text>
+              <Button disabled={busy} onPress={() => setDraft(undefined)}>
+                Use current item
+              </Button>
+            </>
+          )}
           <Button
             disabled={
               busy ||
+              Boolean(draftConflict) ||
               confirmedCompletion !== undefined ||
               !text.trim() ||
               !quantityValid
@@ -884,6 +946,7 @@ function EntryRow({
         Added by{' '}
         {entry.addedByName ?? (entry.personId ? 'Member' : 'Anonymous')}
       </Text>
+      {!list && entry.completed && <Text>Completed</Text>}
       {checklist && entry.completed && (
         <Text className='text-sm text-muted-foreground'>
           Completed by {entry.completedByName ?? 'Anonymous'}
@@ -954,16 +1017,21 @@ function QuantityInput({
 function BringClaimControls({
   entry,
   list,
+  requestKey,
   claim,
 }: {
   entry: Entry;
   list: List;
-  claim?: NonNullable<ReturnType<typeof hooks.useBringListClaims>>[number];
+  requestKey: string;
+  claim?: Extract<
+    ReturnType<typeof hooks.useBringListClaims>,
+    { status: 'success' }
+  >['data'][number];
 }) {
   const setClaim = hooks.useSetBringListClaim();
   const [acknowledged, setAcknowledged] =
     useState<Awaited<ReturnType<typeof setClaim>>>();
-  const [attempt, setAttempt] = useState<Parameters<typeof setClaim>[0]>();
+  const { attempt, begin, clear } = useBringClaimAttempt(requestKey);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const pending = useRef(false);
@@ -980,23 +1048,22 @@ function BringClaimControls({
 
   async function change(next: number) {
     if (pending.current || !claim) return;
-    const body = attempt ?? {
+    const body = begin({
       toolId: list._id,
       entryId: entry._id,
       version: list.version,
       expectedClaimRevision: confirmed?.revision ?? revision,
       quantity: next,
-    };
+    });
     pending.current = true;
-    setAttempt(body);
     setBusy(true);
     setNotice('');
     try {
       setAcknowledged(await setClaim(body));
-      setAttempt(undefined);
+      clear(body);
     } catch (error) {
       if (error instanceof ConvexError) {
-        setAttempt(undefined);
+        clear(body);
         setNotice(message(error));
       } else {
         setNotice(
@@ -1014,7 +1081,9 @@ function BringClaimControls({
       <Text accessibilityLiveRegion='polite'>
         {total} of {needed} claimed · {needed - total} needed
       </Text>
-      <Text accessibilityLiveRegion='polite'>Your claim: {quantity}</Text>
+      {(claim || confirmed) && (
+        <Text accessibilityLiveRegion='polite'>Your claim: {quantity}</Text>
+      )}
       {claim && claim.claimants.length > 0 && (
         <Text className='text-sm text-muted-foreground'>
           {claim.claimants
@@ -1031,7 +1100,7 @@ function BringClaimControls({
         >
           Retry claim
         </Button>
-      ) : (
+      ) : claim ? (
         <View className='flex-row flex-wrap gap-2'>
           <Button
             accessibilityLabel={`Claim more ${entry.text}`}
@@ -1059,7 +1128,7 @@ function BringClaimControls({
             </Button>
           )}
         </View>
-      )}
+      ) : null}
       {notice && <Text accessibilityRole='alert'>{notice}</Text>}
     </View>
   );

@@ -1,4 +1,4 @@
-import { useQuery, useMutation } from 'convex/react';
+import { useQuery, useMutation, useQuery_experimental } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { FunctionArgs } from 'convex/server';
 import type { Id } from 'convex/_generated/dataModel';
@@ -18,7 +18,6 @@ export const {
   useAddListEntry,
   useEditListEntry,
   useSetListEntryCompleted,
-  useBringListClaims,
   useSetBringListClaim,
   useRemoveListEntry,
   useDeleteList,
@@ -101,4 +100,15 @@ export function useConfigureListPolicy() {
       );
     return configure({ ...args, groupId: args.groupId as Id<'groups'> });
   };
+}
+
+// Entry and claim subscriptions can briefly refer to different pages during a
+// reactive deletion. Keep failures in this dependent query local to the claims.
+export function useBringListClaims(
+  args: FunctionArgs<typeof api.groupLists.queries.listBringClaims> | 'skip'
+) {
+  return useQuery_experimental({
+    query: api.groupLists.queries.listBringClaims,
+    args,
+  });
 }
