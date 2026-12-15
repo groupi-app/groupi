@@ -436,7 +436,12 @@ export function PostDetailScreen({
             <Text className='text-lg font-semibold text-foreground'>Post</Text>
           </View>
           {post ? (
-            <Pressable onPress={handlePostActions} className='p-2'>
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel='Post options'
+              onPress={handlePostActions}
+              className='p-2'
+            >
               <Ionicons name='ellipsis-horizontal' size={20} color='#6b7280' />
             </Pressable>
           ) : null}

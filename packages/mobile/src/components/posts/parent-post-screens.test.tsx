@@ -653,7 +653,7 @@ it.each([undefined, groupId])(
       createElement(PostDetailScreen, { groupId: parent, postId })
     );
     function options() {
-      const actions = node(tree, 'Pressable');
+      const actions = node(tree, 'Pressable', 'Post options');
       (actions.props.onPress as () => void)();
       return state.menu.mock.lastCall?.[0].options as {
         label: string;
