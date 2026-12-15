@@ -65,6 +65,20 @@ const nextConfig = {
   experimental: {
     turbopackFileSystemCacheForDev: true,
   },
+  async redirects() {
+    if (!process.env.NEXT_PUBLIC_DISCORD_ACTIVITY_CLIENT_ID) return [];
+    return [
+      {
+        source: '/',
+        has: [
+          { type: 'query', key: 'frame_id' },
+          { type: 'query', key: 'instance_id' },
+        ],
+        destination: '/discord-activity',
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     const associationHeaders = [
       { key: 'Content-Type', value: 'application/json' },

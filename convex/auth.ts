@@ -1,4 +1,6 @@
-import { createAuthMiddleware, APIError } from 'better-auth/api';
+import { createAuthMiddleware, APIError, getOAuthState } from 'better-auth/api';
+import { discord } from 'better-auth/social-providers';
+import { listLinkDiscordUser } from './discordInteractions/linkState';
 import {
   discordEnrollmentConsent,
   discordLinkStateHash,
@@ -165,6 +167,12 @@ const createAuthOptionsInternal = (
   passkeyConfig: ResolvedPasskeyConfig
 ): BetterAuthOptions => {
   const siteUrl = passkeyConfig.siteOrigin;
+  const discordOptions = {
+    clientId: process.env.DISCORD_CLIENT_ID!,
+    clientSecret: process.env.DISCORD_CLIENT_SECRET!,
+    scope: ['identify', 'email', 'guilds'],
+  };
+  const discordProvider = discord(discordOptions);
 
   return {
     baseURL: siteUrl,
@@ -246,9 +254,30 @@ const createAuthOptionsInternal = (
     // Social providers (matching your current config)
     socialProviders: {
       discord: {
-        clientId: process.env.DISCORD_CLIENT_ID!,
-        clientSecret: process.env.DISCORD_CLIENT_SECRET!,
-        scope: ['identify', 'email', 'guilds'],
+        ...discordOptions,
+        async getUserInfo(token) {
+          const profile = await discordProvider.getUserInfo(token);
+          const state = await getOAuthState();
+          if (!profile || !state?.callbackURL) return profile;
+          const site = new URL(siteUrl);
+          const callback = new URL(state.callbackURL, site);
+          if (callback.origin !== site.origin) return profile;
+          const redirect =
+            callback.pathname === '/onboarding'
+              ? callback.searchParams.get('redirect')
+              : null;
+          const continuation = redirect ? new URL(redirect, site) : callback;
+          if (
+            continuation.origin !== site.origin ||
+            continuation.pathname !== '/discord/connect'
+          )
+            return profile;
+          const proof = continuation.searchParams.get('state');
+          return proof &&
+            (await listLinkDiscordUser(proof)) === String(profile.user.id)
+            ? profile
+            : null;
+        },
       },
       google: {
         clientId: process.env.GOOGLE_CLIENT_ID!,

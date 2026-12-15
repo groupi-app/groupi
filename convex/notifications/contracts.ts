@@ -1,4 +1,14 @@
 import { ConvexError } from 'convex/values';
+import type { Doc } from '../_generated/dataModel';
+
+/** The bulk settings interfaces cannot alter provider-specific consent. */
+export function isGeneralNotificationMethod(
+  method: Doc<'notificationMethods'>
+): method is Doc<'notificationMethods'> & {
+  type: Exclude<Doc<'notificationMethods'>['type'], 'DISCORD_DM'>;
+} {
+  return method.type !== 'DISCORD_DM';
+}
 
 /** Legacy settings transports encode headers as JSON text. Store only string maps. */
 export function parseWebhookHeaders(text: string | undefined) {

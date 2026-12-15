@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { SettingsPageTemplate } from '@/components/templates';
 import { EmptyState } from '@/components/molecules';
 import { Lock } from 'lucide-react';
+import { DiscordDmCard } from '@/features/notification-settings';
 
 export default function NotificationSettings() {
   return (
@@ -122,6 +123,7 @@ function AuthenticatedNotificationSettings() {
       title='Notification Settings'
       description='Manage your notification preferences.'
     >
+      <DiscordDmCard />
       <SettingsFormProvider defaultValues={defaultValues}>
         <SettingsFormWithGuard>
           <SettingsContent emails={allEmails} />

@@ -1,3 +1,4 @@
+import { isGeneralNotificationMethod } from './contracts';
 import { canReadGroupDiscussion } from '../lib/notifications';
 import { groupNotificationReferences } from '../groupInvites/notificationProjection';
 import { query } from '../_generated/server';
@@ -161,10 +162,12 @@ export const fetchUserNotificationSettings = query({
     }
 
     // Get all notification methods for this person
-    const notificationMethods = await ctx.db
-      .query('notificationMethods')
-      .withIndex('by_settings', q => q.eq('settingsId', personSettings._id))
-      .collect();
+    const notificationMethods = (
+      await ctx.db
+        .query('notificationMethods')
+        .withIndex('by_settings', q => q.eq('settingsId', personSettings._id))
+        .collect()
+    ).filter(isGeneralNotificationMethod);
 
     // Enrich notification methods with their settings
     const enrichedMethods = await Promise.all(
