@@ -77,7 +77,7 @@ export function PostDetailScreen({
   const setRepliesDisabled = useMutation(
     api.posts.mutations.setRepliesDisabled
   );
-  const controlPending = useRef(false);
+  const controlPending = useRef({ pin: false, replies: false });
   const deleteReply = useDeleteReply();
   const updateReply = useUpdateReply();
   const postMuteState = useIsPostMuted(postId);
@@ -191,17 +191,18 @@ export function PostDetailScreen({
     hasEditingReplyText || remainingEditingReplyAttachments > 0;
 
   async function changePostControl(
+    control: keyof typeof controlPending.current,
     change: () => Promise<unknown>,
     fallback: string
   ) {
-    if (controlPending.current) return;
-    controlPending.current = true;
+    if (controlPending.current[control]) return;
+    controlPending.current[control] = true;
     try {
       await change();
     } catch (error) {
       toast.error(postMutationError(error, fallback));
     } finally {
-      controlPending.current = false;
+      controlPending.current[control] = false;
     }
   }
 
@@ -230,6 +231,7 @@ export function PostDetailScreen({
         icon: pinned ? 'remove-circle-outline' : 'pin-outline',
         onPress: () =>
           changePostControl(
+            'pin',
             () =>
               setPinned({
                 postId,
@@ -247,6 +249,7 @@ export function PostDetailScreen({
         icon: repliesDisabled ? 'lock-open-outline' : 'lock-closed-outline',
         onPress: () =>
           changePostControl(
+            'replies',
             () =>
               setRepliesDisabled({
                 postId,

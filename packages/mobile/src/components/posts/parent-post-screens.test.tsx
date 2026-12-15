@@ -852,6 +852,47 @@ it('preserves edit drafts when the server rejects a reply setting changed during
   await act(async () => tree.unmount());
 });
 
+it('allows closing replies while pinning and ignores duplicate pin presses', async () => {
+  const detail = state.detail as { post: object };
+  state.detail = { ...detail, post: { ...detail.post, canPin: true } };
+  let finishPin!: () => void;
+  state.setControl.mockImplementationOnce(
+    () =>
+      new Promise<void>(resolve => {
+        finishPin = resolve;
+      })
+  );
+  const tree = await mount(
+    createElement(PostDetailScreen, { groupId, postId })
+  );
+  await act(async () =>
+    (node(tree, 'Pressable', 'Post options').props.onPress as () => void)()
+  );
+  const options = state.menu.mock.lastCall?.[0].options as {
+    label: string;
+    onPress: () => Promise<void>;
+  }[];
+  const pin = options.find(option => option.label === 'Pin')!;
+  const closeReplies = options.find(
+    option => option.label === 'Close replies'
+  )!;
+  let pinning!: Promise<void>;
+  await act(async () => {
+    pinning = pin.onPress();
+    await pin.onPress();
+    await closeReplies.onPress();
+  });
+  expect(state.setControl.mock.calls).toEqual([
+    [{ postId, pinned: true, expectedRevision: 1 }],
+    [{ postId, repliesDisabled: true, expectedRevision: 2 }],
+  ]);
+  await act(async () => {
+    finishPin();
+    await pinning;
+    tree.unmount();
+  });
+});
+
 it('surfaces pin-limit and capability failures without changing the post or its draft', async () => {
   const detail = state.detail as { post: object };
   state.detail = { ...detail, post: { ...detail.post, canPin: true } };
