@@ -5,11 +5,11 @@ import type * as hooks from '@/hooks/use-group-polls';
 
 type Poll = NonNullable<ReturnType<typeof hooks.usePoll>>;
 type Vote = { selections: string[]; revision: number };
-type Intent = { selections: string[] } | { removeAtRevision: number };
+type Intent = { selections: string[] } | { remove: true };
 type Snapshot = {
-  draft: string[] | null;
+  draft: Vote | null;
   receipt: Vote | null;
-  status: 'idle' | 'saving' | 'retry' | 'removing';
+  status: 'idle' | 'saving' | 'retry' | 'removing' | 'paused';
   message: string;
 };
 type Writers = {
@@ -24,6 +24,16 @@ const initial: Snapshot = {
   message: '',
 };
 
+// Keep the revision paired with the choices that a new edit builds on.
+export function visibleVote(poll: Poll, state: Snapshot): Vote {
+  return (
+    state.draft ??
+    (state.receipt && state.receipt.revision > poll.voteRevision
+      ? state.receipt
+      : { selections: poll.selections, revision: poll.voteRevision })
+  );
+}
+
 function createQueue(
   toolId: Id<'groupTools'>,
   version: number,
@@ -32,22 +42,12 @@ function createQueue(
   let snapshot = initial;
   let queued: { intent: Intent; baseRevision: number } | null = null;
   let attempt: { selections: string[]; expectedRevision: number } | null = null;
-  let observedRevision = 0;
   let editGeneration = 0;
   const listeners = new Set<() => void>();
 
   function publish(update: Partial<Snapshot>) {
     snapshot = { ...snapshot, ...update };
     listeners.forEach(listener => listener());
-  }
-
-  function selections(poll: Poll) {
-    return (
-      snapshot.draft ??
-      (snapshot.receipt && snapshot.receipt.revision > poll.voteRevision
-        ? snapshot.receipt.selections
-        : poll.selections)
-    );
   }
 
   async function drain(writers: Writers) {
@@ -69,11 +69,7 @@ function createQueue(
             baseRevision,
             snapshot.receipt?.revision ?? 0
           );
-          if ('removeAtRevision' in intent) {
-            const expectedRevision = Math.max(
-              intent.removeAtRevision,
-              snapshot.receipt?.revision ?? 0
-            );
+          if ('remove' in intent) {
             removing = true;
             publish({ status: 'removing' });
             await writers.remove({ toolId, expectedRevision });
@@ -97,7 +93,11 @@ function createQueue(
         attempt = null;
         publish({ receipt: { revision, selections: write.selections } });
       }
-      publish({ draft: null, status: 'idle', message: 'Vote saved.' });
+      if (queued) {
+        publish({ status: 'paused' });
+      } else {
+        publish({ draft: null, status: 'idle', message: 'Vote saved.' });
+      }
     } catch (error) {
       if (removing) {
         publish({
@@ -124,11 +124,16 @@ function createQueue(
     }
   }
 
-  function enqueue(intent: Intent, writers: Writers) {
+  function enqueue(intent: Intent, baseRevision: number, writers: Writers) {
     if (!isCurrent() || snapshot.status === 'removing') return;
     editGeneration += 1;
-    queued = { intent, baseRevision: observedRevision };
-    publish({ draft: 'removeAtRevision' in intent ? [] : intent.selections });
+    queued = { intent, baseRevision };
+    publish({
+      draft: {
+        selections: 'remove' in intent ? [] : intent.selections,
+        revision: baseRevision,
+      },
+    });
     if (!attempt) void drain(writers);
   }
 
@@ -141,17 +146,12 @@ function createQueue(
     },
     getSnapshot: () => snapshot,
     notify: () => listeners.forEach(listener => listener()),
-    observe(revision: number) {
-      observedRevision = Math.max(observedRevision, revision);
-    },
-    selections,
     enqueue,
-    prepareRemoval(writers: Writers) {
+    prepareRemoval(baseRevision: number, writers: Writers) {
       const generation = editGeneration;
-      const removeAtRevision = observedRevision;
       return () => {
         if (generation === editGeneration) {
-          enqueue({ removeAtRevision }, writers);
+          enqueue({ remove: true }, baseRevision, writers);
         }
       };
     },
@@ -167,8 +167,12 @@ const sessions = new WeakMap<
   Map<string, { version: number; queue: Queue }>
 >();
 
-export function usePollVoteQueue(poll: Poll, isCurrentSession: () => boolean) {
-  const { _id: toolId, version, voteRevision } = poll;
+export function usePollVoteQueue(
+  poll: Poll,
+  isCurrentSession: () => boolean,
+  canWriteForSession: () => boolean
+) {
+  const { _id: toolId, version } = poll;
   const getQueue = useCallback(() => {
     const entry = sessions.get(isCurrentSession)?.get(toolId);
     return entry?.version === version ? entry.queue : undefined;
@@ -186,16 +190,15 @@ export function usePollVoteQueue(poll: Poll, isCurrentSession: () => boolean) {
         const queue = createQueue(
           toolId,
           version,
-          () => isCurrentSession() && getQueue() === queue
+          () => canWriteForSession() && getQueue() === queue
         );
         polls.set(toolId, { version, queue });
         existing?.queue.notify();
       }
       const queue = getQueue();
-      queue?.observe(voteRevision);
       return queue?.subscribe(listener) ?? (() => {});
     },
-    [getQueue, isCurrentSession, toolId, version, voteRevision]
+    [getQueue, isCurrentSession, canWriteForSession, toolId, version]
   );
 
   const snapshot = useSyncExternalStore(

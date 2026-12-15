@@ -34,6 +34,7 @@ interface GlobalUserContextValue {
   isSessionPending: boolean;
   activeSessionId: string | undefined;
   isCurrentSession: () => boolean;
+  canWriteForSession: () => boolean;
   isConvexAuthenticated: boolean;
   isConvexAuthLoading: boolean;
   isLoading: boolean;
@@ -78,17 +79,24 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
 
   // A queued write can outlive a screen, but must never follow a user
   // into a different session on the same Convex client.
-  const sessionId = isConvexAuthenticated ? session?.session?.id : undefined;
+  const sessionId = session?.session?.id;
   const activeSession = useRef<string | undefined>(undefined);
+  const convexAuthenticated = useRef(false);
   useLayoutEffect(() => {
     activeSession.current = sessionId;
+    convexAuthenticated.current = isConvexAuthenticated;
     return () => {
       activeSession.current = undefined;
+      convexAuthenticated.current = false;
     };
-  }, [sessionId]);
+  }, [sessionId, isConvexAuthenticated]);
   const isCurrentSession = useCallback(
     () => !!sessionId && activeSession.current === sessionId,
     [sessionId]
+  );
+  const canWriteForSession = useCallback(
+    () => isCurrentSession() && convexAuthenticated.current,
+    [isCurrentSession]
   );
 
   // Cache query results in state to avoid ref-during-render lint errors
@@ -165,8 +173,9 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
       needsOnboarding,
       session: session as { user: { id: string } } | null,
       isSessionPending,
-      activeSessionId: sessionId,
+      activeSessionId: isConvexAuthenticated ? sessionId : undefined,
       isCurrentSession,
+      canWriteForSession,
       isConvexAuthenticated,
       isConvexAuthLoading,
       isLoading,
@@ -182,6 +191,7 @@ export function GlobalUserProvider({ children }: { children: ReactNode }) {
       sessionId,
       isSessionPending,
       isCurrentSession,
+      canWriteForSession,
       isConvexAuthenticated,
       isConvexAuthLoading,
       isLoading,

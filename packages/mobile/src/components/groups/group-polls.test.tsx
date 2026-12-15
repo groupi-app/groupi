@@ -28,6 +28,7 @@ const network = vi.hoisted(() => ({
   revision: 0,
   version: 3,
   authenticated: true,
+  setConvexAuthenticated: (_authenticated: boolean) => {},
   visibility: 'MANAGERS' as 'MANAGERS' | 'MEMBERS',
   member: true,
   manager: true,
@@ -107,8 +108,10 @@ vi.mock('../../lib/convex', () => ({
       reference: Parameters<typeof getFunctionName>[0],
       args: unknown
     ) => network.mutation(getFunctionName(reference), args),
-    setAuth: (_fetch: unknown, onChange: (authenticated: boolean) => void) =>
-      onChange(true),
+    setAuth: (_fetch: unknown, onChange: (authenticated: boolean) => void) => {
+      network.setConvexAuthenticated = onChange;
+      onChange(true);
+    },
     clearAuth: vi.fn(),
   },
 }));
@@ -490,6 +493,102 @@ it('serializes confirmed removal of the sole optimistic choice after submission'
   });
   await act(async () => m.unmount());
 });
+
+it.each(['another choice', 'confirmed removal'])(
+  'uses the optimistic edit revision when a newer server vote arrives before %s',
+  async action => {
+    network.mode = 'MULTIPLE';
+    let finish!: (value: { revision: number }) => void;
+    network.mutation
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finish = resolve;
+          })
+      )
+      .mockRejectedValueOnce(new ConvexError({ code: 'CONFLICT' }));
+    const m = await mount(PollScreen);
+    await press(m, 'Vote Books');
+    await act(async () => {
+      network.revision = 2;
+      network.selections = ['film'];
+      network.subscribers.forEach(listener => listener());
+    });
+    expect(control(m, 'Vote Books').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+      checked: false,
+    });
+    if (action === 'another choice') {
+      await press(m, 'Vote Films');
+    } else {
+      await press(m, 'Vote Books');
+      const { Alert } = await import('react-native');
+      await act(async () => {
+        vi.mocked(Alert.alert).mock.calls.at(-1)![2]![1].onPress?.();
+      });
+    }
+    await act(async () => finish({ revision: 1 }));
+    expect(network.mutation).toHaveBeenLastCalledWith(
+      action === 'another choice'
+        ? 'groupPolls/mutations:submitVote'
+        : 'groupPolls/mutations:removeVote',
+      expect.objectContaining({ expectedRevision: 1 })
+    );
+    expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    await act(async () => m.unmount());
+  }
+);
+
+it.each(['receipt', 'failure'])(
+  'preserves a queued choice through same-session Convex reconnect after a %s',
+  async result => {
+    let complete!: () => void;
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          complete = () =>
+            result === 'receipt'
+              ? resolve({ revision: 1 })
+              : reject(new Error('Offline'));
+        })
+    );
+    const m = await mount(PollScreen);
+    await press(m, 'Vote Books');
+    await press(m, 'Vote Films');
+    await act(async () => network.setConvexAuthenticated(false));
+    expect(control(m, 'Vote Books')).toBeUndefined();
+    await act(async () => complete());
+    expect(network.mutation).toHaveBeenCalledTimes(1);
+    network.mutation
+      .mockResolvedValueOnce({ revision: 1 })
+      .mockResolvedValueOnce({ revision: 2 });
+    await act(async () => network.setConvexAuthenticated(true));
+    if (result === 'failure') {
+      expect(network.mutation).toHaveBeenCalledTimes(1);
+      await press(m, 'Retry vote');
+      expect(network.mutation.mock.calls[1]).toEqual(
+        network.mutation.mock.calls[0]
+      );
+    }
+    expect(network.mutation).toHaveBeenLastCalledWith(
+      'groupPolls/mutations:submitVote',
+      {
+        toolId: 'tool-123',
+        version: 3,
+        expectedRevision: 1,
+        selections: ['film'],
+      }
+    );
+    expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    await act(async () => m.unmount());
+  }
+);
 
 it('drops a queued write when a newer configuration is observed', async () => {
   let finish!: (value: { revision: number }) => void;

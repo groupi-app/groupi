@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { View, TextInput } from 'react-native';
 import {
   useToolRouter,
@@ -13,7 +13,7 @@ import { showConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useGlobalUser } from '@/context/global-user-context';
 import * as hooks from '@/hooks/use-group-polls';
 
-import { usePollVoteQueue } from './poll-vote-queue';
+import { usePollVoteQueue, visibleVote } from './poll-vote-queue';
 import { GroupPageControls } from './group-page-controls';
 import { GroupToolListItem } from './group-tool-list-item';
 type Poll = NonNullable<ReturnType<typeof hooks.usePoll>>;
@@ -493,22 +493,29 @@ function PollVotes({
   inline: boolean;
 }) {
   const router = useToolRouter();
-  const { isCurrentSession } = useGlobalUser();
+  const { isCurrentSession, canWriteForSession } = useGlobalUser();
   const submit = hooks.useSubmitPollVote();
   const remove = hooks.useRemovePollVote();
-  const { snapshot, getQueue } = usePollVoteQueue(poll, isCurrentSession);
-  const { draft, receipt, status, message } = snapshot;
+  const { snapshot, getQueue } = usePollVoteQueue(
+    poll,
+    isCurrentSession,
+    canWriteForSession
+  );
+  const { receipt, status, message } = snapshot;
+  useEffect(() => {
+    if (status === 'paused') void getQueue()?.retry({ submit, remove });
+  }, [getQueue, remove, status, submit]);
   const writers = { submit, remove };
   const removing = status === 'removing';
   const currentReceipt =
     receipt && receipt.revision > poll.voteRevision ? receipt : null;
-  const selections = draft ?? currentReceipt?.selections ?? poll.selections;
+  const { selections, revision } = visibleVote(poll, snapshot);
   const hasSavedVote = currentReceipt
     ? currentReceipt.selections.length > 0
     : poll.savedVersion !== null;
 
-  function removeSelection() {
-    const confirmRemoval = getQueue()?.prepareRemoval(writers);
+  function removeSelection(baseRevision: number) {
+    const confirmRemoval = getQueue()?.prepareRemoval(baseRevision, writers);
     if (!confirmRemoval) return;
     showConfirmDialog({
       title: 'Remove your vote?',
@@ -521,7 +528,10 @@ function PollVotes({
   function choose(id: string) {
     const queue = getQueue();
     if (!queue) return;
-    const current = queue.selections(poll);
+    const { selections: current, revision: baseRevision } = visibleVote(
+      poll,
+      queue.getSnapshot()
+    );
     const selected = current.includes(id);
     if (poll.mode === 'SINGLE' && selected) return;
     const next =
@@ -531,10 +541,10 @@ function PollVotes({
           ? current.filter(value => value !== id)
           : [...current, id];
     if (next.length === 0) {
-      removeSelection();
+      removeSelection(baseRevision);
       return;
     }
-    queue.enqueue({ selections: next }, writers);
+    queue.enqueue({ selections: next }, baseRevision, writers);
   }
   return (
     <View className='gap-3'>
@@ -587,7 +597,7 @@ function PollVotes({
       {!inline && hasSavedVote ? (
         <Button
           disabled={removing || status === 'saving' || status === 'retry'}
-          onPress={removeSelection}
+          onPress={() => removeSelection(revision)}
         >
           Remove my vote
         </Button>
