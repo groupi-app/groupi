@@ -27,7 +27,7 @@ export function ApplicationReviewCard({
   onDecision,
   busy,
   reason,
-  delivery,
+  renderDelivery,
 }: {
   applicant: {
     personId: Id<'persons'>;
@@ -42,7 +42,7 @@ export function ApplicationReviewCard({
   onDecision: (decision: ApplicationDecision) => Promise<void>;
   busy: boolean;
   reason?: { value: string; onChangeText: (value: string) => void };
-  delivery?: ReactNode;
+  renderDelivery?: (applicantName: string) => ReactNode;
 }) {
   const primaryForeground = String(
     useCSSVariable('--color-primary-foreground') ?? 'transparent'
@@ -108,6 +108,7 @@ export function ApplicationReviewCard({
             </View>
           ) : null}
           <Button
+            className='h-auto sm:h-auto'
             accessibilityLabel={`Approve ${name}`}
             disabled={busy}
             onPress={() => onDecision('APPROVED')}
@@ -118,9 +119,10 @@ export function ApplicationReviewCard({
               color={primaryForeground}
               accessible={false}
             />
-            <Text>Approve</Text>
+            <Text className='shrink'>Approve</Text>
           </Button>
           <Button
+            className='h-auto sm:h-auto'
             accessibilityLabel={`Decline ${name}`}
             disabled={busy}
             variant='outline'
@@ -132,7 +134,7 @@ export function ApplicationReviewCard({
               color={foreground}
               accessible={false}
             />
-            <Text>Decline</Text>
+            <Text className='shrink'>Decline</Text>
           </Button>
         </View>
       ) : (
@@ -147,7 +149,7 @@ export function ApplicationReviewCard({
             </View>
           ))
       )}
-      {delivery}
+      {renderDelivery?.(name)}
     </View>
   );
 }

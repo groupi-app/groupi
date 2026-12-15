@@ -79,10 +79,6 @@ function Review({
               <Text>No applications on this page.</Text>
             ) : (
               queue.page.map(a => {
-                const applicantName =
-                  a.applicant.name ||
-                  a.applicant.username ||
-                  'Profile unavailable';
                 return (
                   <ApplicationReviewCard
                     key={a._id}
@@ -95,7 +91,7 @@ function Review({
                     onDecision={decision =>
                       decide(a._id, decision, a.updatedAt)
                     }
-                    delivery={
+                    renderDelivery={applicantName =>
                       a.decisionDelivery && (
                         <View className='gap-2'>
                           <Text>Decision email: {a.decisionDelivery}</Text>
@@ -103,6 +99,7 @@ function Review({
                             a.decisionDelivery === 'queued' ||
                             a.decisionDelivery === 'sending') && (
                             <Button
+                              className='h-auto sm:h-auto'
                               disabled={busy}
                               variant='outline'
                               accessibilityLabel={`Retry decision email for ${applicantName}`}

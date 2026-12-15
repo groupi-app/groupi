@@ -508,7 +508,12 @@ describe('native Group application production provider screens', () => {
         questions: [],
         answers: {},
         decisions: [{ status: 'APPROVED' }],
-        applicant: { name: 'Alex' },
+        applicant: {
+          personId: 'person-1',
+          name: null,
+          username: null,
+          image: 'https://example.test/applicant.png',
+        },
       },
     ];
     let mounted: Mounted;
@@ -520,8 +525,9 @@ describe('native Group application production provider screens', () => {
         Array.isArray(value) ? value.join('') : value
       )
     ).toContain('Decision email: failed');
-    expect(control(mounted!, 'Approve Alex')).toBeUndefined();
-    await press(mounted!, 'Retry decision email for Alex');
+    expect(control(mounted!, 'Approve Applicant')).toBeUndefined();
+    expect(control(mounted!, 'View Applicant details')).toBeDefined();
+    await press(mounted!, 'Retry decision email for Applicant');
     expect(external.mutation).toHaveBeenCalledWith(
       'groupApplications/decisionDelivery:retry',
       { applicationId: 'application-1' }
