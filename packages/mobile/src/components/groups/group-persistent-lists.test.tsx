@@ -62,6 +62,9 @@ vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
 }));
+vi.mock('./group-application-review-screen', () => ({
+  GroupApplicationReviewScreen: 'GroupApplicationReviewScreen',
+}));
 vi.mock('expo-router', () => ({
   router: {
     push: network.push,

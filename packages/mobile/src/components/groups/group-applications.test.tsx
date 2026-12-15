@@ -31,6 +31,7 @@ const external = vi.hoisted(() => ({
   watches: vi.fn(),
   mutation: vi.fn(),
   push: vi.fn(),
+  showMember: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
 vi.unmock('react');
@@ -39,6 +40,10 @@ vi.unmock('convex/_generated/api');
 vi.unmock('@groupi/shared/hooks');
 vi.unmock('@convex-dev/better-auth/react');
 vi.unmock('../../providers/convex-provider');
+vi.mock('../events/member-drawer', () => ({
+  useMemberDrawer: () => ({ showMember: external.showMember }),
+}));
+vi.mock('../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
 vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
@@ -309,7 +314,12 @@ describe('native Group application production provider screens', () => {
         questions: [question],
         answers: { why: 'Retained' },
         decisions: [],
-        applicant: { name: 'Alex' },
+        applicant: {
+          personId: 'person-1',
+          name: 'Alex',
+          username: 'alex',
+          image: null,
+        },
         updatedAt: 10,
       },
     ];
@@ -317,7 +327,26 @@ describe('native Group application production provider screens', () => {
     await act(async () => {
       m = renderer.create(screen(GroupApplicationReviewScreen));
     });
-    await press(m!, 'Approve and admit Alex');
+    expect(
+      texts(m!).map(value => (Array.isArray(value) ? value.join('') : value))
+    ).toContain('@alex');
+    await act(async () => {
+      (
+        control(m!, 'View Alex details').props.onPress as (
+          event: unknown
+        ) => void
+      )({ stopPropagation: vi.fn() });
+    });
+    expect(external.showMember).toHaveBeenCalledWith(
+      expect.objectContaining({ personId: 'person-1' })
+    );
+    expect(texts(m!)).toContain('Why join?');
+    expect(texts(m!)).toContain('Retained');
+    external.mutation.mockResolvedValue({
+      applicationId: 'application-1',
+      status: 'APPROVED',
+    });
+    await press(m!, 'Approve Alex');
     expect(external.mutation).toHaveBeenCalledWith(
       'groupApplications/mutations:reviewGroupApplication',
       {
@@ -326,9 +355,7 @@ describe('native Group application production provider screens', () => {
         expectedRevision: 10,
       }
     );
-    expect(texts(m!)).toContain(
-      'Applicant admitted to the Group. No Event participation was added.'
-    );
+    expect(texts(m!)).toContain('Applicant admitted to the Group.');
     await press(m!, 'Next Group review page');
     expect(external.watches).toHaveBeenCalledWith(
       'groupApplications/queries:listGroupApplications',
@@ -336,6 +363,62 @@ describe('native Group application production provider screens', () => {
     );
     await act(async () => m!.unmount());
   });
+  it('blocks duplicate taps before a decision reaches the subscribed queue', async () => {
+    external.canReview = true;
+    const application = {
+      _id: 'application-1',
+      personId: 'person-1',
+      groupId: 'group-123',
+      status: 'PENDING',
+      questions: [],
+      answers: {},
+      decisions: [],
+      applicant: {
+        personId: 'person-1',
+        name: 'Alex',
+        username: 'alex',
+        image: null,
+      },
+      updatedAt: 10,
+    };
+    external.queue = [
+      application,
+      {
+        ...application,
+        _id: 'application-deleted',
+        personId: 'person-deleted',
+        status: 'DECLINED',
+        applicant: {
+          personId: 'person-deleted',
+          name: null,
+          username: null,
+          image: null,
+        },
+        decisions: [{ status: 'DECLINED', actorId: 'reviewer', at: 12 }],
+      },
+    ];
+    external.mutation.mockResolvedValue({
+      applicationId: application._id,
+      status: 'APPROVED',
+    });
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(GroupApplicationReviewScreen));
+    });
+    expect(texts(mounted!)).toContain('Profile unavailable');
+    expect(
+      control(mounted!, 'View Profile unavailable details')
+    ).toBeUndefined();
+    const approve = control(mounted!, 'Approve Alex').props
+      .onPress as () => Promise<void>;
+    await act(async () => {
+      await Promise.all([approve(), approve()]);
+    });
+    expect(external.mutation).toHaveBeenCalledTimes(1);
+    expect(control(mounted!, 'Approve Alex').props.disabled).toBe(true);
+    await act(async () => mounted!.unmount());
+  });
+
   it('uses generic privacy-safe messages when review authority changes', async () => {
     external.canReview = true;
     external.queue = [
@@ -345,7 +428,13 @@ describe('native Group application production provider screens', () => {
         questions: [],
         answers: {},
         decisions: [],
-        applicant: { username: 'alex-reads' },
+        applicant: {
+          personId: 'person-1',
+          name: null,
+          username: 'alex-reads',
+          image: null,
+        },
+        updatedAt: 10,
       },
     ];
     external.mutation.mockRejectedValue(new Error('Private ban reason'));
@@ -353,11 +442,23 @@ describe('native Group application production provider screens', () => {
     await act(async () => {
       m = renderer.create(screen(GroupApplicationReviewScreen));
     });
-    await press(m!, 'Decline application for alex-reads');
+    await press(m!, 'Decline alex-reads');
     expect(texts(m!)).toContain(
       'Review unavailable. Your authority or the application status may have changed.'
     );
     expect(texts(m!)).not.toContain('Private ban reason');
+    await act(async () => {
+      external.queue = external.queue.map(application => ({
+        ...application,
+        status: 'APPROVED',
+        updatedAt: 11,
+        decisions: [
+          { status: 'APPROVED', actorId: 'another-reviewer', at: 11 },
+        ],
+      }));
+      for (const listener of external.subscribers) listener();
+    });
+    expect(control(m!, 'Decline alex-reads')).toBeUndefined();
     await act(async () => m!.unmount());
   });
   it('configures admission through ordinary owner field controls without questionnaire resets', async () => {
@@ -407,7 +508,12 @@ describe('native Group application production provider screens', () => {
         questions: [],
         answers: {},
         decisions: [{ status: 'APPROVED' }],
-        applicant: { name: 'Alex' },
+        applicant: {
+          personId: 'person-1',
+          name: null,
+          username: null,
+          image: 'https://example.test/applicant.png',
+        },
       },
     ];
     let mounted: Mounted;
@@ -418,9 +524,10 @@ describe('native Group application production provider screens', () => {
       texts(mounted!).map(value =>
         Array.isArray(value) ? value.join('') : value
       )
-    ).toContain('Decision email: failed. Delivery does not change admission.');
-    expect(control(mounted!, 'Approve and admit Alex')).toBeUndefined();
-    await press(mounted!, 'Retry decision email for Alex');
+    ).toContain('Decision email: failed');
+    expect(control(mounted!, 'Approve Applicant')).toBeUndefined();
+    expect(control(mounted!, 'View Applicant details')).toBeDefined();
+    await press(mounted!, 'Retry decision email for Applicant');
     expect(external.mutation).toHaveBeenCalledWith(
       'groupApplications/decisionDelivery:retry',
       { applicationId: 'application-1' }

@@ -42,6 +42,7 @@ const network = vi.hoisted(() => ({
   back: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
+vi.mock('../../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
 vi.mock('../../members/member-avatar', () => ({
   MemberAvatar: 'MemberAvatar',
 }));
@@ -328,68 +329,112 @@ describe('native safe event admission', () => {
     expect(pressable(mounted!, 'Next review page')).toBeUndefined();
     await act(async () => mounted!.unmount());
   });
-  it('reviews retained answers with an optional reason and pages the authorized queue', async () => {
-    network.canReview = true;
-    network.reviewPage = [
-      {
-        _id: 'application-1',
-        applicant: {
-          name: 'Jordan',
-          username: 'jordan',
-          image: null,
-          personId: 'person-1',
-        },
-        status: 'PENDING',
-        questions: [
-          {
-            id: 'why',
-            label: 'Why join?',
-            type: 'SHORT_ANSWER',
-            required: true,
+  it.each(['ORGANIZER', 'MODERATOR'])(
+    'reviews retained answers as %s with an optional reason and an authorized queue',
+    async role => {
+      network.role = role;
+      network.canReview = true;
+      network.reviewPage = [
+        {
+          _id: 'application-1',
+          applicant: {
+            name: 'Jordan',
+            username: 'jordan',
+            image: null,
+            personId: 'person-1',
           },
-        ],
-        answers: { why: 'Meet neighbors' },
-        decisions: [],
-      },
-    ];
-    let mounted: Mounted;
-    await act(async () => {
-      mounted = renderer.create(screen(ApplicationsScreen));
-    });
-    const reason = mounted!.root.findAll(
-      node =>
-        node.type === 'TextInput' &&
-        node.props.accessibilityLabel === 'Decision reason Jordan'
-    )[0];
-    await act(async () => {
-      (reason.props.onChangeText as (text: string) => void)('Welcome');
-    });
-    await act(async () => {
-      await (
-        pressable(mounted!, 'Approve Jordan').props
-          .onPress as () => Promise<void>
-      )();
-    });
-    expect(network.mutation).toHaveBeenCalledWith(
-      'eventApplications/mutations:decide',
-      {
-        applicationId: 'application-1',
-        decision: 'APPROVED',
-        reason: 'Welcome',
-      }
-    );
-    await act(async () => {
-      (pressable(mounted!, 'Next review page').props.onPress as () => void)();
-    });
-    expect(network.watches).toHaveBeenCalledWith(
-      'eventApplications/queries:list',
-      {
-        eventId: 'event-123',
-        paginationOpts: { cursor: 'page-two', numItems: 10 },
-      }
-    );
-    await act(async () => mounted!.unmount());
-  });
+          status: 'PENDING',
+          questions: [
+            {
+              id: 'why',
+              label: 'Why join?',
+              type: 'SHORT_ANSWER',
+              required: true,
+            },
+          ],
+          answers: { why: 'Meet neighbors' },
+          decisions: [],
+        },
+      ];
+      let mounted: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(ApplicationsScreen));
+      });
+      expect(
+        mounted!.root.findAll(
+          node =>
+            node.type === 'Text' && node.props.children === 'Meet neighbors'
+        )
+      ).toHaveLength(1);
+      const reasonInput = () =>
+        mounted!.root.findAll(
+          node =>
+            node.type === 'TextInput' &&
+            node.props.accessibilityLabel ===
+              'Optional decision reason for Jordan'
+        )[0];
+      await act(async () => {
+        (reasonInput().props.onChangeText as (text: string) => void)('Welcome');
+      });
+      await act(async () => {
+        network.canReview = false;
+        for (const listener of network.subscribers) listener();
+      });
+      expect(pressable(mounted!, 'Approve Jordan')).toBeUndefined();
+      expect(network.mutation).not.toHaveBeenCalled();
+      await act(async () => {
+        network.canReview = true;
+        for (const listener of network.subscribers) listener();
+      });
+      expect(reasonInput().props.value).toBe('Welcome');
+      await act(async () => {
+        await (
+          pressable(mounted!, 'Approve Jordan').props
+            .onPress as () => Promise<void>
+        )();
+      });
+      expect(network.mutation).toHaveBeenCalledWith(
+        'eventApplications/mutations:decide',
+        {
+          applicationId: 'application-1',
+          decision: 'APPROVED',
+          reason: 'Welcome',
+        }
+      );
+      await act(async () => {
+        network.reviewPage = network.reviewPage.map(application => ({
+          ...application,
+          status: 'APPROVED',
+          decisions: [
+            {
+              status: 'APPROVED',
+              reason: 'Welcome',
+              at: 11,
+              actorId: 'reviewer',
+            },
+          ],
+        }));
+        for (const listener of network.subscribers) listener();
+      });
+      expect(pressable(mounted!, 'Approve Jordan')).toBeUndefined();
+      expect(
+        mounted!.root.findAll(
+          node => node.type === 'Text' && node.props.children === 'Welcome'
+        )
+      ).toHaveLength(1);
+      await act(async () => {
+        (pressable(mounted!, 'Next review page').props.onPress as () => void)();
+      });
+      expect(network.watches).toHaveBeenCalledWith(
+        'eventApplications/queries:list',
+        {
+          eventId: 'event-123',
+          paginationOpts: { cursor: 'page-two', numItems: 10 },
+        }
+      );
+      await act(async () => mounted!.unmount());
+    }
+  );
   it.each(['/event/event-123/application', '/event/event-123/applications'])(
     'skips member queries only on exact %s route',
     async pathname => {
@@ -1094,29 +1139,36 @@ describe('native safe event admission', () => {
     expect(network.mutation).not.toHaveBeenCalled();
     await act(async () => mounted!.unmount());
   });
-  it('recovers a revoked review query with current authority and no private queue subscription', async () => {
-    network.applicationQueryError = new Error(
-      'Current Event authority required'
-    );
-    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let mounted: Mounted;
-    await act(async () => {
-      mounted = renderer.create(screen(ApplicationsScreen));
-    });
-    expect(pressable(mounted!, 'Retry applications')).toBeDefined();
-    network.applicationQueryError = null;
-    network.settingsAvailable = false;
-    network.canReview = false;
-    await act(async () => {
-      (pressable(mounted!, 'Retry applications').props.onPress as () => void)();
-    });
-    expect(pressable(mounted!, 'Next review page')).toBeUndefined();
-    expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
-      'eventApplications/queries:list'
-    );
-    await act(async () => mounted!.unmount());
-    report.mockRestore();
-  });
+  it.each([
+    ['a signed-out visitor', 'Authentication required'],
+    ['a removed reviewer', 'Event is not available'],
+  ])(
+    'recovers denied review for %s without subscribing to the private queue',
+    async (_, error) => {
+      network.applicationQueryError = new Error(error);
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let mounted: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(ApplicationsScreen));
+      });
+      expect(pressable(mounted!, 'Retry applications')).toBeDefined();
+      network.applicationQueryError = null;
+      network.settingsAvailable = false;
+      network.canReview = false;
+      await act(async () => {
+        (
+          pressable(mounted!, 'Retry applications').props.onPress as () => void
+        )();
+      });
+      expect(pressable(mounted!, 'Next review page')).toBeUndefined();
+      expect(network.mutation).not.toHaveBeenCalled();
+      expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
+        'eventApplications/queries:list'
+      );
+      await act(async () => mounted!.unmount());
+      report.mockRestore();
+    }
+  );
   it('permits a stale approval retry only through the Event decision mutation and removes controls on authority loss', async () => {
     network.canReview = true;
     network.reviewPage = [
