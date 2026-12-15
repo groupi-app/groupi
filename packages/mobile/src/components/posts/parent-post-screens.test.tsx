@@ -706,73 +706,151 @@ it.each([undefined, groupId])(
   }
 );
 
-it.each([undefined, groupId])(
-  'preserves an edit draft when the reply revision changes (group: %s)',
-  async parent => {
+it.each([
+  { parent: undefined, postChange: { repliesRevision: 4 } },
+  { parent: groupId, postChange: { repliesRevision: 4 } },
+  { parent: groupId, postChange: { canSetRepliesDisabled: false } },
+])(
+  'blocks uploads after a reply setting conflict and saves the draft after recovery ($parent, $postChange)',
+  async ({ parent, postChange }) => {
     const detail = state.detail as { post: object };
-    const screen = createElement(EditPostScreen, { groupId: parent, postId });
-    const tree = await mount(screen);
-    expect(node(tree, 'Switch', 'Allow replies').props.checked).toBe(true);
+    state.pendingUploads = [
+      { id: 'pending', filename: 'file.pdf', status: 'pending' },
+    ];
+    const uploaded = {
+      storageId: 'storage',
+      filename: 'file.pdf',
+      mimeType: 'application/pdf',
+      size: 20,
+    };
+    state.uploadAll.mockResolvedValue([uploaded]);
+    const tree = await mount(
+      createElement(EditPostScreen, { groupId: parent, postId })
+    );
     await act(async () => {
       (
         node(tree, 'Switch', 'Allow replies').props.onCheckedChange as (
           value: boolean
         ) => void
       )(false);
-    });
-    expect(state.unsaved).toHaveBeenLastCalledWith(true);
-    state.detail = { ...detail, post: { ...detail.post, repliesRevision: 4 } };
-    await act(async () =>
-      tree.update(createElement(EditPostScreen, { groupId: parent, postId }))
-    );
-    state.update.mockRejectedValueOnce(
-      new ConvexError({
-        code: 'STALE_REVISION',
-        message: 'This post changed. Refresh before trying again.',
-      })
-    );
-    await act(async () => {
-      await (node(tree, 'Button').props.onPress as () => Promise<void>)();
-    });
-    expect(state.update).toHaveBeenCalledWith({
-      postId,
-      repliesDisabled: true,
-      expectedRepliesRevision: 2,
-      attachmentsToAdd: [],
-      attachmentIdsToDelete: [],
-    });
-    expect(state.toastError).toHaveBeenCalledWith(
-      'This post changed. Refresh before trying again.'
-    );
-    expect(state.back).not.toHaveBeenCalled();
-    expect(node(tree, 'Switch', 'Allow replies').props.checked).toBe(false);
-
-    state.detail = {
-      ...detail,
-      post: { ...detail.post, canSetRepliesDisabled: false },
-    };
-    await act(async () =>
-      tree.update(createElement(EditPostScreen, { groupId: parent, postId }))
-    );
-    expect(node(tree, 'Switch', 'Allow replies')).toBeUndefined();
-    expect(node(tree, 'Button').props.disabled).toBe(true);
-    expect(state.unsaved).toHaveBeenLastCalledWith(true);
-    await act(async () => {
       (
         node(tree, 'PostTitleInput').props.onChangeText as (
           value: string
         ) => void
       )('Draft title');
+    });
+    const queuedSave = node(tree, 'Button').props
+      .onPress as () => Promise<void>;
+    state.detail = { ...detail, post: { ...detail.post, ...postChange } };
+    await act(async () =>
+      tree.update(createElement(EditPostScreen, { groupId: parent, postId }))
+    );
+    expect(node(tree, 'Button').props.disabled).toBe(true);
+    await act(async () => {
+      await queuedSave();
+      await (node(tree, 'Button').props.onPress as () => Promise<void>)();
+    });
+    expect(state.uploadAll).not.toHaveBeenCalled();
+    expect(state.update).not.toHaveBeenCalled();
+    expect(state.unsaved).toHaveBeenLastCalledWith(true);
+    if (postChange.canSetRepliesDisabled === false) {
+      expect(node(tree, 'Switch', 'Allow replies')).toBeUndefined();
+    } else {
+      expect(node(tree, 'Switch', 'Allow replies').props.checked).toBe(false);
+    }
+
+    await act(async () => {
       (
         node(tree, 'Button', 'Use current reply setting').props
           .onPress as () => void
       )();
     });
     expect(node(tree, 'PostTitleInput').props.value).toBe('Draft title');
+    expect(node(tree, 'AttachmentPreview').props.uploads).toEqual(
+      state.pendingUploads
+    );
+    if (postChange.canSetRepliesDisabled !== false) {
+      expect(node(tree, 'Switch', 'Allow replies').props.checked).toBe(true);
+    }
     expect(node(tree, 'Button').props.disabled).toBe(false);
+    await act(async () => {
+      await (node(tree, 'Button').props.onPress as () => Promise<void>)();
+    });
+    expect(state.uploadAll).toHaveBeenCalledTimes(1);
+    expect(state.update).toHaveBeenCalledWith({
+      postId,
+      title: 'Draft title',
+      attachmentsToAdd: [uploaded],
+      attachmentIdsToDelete: [],
+    });
     await act(async () => tree.unmount());
   }
 );
+
+it('preserves edit drafts when the server rejects a reply setting changed during upload', async () => {
+  const detail = state.detail as { post: object };
+  state.pendingUploads = [
+    { id: 'pending', filename: 'file.pdf', status: 'pending' },
+  ];
+  const uploaded = {
+    storageId: 'storage',
+    filename: 'file.pdf',
+    mimeType: 'application/pdf',
+    size: 20,
+  };
+  let finishUpload!: (files: (typeof uploaded)[]) => void;
+  state.uploadAll.mockReturnValue(
+    new Promise(resolve => {
+      finishUpload = resolve;
+    })
+  );
+  state.update.mockRejectedValueOnce(
+    new ConvexError({
+      code: 'STALE_REVISION',
+      message: 'This post changed. Refresh before trying again.',
+    })
+  );
+  const tree = await mount(createElement(EditPostScreen, { groupId, postId }));
+  await act(async () => {
+    (
+      node(tree, 'Switch', 'Allow replies').props.onCheckedChange as (
+        value: boolean
+      ) => void
+    )(false);
+  });
+  let saving!: Promise<void>;
+  await act(async () => {
+    saving = (node(tree, 'Button').props.onPress as () => Promise<void>)();
+  });
+  expect(state.uploadAll).toHaveBeenCalledTimes(1);
+  expect(state.update).not.toHaveBeenCalled();
+  state.detail = { ...detail, post: { ...detail.post, repliesRevision: 4 } };
+  await act(async () =>
+    tree.update(createElement(EditPostScreen, { groupId, postId }))
+  );
+  await act(async () => {
+    finishUpload([uploaded]);
+    await saving;
+  });
+  expect(state.update).toHaveBeenCalledWith({
+    postId,
+    repliesDisabled: true,
+    expectedRepliesRevision: 2,
+    attachmentsToAdd: [uploaded],
+    attachmentIdsToDelete: [],
+  });
+  expect(state.toastError).toHaveBeenCalledWith(
+    'This post changed. Refresh before trying again.'
+  );
+  expect(state.back).not.toHaveBeenCalled();
+  expect(state.clearAll).not.toHaveBeenCalled();
+  expect(state.unsaved).toHaveBeenLastCalledWith(true);
+  expect(node(tree, 'AttachmentPreview').props.uploads).toEqual(
+    state.pendingUploads
+  );
+  expect(node(tree, 'Button').props.disabled).toBe(true);
+  await act(async () => tree.unmount());
+});
 
 it('surfaces pin-limit and capability failures without changing the post or its draft', async () => {
   const detail = state.detail as { post: object };

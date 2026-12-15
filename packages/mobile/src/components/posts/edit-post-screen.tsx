@@ -1,5 +1,11 @@
 import { Button } from '@/components/ui/button';
-import { useState, useEffect, useCallback } from 'react';
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
@@ -62,6 +68,10 @@ export function EditPostScreen({
   } = useAttachments();
 
   const post = postDetail?.post;
+  const latestPost = useRef(post);
+  useLayoutEffect(() => {
+    latestPost.current = post;
+  }, [post]);
 
   useEffect(() => {
     if (post && !initialPost) {
@@ -152,14 +162,22 @@ export function EditPostScreen({
     title.trim().length > 0 &&
     (hasContent(content) || remainingAttachmentCount > 0);
 
+  const isSaveDisabled =
+    !isValid ||
+    !hasChanges ||
+    replySettingsUnavailable ||
+    replySettingsStale ||
+    isSubmitting ||
+    isUploading;
+
   async function handleSubmit() {
     if (
       !initialPost ||
-      !isValid ||
-      !hasChanges ||
-      replySettingsUnavailable ||
-      isSubmitting ||
-      isUploading
+      isSaveDisabled ||
+      (replySettings !== undefined &&
+        (!latestPost.current?.canSetRepliesDisabled ||
+          replySettings.expectedRepliesRevision !==
+            latestPost.current.repliesRevision))
     )
       return;
 
@@ -208,17 +226,11 @@ export function EditPostScreen({
         <Text className='text-lg font-semibold text-foreground'>Edit Post</Text>
         <Button
           onPress={handleSubmit}
-          disabled={
-            !isValid ||
-            !hasChanges ||
-            replySettingsUnavailable ||
-            isSubmitting ||
-            isUploading
-          }
-          className={`rounded-button px-4 py-2 ${isValid && hasChanges && !isSubmitting ? 'bg-primary' : 'bg-muted'}`}
+          disabled={isSaveDisabled}
+          className={`rounded-button px-4 py-2 ${!isSaveDisabled ? 'bg-primary' : 'bg-muted'}`}
         >
           <Text
-            className={`text-sm font-semibold ${isValid && hasChanges && !isSubmitting ? 'text-primary-foreground' : 'text-muted-foreground'}`}
+            className={`text-sm font-semibold ${!isSaveDisabled ? 'text-primary-foreground' : 'text-muted-foreground'}`}
           >
             {isUploading ? 'Uploading...' : isSubmitting ? 'Saving...' : 'Save'}
           </Text>
