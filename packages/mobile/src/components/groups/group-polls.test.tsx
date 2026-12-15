@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { act, createElement, type ReactNode } from 'react';
 import { setToastAdapter } from '@groupi/shared/platform';
 import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { beforeEach, expect, it, vi } from 'vitest';
 const require = createRequire(import.meta.url);
 interface NativeNode {
@@ -315,6 +316,34 @@ it('serializes a delayed vote and retries with the original revision before savi
       selections: ['book', 'film'],
     },
   ]);
+  await act(async () => m.unmount());
+});
+it('shows refreshed server choices after a vote conflict and requires a new choice', async () => {
+  network.mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: 'CONFLICT',
+      message: 'Your vote changed. Reload before editing.',
+    })
+  );
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  expect(control(m, 'Retry vote')).toBeUndefined();
+
+  await act(async () => {
+    network.revision = 4;
+    network.selections = ['film'];
+    network.subscribers.forEach(listener => listener());
+  });
+  expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+    checked: true,
+  });
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+
+  await press(m, 'Vote Books');
+  expect(network.mutation).toHaveBeenLastCalledWith(
+    'groupPolls/mutations:submitVote',
+    expect.objectContaining({ expectedRevision: 4, selections: ['book'] })
+  );
   await act(async () => m.unmount());
 });
 it('required onboarding hides poll controls and skips protected query for managers', async () => {
