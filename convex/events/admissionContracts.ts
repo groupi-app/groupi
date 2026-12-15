@@ -35,7 +35,7 @@ export const logisticsEventValidator = v.object({
     })
   ),
 });
-export const eventLogisticsValidator = v.object({
+export const eventLogisticsBaseValidator = v.object({
   event: logisticsEventValidator,
   organizer: v.union(
     v.object({
@@ -54,6 +54,10 @@ export const eventLogisticsValidator = v.object({
     v.literal('SIGN_IN'),
     v.literal('UNAVAILABLE')
   ),
+});
+export const eventLogisticsValidator = v.object({
+  ...eventLogisticsBaseValidator.fields,
+  canManageEvent: v.boolean(),
 });
 export const admissionPolicyResultValidator = v.object({
   eventId: v.id('events'),

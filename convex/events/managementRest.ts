@@ -7,11 +7,11 @@ import {
 } from './admission';
 import {
   admissionPolicyValidator,
-  eventLogisticsValidator,
+  eventLogisticsBaseValidator,
 } from './admissionContracts';
 import { internalMutation, internalQuery } from '../_generated/server';
 import { v, ConvexError } from 'convex/values';
-import { eventViewer } from './attendance';
+import { eventAuthorityViewer } from './attendance';
 import { resolveEventPermissions, getPersonWithUser } from '../auth';
 import { updateEventForPerson, requireWriteRole } from './writes';
 import { attendanceMember } from '../availability/contracts';
@@ -51,7 +51,11 @@ export const getSettings = internalQuery({
   args: actorEvent,
   returns: settings,
   handler: async (ctx, args) => {
-    const { event } = await eventViewer(ctx, args.eventId, args.personId);
+    const { event } = await eventAuthorityViewer(
+      ctx,
+      args.eventId,
+      args.personId
+    );
     return {
       eventId: event._id,
       visibility: event.visibility ?? 'PRIVATE',
@@ -105,7 +109,7 @@ export const updateSettings = internalMutation({
         eventId,
         ...body.permissions,
       });
-    const { event } = await eventViewer(ctx, eventId, personId);
+    const { event } = await eventAuthorityViewer(ctx, eventId, personId);
     return {
       eventId,
       visibility: event.visibility ?? 'PRIVATE',
@@ -138,8 +142,8 @@ export const updateRole = internalMutation({
       args.membershipId,
       args.newRole
     );
-    const viewer = await eventViewer(ctx, args.eventId, args.personId);
-    return attendeeSummary(ctx, result.membership!, viewer.membership);
+    const viewer = await eventAuthorityViewer(ctx, args.eventId, args.personId);
+    return attendeeSummary(ctx, result.membership!, viewer);
   },
 });
 export const remove = internalMutation({
@@ -286,7 +290,13 @@ export const discover = internalQuery({
 
 export const logistics = internalQuery({
   args: actorEvent,
-  returns: eventLogisticsValidator,
-  handler: async (ctx, { eventId, personId }) =>
-    eventLogisticsForPerson(ctx, eventId, personId),
+  returns: eventLogisticsBaseValidator,
+  handler: async (ctx, { eventId, personId }) => {
+    const { event, organizer, entryAction } = await eventLogisticsForPerson(
+      ctx,
+      eventId,
+      personId
+    );
+    return { event, organizer, entryAction };
+  },
 });

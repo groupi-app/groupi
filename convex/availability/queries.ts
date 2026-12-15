@@ -1,4 +1,8 @@
-import { canViewAttendance, privateNote } from '../events/attendance';
+import {
+  canViewAttendance,
+  eventAuthorityViewer,
+  privateNote,
+} from '../events/attendance';
 import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { latestResponses } from './reads';
 import { query } from '../_generated/server';
@@ -138,17 +142,8 @@ export const getEventPotentialDates = query({
     _traceId: v.optional(v.string()),
   },
   handler: async (ctx, { eventId }) => {
-    // Verify access to event
-    const { person: currentPerson } = await requireAuth(ctx);
-    const membership = await getEventMembershipForPerson(
-      ctx,
-      eventId,
-      currentPerson._id
-    );
-
-    if (!membership) {
-      throw new Error('Access denied to this event');
-    }
+    const { person } = await requireAuth(ctx);
+    await eventAuthorityViewer(ctx, eventId, person._id);
 
     // Get all potential date times for this event
     const potentialDates = await ctx.db
@@ -161,6 +156,8 @@ export const getEventPotentialDates = query({
       id: date._id,
       eventId: date.eventId,
       dateTime: date.dateTime,
+      endDateTime: date.endDateTime,
+      note: date.note,
     }));
   },
 });

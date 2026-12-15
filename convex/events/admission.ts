@@ -76,6 +76,9 @@ export async function eventAdmissionAccess(
     return {
       membership: permitted ? membership : null,
       hasApplicationAudience: false,
+      canManageEvent: Boolean(
+        access?.isManager || (permitted && membership?.role === 'ORGANIZER')
+      ),
       canRead: permitted,
       canApply: false,
       canJoin: permitted && !membership,
@@ -113,6 +116,7 @@ export async function eventAdmissionAccess(
   return {
     membership,
     hasApplicationAudience,
+    canManageEvent: membership?.role === 'ORGANIZER',
     canRead: Boolean(
       !excluded &&
         (membership ||
@@ -183,7 +187,7 @@ export async function eventLogisticsForPerson(
           : access.canJoin
             ? ('JOIN' as const)
             : ('UNAVAILABLE' as const);
-  return { ...projection, entryAction };
+  return { ...projection, entryAction, canManageEvent: access.canManageEvent };
 }
 
 /** Project logistics only after the caller has authorized the read. */

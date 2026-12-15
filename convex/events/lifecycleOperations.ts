@@ -13,7 +13,7 @@ import type { Id } from '../_generated/dataModel';
 import { requireAuth } from '../auth';
 import { accountActive } from '../authorization/model';
 import { requireWriteRole } from './writes';
-import { eventViewer } from './attendance';
+import { eventAuthorityViewer } from './attendance';
 import {
   guardEventReactivation,
   isEventComplete,
@@ -70,8 +70,8 @@ async function lifecycleForPerson(
   eventId: Id<'events'>,
   personId: Id<'persons'>
 ) {
-  const { event, membership } = await eventViewer(ctx, eventId, personId);
-  if (membership.role !== 'ORGANIZER')
+  const { event, role } = await eventAuthorityViewer(ctx, eventId, personId);
+  if (role !== 'ORGANIZER')
     operationError('FORBIDDEN', 'ORGANIZER role required.');
   const audienceConflicts = [];
   for await (const link of ctx.db

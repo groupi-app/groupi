@@ -596,7 +596,7 @@ describe('Discovery, settings, leave and event deletion parity', () => {
       api.events.queries.getEventLogistics,
       { eventId }
     );
-    expect(app).toEqual(logistics);
+    expect(app).toEqual({ ...logistics, canManageEvent: false });
     expect(
       (await outsider.auth.query(api.events.queries.getUserEvents, {})).events
     ).toEqual([]);
