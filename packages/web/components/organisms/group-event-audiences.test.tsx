@@ -386,6 +386,36 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ eventId: 'event-one' }),
   useRouter: () => ({ push: vi.fn() }),
 }));
+it('offers unjoined Group managers separate Manage and Join actions', async () => {
+  const { client, mutation } = fixture({
+    'events/queries:getEventLogistics': {
+      event: {
+        _id: eventId,
+        title: 'Garden picnic',
+        timezone: 'UTC',
+        chosenDateTime: null,
+        potentialDateTimeOptions: [],
+      },
+      organizer: null,
+      entryAction: 'JOIN',
+      canManageEvent: true,
+    },
+  });
+  const mounted = render(
+    <ConvexProvider client={client}>
+      <EventPreviewPage />
+    </ConvexProvider>
+  );
+  expect(
+    await screen.findByRole('link', { name: 'Manage Event' })
+  ).toHaveAttribute('href', '/event/event-one');
+  expect(
+    screen.getByRole('button', { name: 'Join Event' })
+  ).toBeInTheDocument();
+  expect(mutation).not.toHaveBeenCalled();
+  mounted.unmount();
+  await client.close();
+});
 it('opens the safe viewer route from Group logistics without mounting participation or Group-only admission', async () => {
   const event = {
     _id: eventId,

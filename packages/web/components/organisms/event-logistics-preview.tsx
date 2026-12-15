@@ -107,7 +107,7 @@ function EventLogisticsContent({ eventId }: { eventId: Id<'events'> }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   if (logistics === undefined) return <EventLogisticsPreviewSkeleton />;
-  const { event, organizer, entryAction } = logistics;
+  const { event, organizer, entryAction, canManageEvent } = logistics;
   const organizerName = organizer?.name || organizer?.username || 'Organizer';
   const dateFormatter = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
@@ -214,9 +214,11 @@ function EventLogisticsContent({ eventId }: { eventId: Id<'events'> }) {
             </Button>
           </>
         )}
-        {entryAction === 'MEMBER' && (
+        {(entryAction === 'MEMBER' || canManageEvent) && (
           <Button asChild>
-            <Link href={`/event/${eventId}`}>Open Event</Link>
+            <Link href={`/event/${eventId}`}>
+              {entryAction === 'MEMBER' ? 'Open Event' : 'Manage Event'}
+            </Link>
           </Button>
         )}
         {entryAction === 'APPLY' && (

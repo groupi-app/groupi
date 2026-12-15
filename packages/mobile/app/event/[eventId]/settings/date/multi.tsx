@@ -13,7 +13,7 @@ import {
   useCreateEventForm,
   type DateOption,
 } from '@/context/create-event-context';
-import { useEventAvailabilityData } from '@/hooks/use-availability';
+import { useEventPotentialDates } from '@/hooks/use-availability';
 import { useEventHeader } from '@/hooks/use-events';
 import {
   useResetEventDate,
@@ -32,9 +32,11 @@ function serializeOptions(options: DateOption[]) {
 function MultiDateForm({
   eventId,
   initialOptions,
+  isParticipant,
 }: {
   eventId: Id<'events'>;
   initialOptions: DateOption[];
+  isParticipant: boolean;
 }) {
   const { formState } = useCreateEventForm();
   const updatePotentialDates = useUpdatePotentialDateTimes();
@@ -62,7 +64,11 @@ function MultiDateForm({
           await resetDate(eventId, { silent: true });
           toast.success('New date poll started');
           allowNextNavigation();
-          router.replace(`/event/${eventId}/availability`);
+          router.replace(
+            isParticipant
+              ? `/event/${eventId}/availability`
+              : `/event/${eventId}/settings/date/choose`
+          );
         } catch (error) {
           toast.error(
             error instanceof Error
@@ -90,9 +96,17 @@ export default function EventMultiDateSettingsScreen() {
   const { eventId: eventIdParam } = useLocalSearchParams<{ eventId: string }>();
   const eventId = eventIdParam as Id<'events'>;
   const headerData = useEventHeader(eventId);
-  const availabilityData = useEventAvailabilityData(eventId);
+  const isOrganizer =
+    (headerData?.effectiveRole ?? headerData?.userMembership?.role) ===
+    'ORGANIZER';
+  const potentialDates = useEventPotentialDates(
+    isOrganizer ? eventId : undefined
+  );
 
-  if (headerData === undefined || availabilityData === undefined) {
+  if (
+    headerData === undefined ||
+    (isOrganizer && potentialDates === undefined)
+  ) {
     return (
       <DetailScreenTemplate title='Poll Attendees' scrollable={false}>
         <LoadingState />
@@ -100,11 +114,7 @@ export default function EventMultiDateSettingsScreen() {
     );
   }
 
-  if (
-    !headerData ||
-    (headerData.effectiveRole ?? headerData.userMembership?.role) !==
-      'ORGANIZER'
-  ) {
+  if (!headerData || !potentialDates) {
     return (
       <DetailScreenTemplate title='Poll Attendees'>
         <EmptyState
@@ -116,17 +126,22 @@ export default function EventMultiDateSettingsScreen() {
     );
   }
 
-  const initialOptions = availabilityData.potentialDateTimes.map(option => ({
-    id: option._id,
+  const initialOptions = potentialDates.map(option => ({
+    id: option.id,
     date: new Date(option.dateTime),
-    endDate: option.endDateTime ? new Date(option.endDateTime) : undefined,
+    endDate:
+      option.endDateTime != null ? new Date(option.endDateTime) : undefined,
     note: option.note ?? undefined,
   }));
 
   return (
     <DetailScreenTemplate title='Poll Attendees' scrollable={false}>
       <CreateEventProvider initialState={{ dateOptions: initialOptions }}>
-        <MultiDateForm eventId={eventId} initialOptions={initialOptions} />
+        <MultiDateForm
+          eventId={eventId}
+          initialOptions={initialOptions}
+          isParticipant={Boolean(headerData.userMembership)}
+        />
       </CreateEventProvider>
     </DetailScreenTemplate>
   );

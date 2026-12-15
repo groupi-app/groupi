@@ -329,9 +329,15 @@ export function EventHeader({
               <Ionicons name='chevron-forward' size={16} color={mutedColor} />
             ) : null}
           </Pressable>
-        ) : !chosenDateTime ? (
+        ) : !chosenDateTime && (isOrganizer || userMembership) ? (
           <Pressable
-            onPress={() => router.push(`/event/${eventId}/availability`)}
+            onPress={() =>
+              router.push(
+                isOrganizer && !userMembership
+                  ? `/event/${eventId}/settings/date/choose`
+                  : `/event/${eventId}/availability`
+              )
+            }
             className='mt-3 flex-row items-center gap-2'
             accessibilityRole='button'
             accessibilityLabel={
