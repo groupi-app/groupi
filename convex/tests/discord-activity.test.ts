@@ -3,6 +3,7 @@ import { api, components } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import {
   createTestEventWithMultipleUsers,
+  createTestEventWithUser,
   createTestInstance,
   createTestUser,
 } from './test_helpers';
@@ -32,6 +33,21 @@ it('shares attendee votes and confirms the reviewed date across two Activity ses
   registerBetterAuth(t);
   const { eventId, organizer, attendee } =
     await createTestEventWithMultipleUsers(t, { eventTitle: 'Dinner plans' });
+  const passed = await createTestEventWithUser(t, {
+    eventTitle: 'Expired plans',
+  });
+  await t.run(async ctx => {
+    await ctx.db.insert('memberships', {
+      eventId: passed.eventId,
+      personId: organizer.personId,
+      role: 'ATTENDEE',
+      rsvpStatus: 'PENDING',
+    });
+    await ctx.db.insert('potentialDateTimes', {
+      eventId: passed.eventId,
+      dateTime: Date.now() - 60_000,
+    });
+  });
   const absent = await createTestUser(t, { username: 'absent' });
   const outsider = await createTestUser(t, { username: 'outsider' });
   const organizerAccount = await createAuthAccount(
@@ -135,9 +151,9 @@ it('shares attendee votes and confirms the reviewed date across two Activity ses
 
   // Joining before the launch callback is persisted must not grant selection.
   const second = await join('2');
-  expect(await (await post({ action: 'read' }, second)).json()).toEqual({
-    status: 'waiting',
-  });
+  const launching = await post({ action: 'read' }, second);
+  expect(launching.status).toBe(202);
+  expect(await launching.json()).toEqual({ status: 'launching' });
 
   const interaction = JSON.stringify({
     type: 2,
@@ -167,7 +183,9 @@ it('shares attendee votes and confirms the reviewed date across two Activity ses
     });
   }
   expect((await invokeLaunch('00'.repeat(64))).status).toBe(401);
-  expect((await invokeLaunch(hex(signed))).status).toBe(204);
+  const acknowledged = await invokeLaunch(hex(signed));
+  expect(acknowledged.status).toBe(202);
+  expect(await acknowledged.text()).toBe('');
   const starter = await join('1');
   expect(await (await post({ action: 'read' }, starter)).json()).toEqual({
     status: 'select',
@@ -177,6 +195,9 @@ it('shares attendee votes and confirms the reviewed date across two Activity ses
     status: 'waiting',
   });
   expect((await post({ action: 'select', eventId }, second)).status).toBe(403);
+  expect(
+    (await post({ action: 'select', eventId: passed.eventId }, starter)).status
+  ).toBe(403);
   expect((await post({ action: 'select', eventId }, starter)).status).toBe(200);
   for (const token of [starter, second]) {
     expect(await (await post({ action: 'read' }, token)).json()).toEqual({
@@ -200,7 +221,15 @@ it('shares attendee votes and confirms the reviewed date across two Activity ses
   const vote = (token: string, status: 'YES' | 'MAYBE' | 'NO') =>
     post({ action: 'vote', optionId, status }, token);
   expect((await vote(starter, 'NO')).status).toBe(200);
+  await t.run(ctx =>
+    ctx.db.patch(eventId, { permissions: { viewAttendeeList: 'ORGANIZER' } })
+  );
   expect((await vote(second, 'YES')).status).toBe(200);
+  expect(await (await post({ action: 'read' }, second)).json()).toMatchObject({
+    status: 'ready',
+    options: [{ ownStatus: 'YES', summary: null }],
+  });
+  await t.run(ctx => ctx.db.patch(eventId, { permissions: undefined }));
   expect((await vote(second, 'MAYBE')).status).toBe(200);
   for (const [token, ownStatus] of [
     [starter, 'NO'],

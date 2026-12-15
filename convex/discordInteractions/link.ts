@@ -1,21 +1,25 @@
 import { v } from 'convex/values';
 import { query } from '../_generated/server';
 import { requireAuth } from '../auth';
-import { discordEventSummary, listDiscordEvents } from '../events/discord';
+import {
+  discordEventCursor,
+  discordEventPage,
+  listDiscordEvents,
+} from '../events/discord';
 import { resolveDiscordPerson } from './identity';
 import { listLinkDiscordUser } from './linkState';
 
 export const confirm = query({
-  args: { state: v.string() },
+  args: { state: v.string(), cursor: v.optional(discordEventCursor) },
   returns: v.union(
     v.object({ status: v.literal('expired') }),
     v.object({ status: v.literal('link_required') }),
     v.object({
       status: v.literal('confirmed'),
-      events: v.array(discordEventSummary),
+      ...discordEventPage.fields,
     })
   ),
-  handler: async (ctx, { state }) => {
+  handler: async (ctx, { state, cursor }) => {
     const { person } = await requireAuth(ctx);
     const discordUserId = await listLinkDiscordUser(state);
     if (!discordUserId) return { status: 'expired' } as const;
@@ -24,7 +28,7 @@ export const confirm = query({
       return { status: 'link_required' } as const;
     return {
       status: 'confirmed',
-      events: await listDiscordEvents(ctx, person._id),
+      ...(await listDiscordEvents(ctx, person._id, { cursor, limit: 25 })),
     } as const;
   },
 });

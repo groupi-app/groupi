@@ -5,8 +5,21 @@ import { useSearchParams } from 'next/navigation';
 import { DiscordEventListConnect } from '@/features/discord';
 
 function Content() {
-  const state = useSearchParams().get('state') ?? '';
-  return <DiscordEventListConnect key={state} state={state} />;
+  const params = useSearchParams();
+  const state = params.get('state') ?? '';
+  const command = params.get('command');
+  return (
+    <DiscordEventListConnect
+      key={state}
+      state={state}
+      oauthError={params.has('error')}
+      command={
+        command === 'rsvp' || command === 'invite' || command === 'availability'
+          ? command
+          : 'list'
+      }
+    />
+  );
 }
 
 export default function DiscordConnectPage() {

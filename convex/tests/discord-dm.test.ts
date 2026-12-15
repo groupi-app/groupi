@@ -217,6 +217,76 @@ it('delivers a selected date confirmation without an add-on and suppresses pendi
   }
 });
 
+it('suppresses a queued Discord DM when active community exclusion still has membership cleanup pending', async () => {
+  const { t, owner, attendee, eventId, chooseDate, messages } =
+    await setupEventDelivery();
+  const groupId = await owner.auth.mutation(api.groups.mutations.createGroup, {
+    name: 'Discord test group',
+  });
+  vi.useFakeTimers();
+  try {
+    await chooseDate();
+    await t.run(ctx =>
+      ctx.db.insert('communityExclusions', {
+        groupId,
+        personId: attendee.personId,
+        actorId: owner.personId,
+        active: true,
+        generation: 1,
+        operationId: 'discord-dm-exclusion',
+        eventIds: [eventId],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        cleanup: 'blocked',
+        conflicts: [],
+      })
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(messages).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('treats a moved confirmed date as a date change for Discord DM delivery and retries', async () => {
+  const { t, owner, eventId, firstDate, chooseDate, messages, faults } =
+    await setupEventDelivery(['DATE_CHANGED']);
+  vi.useFakeTimers();
+  try {
+    await chooseDate();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(messages).toHaveLength(1);
+    const settings = await owner.auth.query(api.events.queries.getSettings, {
+      eventId,
+    });
+    const startsAt = firstDate + 60 * 60_000;
+    faults.retryAfterSeconds = 1;
+    await owner.auth.mutation(api.events.mutations.saveSettings, {
+      eventId,
+      expectedRevision: settings.revision,
+      patch: {
+        date: { mode: 'SINGLE', start: startsAt, confirmedReset: true },
+      },
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({
+      content: expect.stringContaining(
+        `has rescheduled to <t:${Math.floor(startsAt / 1000)}:F>`
+      ),
+      components: expect.arrayContaining([
+        expect.objectContaining({
+          components: expect.arrayContaining([
+            expect.objectContaining({ label: 'Yes' }),
+          ]),
+        }),
+      ]),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('retries a rate limit, pauses on a definitive refusal, then resumes without replaying missed reminders', async () => {
   const types = ['DATE_CHOSEN', 'DATE_RESET', 'EVENT_REMINDER'];
   const {
@@ -449,6 +519,8 @@ async function signedDmInteraction(
     Array.from(new Uint8Array(bytes), byte =>
       byte.toString(16).padStart(2, '0')
     ).join('');
+  const applicationId = '123456789123456788';
+  vi.stubEnv('DISCORD_CLIENT_ID', applicationId);
   vi.stubEnv(
     'DISCORD_PUBLIC_KEY',
     hex(await crypto.subtle.exportKey('raw', keys.publicKey))
@@ -461,6 +533,7 @@ async function signedDmInteraction(
   ) => {
     const timestamp = String(Math.floor(Date.now() / 1000));
     const body = JSON.stringify({
+      application_id: applicationId,
       id,
       type: 3,
       user: { id: accountId },

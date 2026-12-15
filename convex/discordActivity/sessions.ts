@@ -17,7 +17,10 @@ import {
   chooseEventDateForPerson,
   EVENT_SCHEDULING_ROLE,
 } from '../events/scheduling';
-import { isDateOptionPassed } from '@groupi/shared/utils';
+import {
+  isDateOptionPassed,
+  isScheduledEventComplete,
+} from '@groupi/shared/utils';
 import { canViewAttendance } from '../events/attendance';
 import { isEventExcludedForPerson } from '../groups/exclusions';
 
@@ -85,13 +88,7 @@ async function eventMember(
       .first(),
     isEventExcludedForPerson(ctx, eventId, personId),
   ]);
-  if (
-    !event ||
-    !membership ||
-    excluded ||
-    !canViewAttendance(event, membership)
-  )
-    return null;
+  if (!event || !membership || excluded) return null;
   return { event, membership };
 }
 
@@ -99,6 +96,22 @@ function dates(ctx: QueryCtx | MutationCtx, eventId: Id<'events'>) {
   return ctx.db
     .query('potentialDateTimes')
     .withIndex('by_event', q => q.eq('eventId', eventId));
+}
+
+async function canSelectEvent(
+  ctx: QueryCtx | MutationCtx,
+  event: NonNullable<Awaited<ReturnType<typeof eventMember>>>['event']
+) {
+  const now = Date.now();
+  if (
+    event.chosenDateTime !== undefined ||
+    isScheduledEventComplete(event, now)
+  )
+    return false;
+  for await (const option of dates(ctx, event._id)) {
+    if (!isDateOptionPassed(option, now)) return true;
+  }
+  return false;
 }
 
 export const read = internalQuery({
@@ -109,7 +122,7 @@ export const read = internalQuery({
       resolveDiscordPerson(ctx, discordUserId),
     ]);
     if (!person) return unlinked;
-    if (!session) return { status: 'waiting' as const };
+    if (!session) return { status: 'launching' as const };
     if (!session.eventId) {
       if (session.starterDiscordUserId !== discordUserId)
         return { status: 'waiting' as const };
@@ -118,11 +131,7 @@ export const read = internalQuery({
         .query('memberships')
         .withIndex('by_person', q => q.eq('personId', person._id))) {
         const viewer = await eventMember(ctx, membership.eventId, person._id);
-        if (
-          viewer &&
-          viewer.event.chosenDateTime === undefined &&
-          (await dates(ctx, viewer.event._id).first())
-        )
+        if (viewer && (await canSelectEvent(ctx, viewer.event)))
           events.push({ id: viewer.event._id, title: viewer.event.title });
       }
       return { status: 'select' as const, events };
@@ -147,12 +156,15 @@ export const read = internalQuery({
       };
     }
     const now = Date.now();
+    const canSeeSummary = canViewAttendance(event, membership);
     const [options, members] = await Promise.all([
       dates(ctx, event._id).collect(),
-      ctx.db
-        .query('memberships')
-        .withIndex('by_event', q => q.eq('eventId', event._id))
-        .collect(),
+      canSeeSummary
+        ? ctx.db
+            .query('memberships')
+            .withIndex('by_event', q => q.eq('eventId', event._id))
+            .collect()
+        : [],
     ]);
     const memberIds = new Set(members.map(member => member._id));
     return {
@@ -161,6 +173,21 @@ export const read = internalQuery({
       canConfirm: membership.role === EVENT_SCHEDULING_ROLE,
       options: await Promise.all(
         options.map(async option => {
+          const details = {
+            id: option._id,
+            dateTime: option.dateTime,
+            endDateTime: option.endDateTime ?? null,
+            canVote: !isDateOptionPassed(option, now),
+            isFuture: option.dateTime > now,
+          };
+          if (!canSeeSummary) {
+            const own = await readOwnResponse(ctx, membership._id, option._id);
+            return {
+              ...details,
+              summary: null,
+              ownStatus: own?.status ?? 'PENDING',
+            };
+          }
           const responses = latestResponses(
             await ctx.db
               .query('availabilities')
@@ -182,12 +209,8 @@ export const read = internalQuery({
             summary.pending--;
           }
           return {
-            id: option._id,
-            dateTime: option.dateTime,
-            endDateTime: option.endDateTime ?? null,
+            ...details,
             summary,
-            canVote: !isDateOptionPassed(option, now),
-            isFuture: option.dateTime > now,
             ownStatus:
               responses.find(
                 response => response.membershipId === membership._id
@@ -217,11 +240,7 @@ export const select = internalMutation({
     const viewer = await eventMember(ctx, eventId, person._id);
     if (!viewer) return false;
     if (session.eventId) return session.eventId === eventId;
-    if (
-      viewer.event.chosenDateTime !== undefined ||
-      !(await dates(ctx, eventId).first())
-    )
-      return false;
+    if (!(await canSelectEvent(ctx, viewer.event))) return false;
     await ctx.db.patch(session._id, { eventId });
     return true;
   },

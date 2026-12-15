@@ -1,15 +1,33 @@
 import { z } from 'zod';
 import { internal } from '../_generated/api';
-import { httpAction } from '../_generated/server';
+import {
+  httpAction,
+  internalAction,
+  type ActionCtx,
+} from '../_generated/server';
+import { v } from 'convex/values';
+import { respondToActivityLaunch } from '../discordActivity/http';
+import { discordAvailabilityPrefix } from './availabilityControls';
+import { discordJob } from './receipts';
+import { editInviteDeliveryStatus, sendInteractionResponse } from './webhook';
 import { handleAvailability } from './availabilityHttp';
 import { canPostInvitePublicly, parseInviteExpiry } from './inviteOptions';
-import { rsvpAutocomplete, rsvpResponse } from './rsvpHttp';
-import { createListLink } from './linkState';
+import { rsvpResponse } from './rsvpHttp';
+import { connectChoice, connectReply, privateReply } from './connectReply';
 import { verifyDiscordInteractionSignature } from './signature';
 
 const snowflake = z.string().regex(/^\d{1,20}$/);
 const user = z.object({ id: snowflake });
 const refreshListId = 'groupi:event:list';
+const listControl = /^groupi:event:list:(next|previous):([\w;]+)$/;
+
+function listCursor(customId: string | undefined) {
+  const page = listControl.exec(customId ?? '');
+  if (!page) return undefined;
+  const [, direction, eventId] = page;
+  if (direction !== 'next' && direction !== 'previous') return undefined;
+  return { direction, eventId } as const;
+}
 const permissions = z.string().regex(/^\d{1,20}$/);
 const commandOption = z.object({
   type: z.number(),
@@ -19,7 +37,9 @@ const commandOption = z.object({
 });
 const interaction = z.object({
   type: z.number(),
+  application_id: snowflake,
   id: z.string().optional(),
+  token: z.string().min(1).max(512).optional(),
   context: z.number().optional(),
   user: user.optional(),
   member: z.object({ user, permissions: permissions.optional() }).optional(),
@@ -30,6 +50,7 @@ const interaction = z.object({
     .optional(),
   data: z
     .object({
+      type: z.number().optional(),
       name: z.string().optional(),
       custom_id: z.string().optional(),
       values: z.array(z.string()).optional(),
@@ -41,13 +62,6 @@ const interaction = z.object({
     })
     .optional(),
 });
-
-export function privateReply(content: string, components: unknown[] = []) {
-  return Response.json({
-    type: 4,
-    data: { flags: 64, content, allowed_mentions: { parse: [] }, components },
-  });
-}
 
 function escapeMarkdown(text: string) {
   return text.replace(/\s+/g, ' ').replace(/[\\`*_~|<>[\]()]/g, '\\$&');
@@ -72,16 +86,74 @@ export const interactions = httpAction(async (ctx, request) => {
   const parsed = interaction.safeParse(payload);
   if (!parsed.success)
     return new Response('Invalid interaction', { status: 400 });
-  const { type, id, data, user, member } = parsed.data;
+  const { type, application_id: appId, data } = parsed.data;
+  if (appId !== process.env.DISCORD_CLIENT_ID)
+    return new Response('Invalid Discord application', { status: 401 });
   if (type === 1) return Response.json({ type: 1 });
+  if (type === 2 && data?.type === 4) {
+    if (appId !== process.env.DISCORD_ACTIVITY_CLIENT_ID)
+      return new Response('Invalid Discord Activity', { status: 400 });
+    return respondToActivityLaunch(ctx, payload, appId);
+  }
+  const issuedAt = Number(request.headers.get('X-Signature-Timestamp')) * 1000;
+  const { id, token } = parsed.data;
+  const command = eventSubcommand(data)?.name;
+  const component = type === 3 ? data?.custom_id : undefined;
+  const availability = component?.startsWith(`${discordAvailabilityPrefix}:`);
+  const supported =
+    (type === 2 &&
+      ['invite', 'rsvp', 'availability', 'list'].includes(command ?? '')) ||
+    component?.startsWith('groupi:event:rsvp:') ||
+    availability ||
+    component === refreshListId ||
+    listControl.test(component ?? '');
+  if (supported && token && id && snowflake.safeParse(id).success) {
+    const updateMessage = Boolean(
+      availability &&
+        (component === `${discordAvailabilityPrefix}:pick` ||
+          component?.startsWith(`${discordAvailabilityPrefix}:draft:`) ||
+          component?.startsWith(`${discordAvailabilityPrefix}:events:`))
+    );
+    try {
+      await ctx.runMutation(internal.discordInteractions.receipts.enqueue, {
+        interactionId: id,
+        payload: JSON.stringify(parsed.data),
+        issuedAt,
+        updateMessage,
+      });
+    } catch {
+      return privateReply(
+        'Groupi is temporarily unavailable. Try the command again.'
+      );
+    }
+    return Response.json(
+      updateMessage ? { type: 6 } : { type: 5, data: { flags: 64 } }
+    );
+  }
+
+  return dispatchInteraction(ctx, parsed.data, issuedAt);
+});
+
+type Interaction = z.infer<typeof interaction>;
+
+function eventSubcommand(data: Interaction['data']) {
+  const option = data?.name === 'event' ? data.options?.[0] : undefined;
+  return option?.type === 1 ? option : undefined;
+}
+
+async function dispatchInteraction(
+  ctx: ActionCtx,
+  payload: Interaction,
+  issuedAt: number
+) {
+  const { type, id, data, user, member } = payload;
   const discordUserId = member?.user.id ?? user?.id;
-  const firstOption = data?.name === 'event' ? data.options?.[0] : undefined;
-  const subcommand = firstOption?.type === 1 ? firstOption : undefined;
+  const subcommand = eventSubcommand(data);
   if (discordUserId) {
     const availability = await handleAvailability(ctx, {
       discordUserId,
       interactionId: id,
-      issuedAt: Number(request.headers.get('X-Signature-Timestamp')) * 1000,
+      issuedAt,
       command: type === 2 ? subcommand?.name : undefined,
       customId: type === 3 ? data?.custom_id : undefined,
       values: data?.values,
@@ -89,23 +161,43 @@ export const interactions = httpAction(async (ctx, request) => {
     if (availability) return availability;
   }
   if (type === 4) {
-    if (subcommand?.name === 'rsvp')
-      return rsvpAutocomplete(ctx, discordUserId, subcommand.options);
     const eventOption = subcommand?.options?.find(
       option => option.type === 3 && option.name === 'event' && option.focused
     );
-    const choices =
-      discordUserId &&
-      subcommand?.name === 'invite' &&
-      typeof eventOption?.value === 'string'
-        ? await ctx.runQuery(
-            internal.discordInteractions.queries.inviteChoices,
-            {
-              discordUserId,
-              search: eventOption.value.slice(0, 100),
-            }
-          )
-        : [];
+    if (
+      !discordUserId ||
+      typeof eventOption?.value !== 'string' ||
+      (subcommand?.name !== 'invite' && subcommand?.name !== 'rsvp')
+    )
+      return Response.json({ type: 8, data: { choices: [] } });
+    const choices: { name: string; value: string }[] = [];
+    const deadline = Date.now() + 1500;
+    let cursor: { direction: 'next'; eventId: string } | undefined;
+    do {
+      const page = await ctx.runQuery(
+        internal.discordInteractions.queries.choices,
+        {
+          discordUserId,
+          search: eventOption.value.slice(0, 100),
+          mode: subcommand.name,
+          cursor,
+        }
+      );
+      if (page === null)
+        return Response.json({ type: 8, data: { choices: [connectChoice] } });
+      choices.push(
+        ...page.events.slice(0, 25 - choices.length).map(event => ({
+          name:
+            Array.from(event.title.replace(/\s+/g, ' ').trim())
+              .slice(0, 100)
+              .join('') || 'Untitled event',
+          value: event.id,
+        }))
+      );
+      cursor = page.next
+        ? { direction: 'next', eventId: page.next }
+        : undefined;
+    } while (cursor && choices.length < 25 && Date.now() < deadline);
     return Response.json({ type: 8, data: { choices } });
   }
   if (type === 2 && discordUserId && subcommand?.name === 'invite') {
@@ -156,15 +248,13 @@ export const interactions = httpAction(async (ctx, request) => {
       }
     );
     if (result.status === 'unlinked')
-      return privateReply(
-        'Connect your Discord account in Groupi settings to invite people.'
-      );
+      return connectReply(discordUserId, issuedAt, 'invite');
     if (result.status === 'unavailable')
       return privateReply(
         'Choose an event you have permission to invite people to.'
       );
     const link = new URL(`/invite/${result.token}`, origin.data);
-    if (!canPostInvitePublicly(parsed.data))
+    if (!canPostInvitePublicly(payload))
       return privateReply(
         `The invite was not posted in this conversation. Copy this link to share it:\n<${link}>`
       );
@@ -182,56 +272,62 @@ export const interactions = httpAction(async (ctx, request) => {
     discordUserId &&
     ((type === 2 && subcommand?.name === 'rsvp') || rsvpButton)
   )
-    return rsvpResponse(ctx, privateReply, {
+    return rsvpResponse(ctx, {
+      issuedAt,
       discordUserId,
       interactionId: snowflake.safeParse(id).data,
       options: subcommand?.options,
       customId: rsvpButton ? data?.custom_id : undefined,
     });
   const listCommand = type === 2 && subcommand?.name === 'list';
+  const cursor = type === 3 ? listCursor(data?.custom_id) : undefined;
   const refreshList = type === 3 && data?.custom_id === refreshListId;
-  if (!discordUserId || (!listCommand && !refreshList))
+  if (!discordUserId || (!listCommand && !refreshList && !cursor))
     return privateReply('This Groupi command is unavailable.');
 
-  const events = await ctx.runQuery(internal.discordInteractions.queries.list, {
+  const page = await ctx.runQuery(internal.discordInteractions.queries.list, {
     discordUserId,
+    cursor,
   });
-  if (events === null) {
-    const link = await createListLink(
-      discordUserId,
-      Number(request.headers.get('X-Signature-Timestamp')) * 1000
-    );
-    if (!link)
-      return privateReply(
-        'Connecting Discord is temporarily unavailable. Try again later.'
-      );
-    return privateReply(
-      'Connect your Discord account to Groupi to see your events.',
-      [
-        {
-          type: 1,
-          components: [
-            { type: 2, style: 5, label: 'Connect to Groupi', url: link },
-            {
-              type: 2,
-              style: 1,
-              label: 'Show my events',
-              custom_id: refreshListId,
-            },
-          ],
-        },
-      ]
-    );
-  }
+  if (page === null) return connectReply(discordUserId, issuedAt, 'list');
+  const { events, next, previous } = page;
+  const navigation = [
+    ...(previous
+      ? [
+          {
+            type: 2,
+            style: 2,
+            label: 'Previous events',
+            custom_id: `${refreshListId}:previous:${previous}`,
+          },
+        ]
+      : []),
+    ...(next
+      ? [
+          {
+            type: 2,
+            style: 2,
+            label: 'Next events',
+            custom_id: `${refreshListId}:next:${next}`,
+          },
+        ]
+      : []),
+  ];
+  const components = navigation.length
+    ? [{ type: 1, components: navigation }]
+    : [];
   if (!events.length)
     return privateReply(
-      'You have no upcoming events or events collecting availability.'
+      navigation.length
+        ? 'No upcoming events on this page.'
+        : 'You have no upcoming events or events collecting availability.',
+      components
     );
 
   const origin = process.env.SITE_URL;
   const header = '**Your Groupi events**';
   const lines = events.map(event => {
-    const title = escapeMarkdown(event.title);
+    const title = escapeMarkdown(event.title.slice(0, 120));
     const name = origin
       ? `[${title}](${new URL(`/event/${event.id}`, origin)})`
       : title;
@@ -250,5 +346,68 @@ export const interactions = httpAction(async (ctx, request) => {
     }
     content += `\n${line}`;
   }
-  return privateReply(content);
+  return privateReply(content, components);
+}
+
+const deferredLifetimeMs = 15 * 60 * 1000;
+
+export const deliverResponse = internalAction({
+  args: {
+    ...discordJob,
+    attempt: v.number(),
+    inviteDeliveryStatus: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (
+    ctx: ActionCtx,
+    { attempt, inviteDeliveryStatus, ...job }
+  ): Promise<null> => {
+    const expiresAt = job.issuedAt + deferredLifetimeMs;
+    if (Date.now() >= expiresAt) return null;
+    const interactionData = interaction.parse(JSON.parse(job.payload));
+    const { application_id: appId, token } = interactionData;
+    if (!token || appId !== process.env.DISCORD_CLIENT_ID) return null;
+    const deliver = async () => {
+      let response;
+      try {
+        response = await dispatchInteraction(
+          ctx,
+          interactionData,
+          job.issuedAt
+        );
+      } catch {
+        response = privateReply(
+          'Groupi could not finish this command. Try it again.'
+        );
+      }
+      return sendInteractionResponse({
+        appId,
+        token,
+        updateMessage: job.updateMessage,
+        reply: await response.json(),
+      });
+    };
+
+    const delivery = inviteDeliveryStatus
+      ? await editInviteDeliveryStatus(appId, token, inviteDeliveryStatus)
+      : await deliver();
+    if (delivery !== null && attempt < 4) {
+      const retry =
+        typeof delivery === 'number'
+          ? { delay: delivery, inviteDeliveryStatus }
+          : delivery;
+      const delay = Math.max(retry.delay, 1000 * 2 ** attempt);
+      if (Date.now() + delay < expiresAt)
+        await ctx.scheduler.runAfter(
+          delay,
+          internal.discordInteractions.http.deliverResponse,
+          {
+            ...job,
+            attempt: attempt + 1,
+            inviteDeliveryStatus: retry.inviteDeliveryStatus,
+          }
+        );
+    }
+    return null;
+  },
 });

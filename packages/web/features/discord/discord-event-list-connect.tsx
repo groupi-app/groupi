@@ -24,16 +24,32 @@ function ConnectPanel({
   );
 }
 
-export function DiscordEventListConnect({ state }: { state: string }) {
+export function DiscordEventListConnect({
+  state,
+  oauthError = false,
+  command = 'list',
+}: {
+  state: string;
+  oauthError?: boolean;
+  command?: 'list' | 'rsvp' | 'invite' | 'availability';
+}) {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState(oauthError);
   const [linking, setLinking] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState(oauthError);
+  const [cursor, setCursor] = useState<{
+    direction: 'next' | 'previous';
+    eventId: string;
+  }>();
+  const returnParams = new URLSearchParams({ state });
+  if (command !== 'list') returnParams.set('command', command);
   const result = useQuery(
     api.discordInteractions.link.confirm,
-    confirm && isAuthenticated && state ? { state } : 'skip'
+    confirm && isAuthenticated && state
+      ? { state, ...(cursor ? { cursor } : {}) }
+      : 'skip'
   );
-  const returnTo = `/discord/connect?state=${encodeURIComponent(state)}`;
+  const returnTo = `/discord/connect?${returnParams}`;
 
   async function linkDiscord() {
     setLinking(true);
@@ -51,12 +67,18 @@ export function DiscordEventListConnect({ state }: { state: string }) {
     }
   }
 
+  const connectionError = error && (
+    <p role='alert'>
+      Discord couldn’t connect. Try again with the Discord account that ran the
+      command.
+    </p>
+  );
   if (!state || result?.status === 'expired') {
     return (
       <ConnectPanel>
         <p role='alert'>
-          This link has expired. Run <code>/event list</code> in Discord to get
-          a new one.
+          This link has expired. Run <code>/event {command}</code> in Discord to
+          get a new one.
         </p>
       </ConnectPanel>
     );
@@ -71,7 +93,8 @@ export function DiscordEventListConnect({ state }: { state: string }) {
   if (!isAuthenticated) {
     return (
       <ConnectPanel>
-        <p>Sign in or create a Groupi account to see your events.</p>
+        <p>Sign in or create a Groupi account to connect Discord.</p>
+        {connectionError}
         <Button asChild>
           <Link href={`/sign-in?redirect=${encodeURIComponent(returnTo)}`}>
             Continue to Groupi
@@ -84,14 +107,22 @@ export function DiscordEventListConnect({ state }: { state: string }) {
     return (
       <ConnectPanel>
         <p>
-          Connect the Discord account you used to run <code>/event list</code>.
+          Connect the Discord account you used to run{' '}
+          <code>/event {command}</code>.
         </p>
-        {error && (
-          <p role='alert'>Discord couldn’t finish connecting. Try again.</p>
-        )}
+        {connectionError}
         <Button disabled={linking} onClick={linkDiscord}>
           {linking ? 'Opening Discord…' : 'Connect Discord account'}
         </Button>
+      </ConnectPanel>
+    );
+  }
+  if (result?.status === 'confirmed' && command !== 'list') {
+    return (
+      <ConnectPanel title='Discord connected'>
+        <p>
+          Return to Discord and run <code>/event {command}</code> again.
+        </p>
       </ConnectPanel>
     );
   }
@@ -124,15 +155,50 @@ export function DiscordEventListConnect({ state }: { state: string }) {
             ))}
           </ul>
         ) : (
-          <p>You have no upcoming events or events collecting availability.</p>
+          <p>
+            {result.next || result.previous
+              ? 'No upcoming events on this page.'
+              : 'You have no upcoming events or events collecting availability.'}
+          </p>
+        )}
+        {(result.previous || result.next) && (
+          <div className='flex flex-wrap gap-2'>
+            {result.previous && (
+              <Button
+                variant='outline'
+                onClick={() =>
+                  setCursor({
+                    direction: 'previous',
+                    eventId: result.previous ?? '',
+                  })
+                }
+              >
+                Previous events
+              </Button>
+            )}
+            {result.next && (
+              <Button
+                variant='outline'
+                onClick={() =>
+                  setCursor({ direction: 'next', eventId: result.next ?? '' })
+                }
+              >
+                Next events
+              </Button>
+            )}
+          </div>
         )}
       </ConnectPanel>
     );
   }
   return (
     <ConnectPanel>
-      <p>Confirm the Discord account that requested your private event list.</p>
-      <Button onClick={() => setConfirm(true)}>Confirm and see events</Button>
+      <p>Confirm the Discord account that ran the command.</p>
+      <Button onClick={() => setConfirm(true)}>
+        {command === 'list'
+          ? 'Confirm and see events'
+          : 'Confirm Discord account'}
+      </Button>
     </ConnectPanel>
   );
 }

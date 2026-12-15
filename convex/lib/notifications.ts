@@ -1620,6 +1620,7 @@ export async function createNotification(
   preFetched?: {
     isDnd?: boolean;
     messageContext?: PreFetchedMessageContext;
+    discordDateRescheduled?: boolean;
   }
 ) {
   const isInDnd =
@@ -1715,7 +1716,12 @@ export async function createNotification(
       notificationData,
       preFetched?.messageContext
     ),
-    scheduleDiscordDm(ctx, notificationId, notificationData),
+    scheduleDiscordDm(
+      ctx,
+      notificationId,
+      notificationData,
+      preFetched?.discordDateRescheduled
+    ),
   ]);
 
   if (emails.length > 0 || webhooks.length > 0) {
@@ -1892,6 +1898,7 @@ export async function notifyEventMembers(
     datetime?: number;
     rsvp?: RsvpStatus;
     rsvpFromMembership?: boolean;
+    discordDateRescheduled?: boolean;
     excludePersonIds?: Id<'persons'>[];
   }
 ): Promise<{ sent: Id<'notifications'>[]; skippedMuted: number }> {
@@ -1956,7 +1963,11 @@ export async function notifyEventMembers(
         datetime: data.datetime,
         rsvp: data.rsvpFromMembership ? membership.rsvpStatus : data.rsvp,
       },
-      { isDnd, messageContext: messageCtx }
+      {
+        isDnd,
+        messageContext: messageCtx,
+        discordDateRescheduled: data.discordDateRescheduled,
+      }
     );
     notificationIds.push(id);
   }

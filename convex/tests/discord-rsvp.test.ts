@@ -18,6 +18,8 @@ async function setup() {
     'sign',
     'verify',
   ]);
+  const applicationId = '123456789123456788';
+  vi.stubEnv('DISCORD_CLIENT_ID', applicationId);
   vi.stubEnv(
     'DISCORD_PUBLIC_KEY',
     hex(await crypto.subtle.exportKey('raw', keys.publicKey))
@@ -48,7 +50,7 @@ async function setup() {
   });
 
   async function requestInteraction(payload: object, transmitted = payload) {
-    const body = JSON.stringify(payload);
+    const body = JSON.stringify({ application_id: applicationId, ...payload });
     const timestamp = String(Math.floor(Date.now() / 1000));
     const signature = await crypto.subtle.sign(
       'Ed25519',
@@ -57,7 +59,7 @@ async function setup() {
     );
     return t.fetch('/discord/interactions', {
       method: 'POST',
-      body: JSON.stringify(transmitted),
+      body: JSON.stringify({ application_id: applicationId, ...transmitted }),
       headers: {
         'X-Signature-Ed25519': hex(signature),
         'X-Signature-Timestamp': timestamp,
@@ -144,6 +146,39 @@ it('privately saves Yes, changes to Maybe and No, and does not reapply an older 
   expect(noReply).toMatchObject({
     type: 4,
     data: { flags: 64, content: 'Your RSVP was saved as **No**.' },
+  });
+  expect((await getMembership()).rsvpStatus).toBe('NO');
+});
+
+it('requires a fresh RSVP choice when the event shown by a button moves', async () => {
+  const { t, event, requestInteraction, command, getMembership } =
+    await setup();
+  const first = await (
+    await requestInteraction(command('YES', '900021'))
+  ).json();
+  const button = first.data.components[0].components[2];
+  const newDate = Date.now() + 120_000;
+  await t.run(ctx => ctx.db.patch(event.eventId, { chosenDateTime: newDate }));
+  const component = { id: '900022', type: 3, user: { id: discordUserId } };
+  const stale = await (
+    await requestInteraction({
+      ...component,
+      data: { custom_id: button.custom_id },
+    })
+  ).json();
+  expect(stale).toMatchObject({
+    type: 4,
+    data: {
+      flags: 64,
+      content: expect.stringContaining(`<t:${Math.floor(newDate / 1000)}:F>`),
+    },
+  });
+  expect((await getMembership()).rsvpStatus).toBe('YES');
+  const freshButton = stale.data.components[0].components[2];
+  await requestInteraction({
+    ...component,
+    id: '900023',
+    data: { custom_id: freshButton.custom_id },
   });
   expect((await getMembership()).rsvpStatus).toBe('NO');
 });

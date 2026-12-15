@@ -6,6 +6,7 @@ import { createTestEventWithUser, createTestInstance } from './test_helpers';
 const route = '/discord/interactions';
 const origin = 'https://groupi.example';
 const secret = 'discord-interaction-test-secret-at-least-32-characters';
+const applicationId = '123456789123456788';
 const firstDiscordId = '111111111111111111';
 const secondDiscordId = '222222222222222222';
 
@@ -28,7 +29,7 @@ async function setup() {
   );
   vi.stubEnv('SITE_URL', origin);
   vi.stubEnv('BETTER_AUTH_SECRET', secret);
-  vi.stubEnv('DISCORD_CLIENT_ID', 'test-discord-client');
+  vi.stubEnv('DISCORD_CLIENT_ID', applicationId);
   vi.stubEnv('DISCORD_CLIENT_SECRET', 'test-discord-secret');
   vi.stubEnv('GOOGLE_CLIENT_ID', 'test-google-client');
   vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test-google-secret');
@@ -37,7 +38,7 @@ async function setup() {
     payload: object,
     options: { timestamp?: number; transmitted?: object } = {}
   ) {
-    const body = JSON.stringify(payload);
+    const body = JSON.stringify({ application_id: applicationId, ...payload });
     const timestamp = String(
       options.timestamp ?? Math.floor(Date.now() / 1000)
     );
@@ -48,7 +49,12 @@ async function setup() {
     );
     return t.fetch(route, {
       method: 'POST',
-      body: options.transmitted ? JSON.stringify(options.transmitted) : body,
+      body: options.transmitted
+        ? JSON.stringify({
+            application_id: applicationId,
+            ...options.transmitted,
+          })
+        : body,
       headers: {
         'X-Signature-Ed25519': hex(signature),
         'X-Signature-Timestamp': timestamp,
@@ -106,6 +112,89 @@ it('acknowledges a signed Discord ping and rejects tampered or expired requests'
   );
   expect(stale.status).toBe(401);
 });
+
+it('launches the Activity at the same signed endpoint as commands when the app IDs match', async () => {
+  const { command, requestInteraction } = await setup();
+  vi.stubEnv('DISCORD_ACTIVITY_CLIENT_ID', applicationId);
+  const callback = vi.fn(async () =>
+    Response.json({ interaction: { activity_instance_id: 'instance-1' } })
+  );
+  vi.stubGlobal('fetch', callback);
+
+  const launch = {
+    id: '123',
+    type: 2,
+    token: 'entry-point-token',
+    member: { user: { id: firstDiscordId } },
+    data: { type: 4 },
+  };
+  const acknowledged = await requestInteraction(launch);
+  expect(acknowledged.status).toBe(202);
+  expect(await acknowledged.text()).toBe('');
+  expect(callback).toHaveBeenCalledOnce();
+  expect((await command(firstDiscordId)).status).toBe(200);
+  expect(
+    (await requestInteraction({ ...launch, application_id: '4455' })).status
+  ).toBe(401);
+  vi.stubEnv('DISCORD_ACTIVITY_CLIENT_ID', '4455');
+  expect((await requestInteraction(launch)).status).toBe(400);
+  expect(callback).toHaveBeenCalledOnce();
+});
+
+it.each(['rsvp', 'invite'])(
+  'gives an unlinked %s caller a private Discord account continuation',
+  async name => {
+    const { requestInteraction } = await setup();
+    const user = { id: firstDiscordId };
+    const payload = (type: number, options: object[]) => ({
+      id: '1001',
+      type,
+      user,
+      data: { name: 'event', options: [{ type: 1, name, options }] },
+    });
+    const choices = await (
+      await requestInteraction(
+        payload(4, [{ type: 3, name: 'event', value: '', focused: true }])
+      )
+    ).json();
+    expect(choices).toMatchObject({
+      type: 8,
+      data: {
+        choices: [
+          { name: 'Connect your Discord account', value: 'groupi:connect' },
+        ],
+      },
+    });
+
+    const response = await (
+      await requestInteraction(
+        payload(2, [
+          { type: 3, name: 'event', value: 'groupi:connect' },
+          ...(name === 'rsvp'
+            ? [{ type: 3, name: 'answer', value: 'YES' }]
+            : []),
+        ])
+      )
+    ).json();
+    expect(response).toMatchObject({
+      type: 4,
+      data: {
+        flags: 64,
+        content: expect.stringContaining(`/event ${name}`),
+        components: [
+          {
+            components: [
+              {
+                label: 'Connect to Groupi',
+                url: expect.stringContaining('/discord/connect?state='),
+              },
+            ],
+          },
+        ],
+      },
+    });
+  }
+);
 
 async function sessionCookie(token: string) {
   const key = await crypto.subtle.importKey(
@@ -185,6 +274,50 @@ it('privately lists only the invoking linked member’s upcoming and voting even
   expect(secondReply.data.content).not.toContain('Choosing a date');
 });
 
+it('lets a Discord account browse past the first page of events', async () => {
+  const { t, link, command, requestInteraction } = await setup();
+  const owner = await createAuthAccount(t, 'many-events');
+  await link(firstDiscordId, owner.user._id);
+  await t.run(async ctx => {
+    for (let index = 0; index < 12; index++) {
+      const eventId = await ctx.db.insert('events', {
+        creatorId: owner.personId,
+        title: `Upcoming event ${index}`,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        potentialDateTimes: [],
+        timezone: 'UTC',
+        visibility: 'PRIVATE',
+        chosenDateTime: Date.now() + 60_000,
+      });
+      await ctx.db.insert('memberships', {
+        eventId,
+        personId: owner.personId,
+        role: 'ORGANIZER',
+        rsvpStatus: 'PENDING',
+      });
+    }
+  });
+  const firstPage = await (await command(firstDiscordId)).json();
+  const nextButton = firstPage.data.components[0]?.components.find(
+    (button: { label: string }) => button.label === 'Next events'
+  );
+  expect(nextButton).toBeDefined();
+  const secondPage = await (
+    await requestInteraction({
+      type: 3,
+      user: { id: firstDiscordId },
+      data: { custom_id: nextButton.custom_id },
+    })
+  ).json();
+  expect(secondPage).toMatchObject({ type: 4, data: { flags: 64 } });
+  expect(secondPage.data.content).not.toEqual(firstPage.data.content);
+  const previousButton = secondPage.data.components[0]?.components.find(
+    (button: { label: string }) => button.label === 'Previous events'
+  );
+  expect(previousButton).toBeDefined();
+});
+
 it('continues the private list only after Groupi confirms the same Discord identity', async () => {
   const { t, link, command, requestInteraction } = await setup();
   const event = await createTestEventWithUser(t, {
@@ -215,22 +348,37 @@ it('continues the private list only after Groupi confirms the same Discord ident
 
   const cookie = await sessionCookie(owner.session.token);
   const returnTo = continuation.pathname + continuation.search;
-  const authorization = await t.fetch('/api/auth/link-social', {
-    method: 'POST',
-    headers: { cookie, origin, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      provider: 'discord',
-      callbackURL: returnTo,
-      disableRedirect: true,
-    }),
-  });
-  expect(authorization.status).toBe(200);
-  const destination = new URL((await authorization.json()).url);
-  const oauthState = destination.searchParams.get('state');
-  const oauthCookie = authorization.headers
-    .getSetCookie()
-    .map(value => value.split(';')[0])
-    .join('; ');
+  async function authorizeDiscordLink(nestedSignIn = false) {
+    const callbackURL = nestedSignIn
+      ? `/onboarding?redirect=${encodeURIComponent(returnTo)}`
+      : returnTo;
+    const authorization = await t.fetch(
+      nestedSignIn ? '/api/auth/sign-in/social' : '/api/auth/link-social',
+      {
+        method: 'POST',
+        headers: {
+          ...(nestedSignIn ? {} : { cookie }),
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          provider: 'discord',
+          callbackURL,
+          errorCallbackURL: returnTo,
+          disableRedirect: true,
+        }),
+      }
+    );
+    expect(authorization.status).toBe(200);
+    const destination = new URL((await authorization.json()).url);
+    const oauthState = destination.searchParams.get('state');
+    const oauthCookie = authorization.headers
+      .getSetCookie()
+      .map(value => value.split(';')[0])
+      .join('; ');
+    return { oauthState, oauthCookie };
+  }
+  let authorizedDiscordId = '333333333333333333';
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async input => {
@@ -246,20 +394,53 @@ it('continues the private list only after Groupi confirms the same Discord ident
         'https://discord.com/api/users/@me'
       )
         return Response.json({
-          id: firstDiscordId,
+          id: authorizedDiscordId,
           username: 'dungeon-master',
           discriminator: '0',
           avatar: null,
-          email: owner.user.email,
+          email:
+            authorizedDiscordId === secondDiscordId
+              ? other.user.email
+              : owner.user.email,
           verified: true,
         });
       throw new Error(`Unexpected OAuth request ${input}`);
     })
   );
-  const callback = await t.fetch(
-    `/api/auth/callback/discord?code=provider-code&state=${oauthState}`,
-    { headers: { cookie: `${cookie}; ${oauthCookie}` } }
-  );
+  async function completeDiscordLink(nestedSignIn = false) {
+    const { oauthState, oauthCookie } =
+      await authorizeDiscordLink(nestedSignIn);
+    return t.fetch(
+      `/api/auth/callback/discord?code=provider-code&state=${oauthState}`,
+      {
+        headers: {
+          cookie: nestedSignIn ? oauthCookie : `${cookie}; ${oauthCookie}`,
+        },
+      }
+    );
+  }
+  const mismatched = await completeDiscordLink();
+  expect(mismatched.status).toBe(302);
+  expect(mismatched.headers.get('location')).toContain('error=');
+  const accounts = await t.query(components.betterAuth.adapter.findMany, {
+    model: 'account',
+    where: [{ field: 'accountId', value: authorizedDiscordId }],
+    paginationOpts: { cursor: null, numItems: 10 },
+  });
+  expect(accounts.page).toEqual([]);
+
+  authorizedDiscordId = secondDiscordId;
+  const mismatchedSignIn = await completeDiscordLink(true);
+  expect(mismatchedSignIn.status).toBe(302);
+  expect(mismatchedSignIn.headers.get('location')).toContain('error=');
+  expect(
+    mismatchedSignIn.headers
+      .getSetCookie()
+      .some(value => value.startsWith('better-auth.session_token='))
+  ).toBe(false);
+
+  authorizedDiscordId = firstDiscordId;
+  const callback = await completeDiscordLink();
   expect(callback.status).toBe(302);
   expect(callback.headers.get('location')).toBe(returnTo);
   await expect(
@@ -358,6 +539,124 @@ it('privately suggests only matching events the invoking account can invite to',
     });
   }
 });
+
+it.each([200, 403, 'network'])(
+  'retains a private invite link and attempts one public followup after a retry (provider status %s)',
+  async publicStatus => {
+    const { t, link, requestInteraction } = await setup();
+    const event = await createTestEventWithUser(t, {
+      eventTitle: 'Planning a trip',
+    });
+    const host = await createAuthAccount(
+      t,
+      'deferred-invite-host',
+      event.personId
+    );
+    await link(firstDiscordId, host.user._id);
+    const invite = {
+      ...inviteInteraction(2, firstDiscordId, [
+        { name: 'event', type: 3, value: event.eventId },
+      ]),
+      token: 'discord-webhook-token',
+    };
+    const provider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ retry_after: 0.5 }, { status: 429 })
+      )
+      .mockResolvedValueOnce(Response.json({ id: 'response-message' }));
+    if (publicStatus === 'network') {
+      provider.mockRejectedValueOnce(new Error('Connection lost'));
+    } else {
+      provider.mockResolvedValueOnce(
+        Response.json({ id: 'public-message' }, { status: publicStatus })
+      );
+    }
+    provider
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ id: 'response-message' }));
+    vi.stubGlobal('fetch', provider);
+    vi.useFakeTimers();
+    try {
+      const responses = await Promise.all([
+        requestInteraction(invite),
+        requestInteraction(invite),
+      ]);
+      for (const response of responses)
+        expect(await response.json()).toEqual({ type: 5, data: { flags: 64 } });
+      expect(provider).not.toHaveBeenCalled();
+      expect(
+        await host.auth.query(api.invites.queries.getEventInvites, {
+          eventId: event.eventId,
+        })
+      ).toMatchObject({ invites: [] });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const calls = provider.mock.calls.map(([url, init]) => ({
+        url,
+        method: init?.method,
+        payload: JSON.parse(String(init?.body)),
+      }));
+      expect(calls.slice(0, 3)).toEqual([
+        {
+          url: expect.stringContaining(
+            '/discord-webhook-token/messages/@original'
+          ),
+          method: 'PATCH',
+          payload: expect.objectContaining({
+            content: expect.stringContaining('/invite/'),
+          }),
+        },
+        {
+          url: expect.stringContaining(
+            '/discord-webhook-token/messages/@original'
+          ),
+          method: 'PATCH',
+          payload: expect.objectContaining({
+            content: expect.stringContaining('/invite/'),
+          }),
+        },
+        {
+          url: expect.stringMatching(/\/discord-webhook-token$/),
+          method: 'POST',
+          payload: {
+            allowed_mentions: { parse: [] },
+            content: expect.stringContaining('Planning a trip'),
+          },
+        },
+      ]);
+      if (publicStatus === 200) {
+        expect(calls).toHaveLength(3);
+      } else {
+        expect(calls).toHaveLength(5);
+        expect(calls[3]).toEqual({
+          url: expect.stringContaining(
+            '/discord-webhook-token/messages/@original'
+          ),
+          method: 'PATCH',
+          payload: {
+            allowed_mentions: { parse: [] },
+            content: expect.stringContaining(
+              publicStatus === 403
+                ? 'The invitation was not posted'
+                : 'Groupi could not confirm whether the invitation was posted'
+            ),
+          },
+        });
+        expect(calls[3]?.payload.content).toContain(calls[2]?.payload.content);
+        expect(calls[4]).toEqual(calls[3]);
+      }
+      expect(
+        (
+          await host.auth.query(api.invites.queries.getEventInvites, {
+            eventId: event.eventId,
+          })
+        ).invites
+      ).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
 
 it('shares a fresh unlimited invite publicly and reuses it on concurrent delivery', async () => {
   const { t, link, requestInteraction } = await setup();

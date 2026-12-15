@@ -2,7 +2,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { ConvexError } from 'convex/values';
 import { z } from 'zod';
 import { internal } from '../_generated/api';
-import { httpAction } from '../_generated/server';
+import { httpAction, type ActionCtx } from '../_generated/server';
 import { verifyDiscordInteractionSignature } from '../discordInteractions/signature';
 
 const discord = 'https://discord.com/api/v10';
@@ -189,10 +189,13 @@ export const handler = httpAction(async (ctx, request) => {
     instanceId: instanceSchema.parse(verified.payload.instanceId),
     discordUserId: userIdSchema.parse(verified.payload.sub),
   };
-  if (body.action === 'read')
-    return reply(
-      await ctx.runQuery(internal.discordActivity.sessions.read, actor)
+  if (body.action === 'read') {
+    const state = await ctx.runQuery(
+      internal.discordActivity.sessions.read,
+      actor
     );
+    return reply(state, state.status === 'launching' ? 202 : 200);
+  }
   try {
     if (body.action === 'vote') {
       const saved = await ctx.runMutation(
@@ -292,6 +295,14 @@ export const launchInteraction = httpAction(async (ctx, request) => {
   } catch {
     return new Response(null, { status: 400 });
   }
+  return respondToActivityLaunch(ctx, input, appId);
+});
+
+export async function respondToActivityLaunch(
+  ctx: ActionCtx,
+  input: unknown,
+  appId: string
+) {
   const parsed = interactionSchema.safeParse(input);
   if (!parsed.success || parsed.data.application_id !== appId)
     return new Response(null, { status: 400 });
@@ -320,8 +331,8 @@ export const launchInteraction = httpAction(async (ctx, request) => {
       instanceId: callback.data.interaction.activity_instance_id,
       discordUserId: actor.id,
     });
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: 202 });
   } catch {
     return new Response(null, { status: 502 });
   }
-});
+}

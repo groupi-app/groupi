@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import {
   activityRequest,
+  ActivityRequestError,
   connectDiscord,
   type ActivityState,
   type ActivityWrite,
@@ -32,6 +33,7 @@ function errorMessage(error: unknown) {
 export function PlanningActivity() {
   const [state, setState] = useState<ActivityState>();
   const [error, setError] = useState<string>();
+  const [pollError, setPollError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
   const connection = useRef<{ token: string; signal: AbortSignal }>(null);
@@ -40,6 +42,23 @@ export function PlanningActivity() {
     const controller = new AbortController();
     const { signal } = controller;
     let nextRead: ReturnType<typeof setTimeout>;
+    let delay = 1500;
+    let launchDeadline: number | undefined;
+    function stop(message: string) {
+      connection.current = null;
+      setState(undefined);
+      setPollError(message);
+    }
+
+    function launchTimedOut() {
+      if (launchDeadline === undefined || Date.now() < launchDeadline)
+        return false;
+      stop(
+        'Groupi could not start this planning session. Reopen it from the Discord App Launcher.'
+      );
+      return true;
+    }
+
     async function read(token: string) {
       try {
         const result = await activityRequest(
@@ -47,15 +66,23 @@ export function PlanningActivity() {
           { token, signal }
         );
         if (signal.aborted) return;
+        if (result.status === 'launching' && launchTimedOut()) return;
+        if (result.status !== 'launching') launchDeadline = undefined;
         setState(result);
-        if (result.status !== 'denied') {
-          nextRead = setTimeout(() => void read(token), 1500);
-        }
+        setPollError(undefined);
+        delay = 1500;
+        if (result.status === 'denied') connection.current = null;
+        else nextRead = setTimeout(() => void read(token), delay);
       } catch (cause) {
-        if (!signal.aborted) {
-          setState(undefined);
-          setError(errorMessage(cause));
+        if (signal.aborted) return;
+        if (cause instanceof ActivityRequestError && !cause.retryable) {
+          stop(errorMessage(cause));
+          return;
         }
+        if (launchTimedOut()) return;
+        setPollError('Discord planning could not refresh. Retrying…');
+        delay = Math.min(delay * 2, 30_000);
+        nextRead = setTimeout(() => void read(token), delay);
       }
     }
     void connectDiscord(
@@ -63,6 +90,8 @@ export function PlanningActivity() {
       signal
     )
       .then(token => {
+        if (signal.aborted) return;
+        launchDeadline = Date.now() + 15_000;
         connection.current = { token, signal };
         return read(token);
       })
@@ -96,12 +125,15 @@ export function PlanningActivity() {
   return (
     <main className='mx-auto w-full max-w-2xl space-y-6 px-4 py-6 sm:px-6'>
       <h1 className='font-heading text-2xl font-semibold'>Groupi Planning</h1>
+      {pollError && <p role={state ? 'status' : 'alert'}>{pollError}</p>}
       {error && state?.status !== 'ready' && (
         <p role='alert' className='text-text-error'>
           {error}
         </p>
       )}
-      {!state && !error && <p role='status'>Connecting to Discord…</p>}
+      {((!state && !error && !pollError) || state?.status === 'launching') && (
+        <p role='status'>Connecting to Discord…</p>
+      )}
       {state?.status === 'denied' && <p role='status'>{state.message}</p>}
       {state?.status === 'waiting' && (
         <p role='status'>Waiting for the starter to choose an event.</p>
@@ -162,11 +194,19 @@ function formatDate(
   dateTime: number,
   endDateTime: number | null
 ) {
-  const format = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: timeZone || 'UTC',
-  });
+  const options = { dateStyle: 'medium', timeStyle: 'short' } as const;
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat(undefined, {
+      ...options,
+      timeZone: timeZone || 'UTC',
+    });
+  } catch {
+    format = new Intl.DateTimeFormat(undefined, {
+      ...options,
+      timeZone: 'UTC',
+    });
+  }
   return endDateTime === null
     ? format.format(dateTime)
     : format.formatRange(dateTime, endDateTime);
@@ -225,10 +265,12 @@ function AvailabilityPoll({
           return (
             <li key={option.id} className='space-y-2 p-4'>
               <p className='font-semibold'>{dateLabel}</p>
-              <p aria-live='polite' className='text-sm text-muted-foreground'>
-                {option.summary.yes} yes · {option.summary.maybe} maybe ·{' '}
-                {option.summary.no} no · {option.summary.pending} pending
-              </p>
+              {option.summary && (
+                <p aria-live='polite' className='text-sm text-muted-foreground'>
+                  {option.summary.yes} yes · {option.summary.maybe} maybe ·{' '}
+                  {option.summary.no} no · {option.summary.pending} pending
+                </p>
+              )}
               <div
                 role='group'
                 aria-label={`Your availability for ${dateLabel}`}

@@ -1,52 +1,42 @@
 import { v } from 'convex/values';
 import { internalQuery } from '../_generated/server';
-import { discordEventSummary, listDiscordEvents } from '../events/discord';
+import {
+  discordEventCursor,
+  discordEventPage,
+  listDiscordEvents,
+} from '../events/discord';
 import { resolveDiscordPerson } from './identity';
-import { isEventExcludedForPerson } from '../groups/exclusions';
-import { canInviteMembers } from '../invites/permissions';
 
 export const list = internalQuery({
-  args: { discordUserId: v.string() },
-  returns: v.union(v.null(), v.array(discordEventSummary)),
-  handler: async (ctx, { discordUserId }) => {
+  args: {
+    discordUserId: v.string(),
+    cursor: v.optional(discordEventCursor),
+    voting: v.optional(v.boolean()),
+  },
+  returns: v.union(v.null(), discordEventPage),
+  handler: async (ctx, { discordUserId, cursor, voting }) => {
     const person = await resolveDiscordPerson(ctx, discordUserId);
-    return person ? listDiscordEvents(ctx, person._id) : null;
+    if (!person) return null;
+    return listDiscordEvents(ctx, person._id, {
+      mode: voting ? 'voting' : 'upcoming',
+      limit: voting ? 25 : 6,
+      cursor,
+    });
   },
 });
 
-export const inviteChoices = internalQuery({
-  args: { discordUserId: v.string(), search: v.string() },
-  returns: v.array(v.object({ name: v.string(), value: v.id('events') })),
-  handler: async (ctx, { discordUserId, search }) => {
+export const choices = internalQuery({
+  args: {
+    discordUserId: v.string(),
+    search: v.string(),
+    mode: v.union(v.literal('rsvp'), v.literal('invite')),
+    cursor: v.optional(discordEventCursor),
+  },
+  returns: v.union(v.null(), discordEventPage),
+  handler: async (ctx, { discordUserId, search, mode, cursor }) => {
     const person = await resolveDiscordPerson(ctx, discordUserId);
-    if (!person) return [];
-    const needle = search.trim().toLowerCase();
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', person._id))
-      .collect();
-    const choices = await Promise.all(
-      memberships.map(async ({ eventId, role }) => {
-        const event = await ctx.db.get(eventId);
-        const name =
-          event?.title.replace(/\s+/g, ' ').trim() || 'Untitled event';
-        if (
-          !event ||
-          !name.toLowerCase().includes(needle) ||
-          !canInviteMembers(event, role) ||
-          (await isEventExcludedForPerson(ctx, eventId, person._id))
-        )
-          return null;
-        return { name, value: eventId };
-      })
-    );
-    return choices
-      .filter(choice => choice !== null)
-      .sort((first, second) => first.name.localeCompare(second.name))
-      .slice(0, 25)
-      .map(choice => ({
-        ...choice,
-        name: Array.from(choice.name).slice(0, 100).join(''),
-      }));
+    return person
+      ? listDiscordEvents(ctx, person._id, { search, mode, limit: 25, cursor })
+      : null;
   },
 });

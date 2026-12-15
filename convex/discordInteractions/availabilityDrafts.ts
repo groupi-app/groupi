@@ -21,6 +21,7 @@ const editorResult = v.union(
   v.object({
     kind: v.literal('closed'),
     startsAt: v.number(),
+    endsAt: v.optional(v.number()),
     rsvpEventId: v.optional(v.id('events')),
   }),
   v.object({ kind: v.literal('empty') }),
@@ -68,6 +69,7 @@ function closedEvent(event: Doc<'events'>, startsAt: number) {
   return {
     kind: 'closed',
     startsAt,
+    endsAt: event.chosenEndDateTime,
     rsvpEventId:
       classifyEventLifecycle(event, Date.now()) === 'UPCOMING'
         ? event._id

@@ -65,6 +65,10 @@ export default defineSchema({
     result: v.string(),
   }).index('by_interaction_id', ['interactionId']),
 
+  discordInteractionJobs: defineTable({
+    interactionId: v.string(),
+  }).index('by_interaction_id', ['interactionId']),
+
   groupDiscordJourneys: defineTable({
     stateHash: v.string(),
     credentialId: v.id('authorizationCredentials'),

@@ -190,6 +190,8 @@ export async function chooseEventDateForPerson(
     }
   }
 
+  const previousEvent = await ctx.db.get(eventId);
+
   // Update the event with chosen date
   // Always set both fields together to prevent sync issues
   // If endDateTime not provided, explicitly clear it
@@ -267,6 +269,10 @@ export async function chooseEventDateForPerson(
     authorId: person._id,
     datetime: chosenDateTime,
     rsvpFromMembership: selectedPotentialDateTimeId !== undefined,
+    discordDateRescheduled:
+      previousEvent?.chosenDateTime !== undefined &&
+      (previousEvent.chosenDateTime !== chosenDateTime ||
+        previousEvent.chosenEndDateTime !== chosenEndDateTime),
   });
 
   // Dispatch onDateChosen to all enabled add-ons

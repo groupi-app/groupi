@@ -18,8 +18,12 @@ import {
   type QueryCtx,
 } from '../_generated/server';
 import { requireAuth } from '../auth';
+import { isEventExcludedForPerson } from '../groups/exclusions';
 import { discordAvailabilityActionRow } from '../discordInteractions/availabilityControls';
-import { discordRsvpActionRow } from '../discordInteractions/rsvpControls';
+import {
+  discordRsvpActionRow,
+  rsvpDateKey,
+} from '../discordInteractions/rsvpControls';
 import { isDiscordDmType } from '../../packages/shared/src/notifications/discordDm';
 
 const defaultTypes = [
@@ -423,6 +427,8 @@ export const testDelivery = action({
 const deliveryArgs = {
   notificationId: v.id('notifications'),
   generation: v.string(),
+  confirmedDateKey: v.optional(v.string()),
+  dateRescheduled: v.optional(v.boolean()),
 };
 const deliveryLifetimeMs = 5 * 60_000;
 
@@ -463,18 +469,28 @@ const deliver = makeFunctionReference<'action', DeliveryJob, null>(
 export async function scheduleDiscordDm(
   ctx: MutationCtx,
   notificationId: Id<'notifications'>,
-  data: { personId: Id<'persons'>; eventId?: Id<'events'>; type: string }
+  data: { personId: Id<'persons'>; eventId?: Id<'events'>; type: string },
+  dateRescheduled?: boolean
 ) {
   if (!data.eventId || !isDiscordDmType(data.type)) return;
+  const type = dateRescheduled ? 'DATE_CHANGED' : data.type;
   const { method } = await getMethod(ctx, data.personId);
   if (
     !method?.enabled ||
     method.discordDm?.status !== 'active' ||
-    !(await isTypeEnabled(ctx, method._id, data.type))
+    !(await isTypeEnabled(ctx, method._id, type))
   )
     return;
+  const event =
+    data.type === 'DATE_CHOSEN' ? await ctx.db.get(data.eventId) : undefined;
+  const confirmedDateKey =
+    event?.chosenDateTime === undefined
+      ? undefined
+      : rsvpDateKey(event.chosenDateTime, event.chosenEndDateTime);
   await ctx.scheduler.runAfter(0, deliver, {
     notificationId,
+    confirmedDateKey,
+    dateRescheduled,
     generation: method.discordDm.generation,
     attempt: 0,
   });
@@ -498,11 +514,12 @@ export const resolveDelivery = internalQuery({
   args: resolveArgs,
   handler: async (
     ctx,
-    { notificationId, generation, now }
+    { notificationId, generation, confirmedDateKey, dateRescheduled, now }
   ): Promise<DeliveryTarget | null> => {
     const notification = await ctx.db.get(notificationId);
     if (!notification?.eventId || !isDiscordDmType(notification.type))
       return null;
+    const preferredType = dateRescheduled ? 'DATE_CHANGED' : notification.type;
     const expiresAt = Math.min(
       notification._creationTime + deliveryLifetimeMs,
       notification.type === 'EVENT_REMINDER'
@@ -519,13 +536,13 @@ export const resolveDelivery = internalQuery({
       !(await isTypeEnabled(
         ctx,
         method._id,
-        notification.type,
+        preferredType,
         notification._creationTime
       ))
     )
       return null;
     const eventId = notification.eventId;
-    const [person, event, membership, ban, mute] = await Promise.all([
+    const [person, event, membership, ban, mute, excluded] = await Promise.all([
       ctx.db.get(notification.personId),
       ctx.db.get(eventId),
       ctx.db
@@ -546,12 +563,21 @@ export const resolveDelivery = internalQuery({
           q.eq('personId', notification.personId).eq('eventId', eventId)
         )
         .unique(),
+      isEventExcludedForPerson(ctx, eventId, notification.personId, now),
     ]);
-    if (!event || !person || !membership || ban || mute) return null;
+    if (!event || !person || !membership || ban || mute || excluded)
+      return null;
     const hasConfirmedDate =
       notification.type === 'EVENT_REMINDER' ||
       notification.type === 'DATE_CHOSEN';
     if (hasConfirmedDate && notification.datetime !== event.chosenDateTime)
+      return null;
+    if (
+      confirmedDateKey &&
+      (event.chosenDateTime === undefined ||
+        confirmedDateKey !==
+          rsvpDateKey(event.chosenDateTime, event.chosenEndDateTime))
+    )
       return null;
     if (
       notification.type === 'EVENT_REMINDER' &&
@@ -574,8 +600,15 @@ export const resolveDelivery = internalQuery({
       return null;
 
     let actionRow: DeliveryActionRow | undefined;
-    if (hasConfirmedDate && classifyEventLifecycle(event, now) === 'UPCOMING') {
-      actionRow = discordRsvpActionRow(eventId);
+    if (
+      hasConfirmedDate &&
+      event.chosenDateTime !== undefined &&
+      classifyEventLifecycle(event, now) === 'UPCOMING'
+    ) {
+      actionRow = discordRsvpActionRow(
+        eventId,
+        rsvpDateKey(event.chosenDateTime, event.chosenEndDateTime)
+      );
     } else if (
       (notification.type === 'DATE_CHANGED' ||
         notification.type === 'DATE_RESET') &&
@@ -603,12 +636,15 @@ export const resolveDelivery = internalQuery({
     );
     const date =
       hasConfirmedDate && notification.datetime !== undefined
-        ? ` <t:${Math.floor(notification.datetime / 1000)}:F>`
+        ? ` <t:${Math.floor(notification.datetime / 1000)}:F>${event.chosenEndDateTime === undefined ? '' : ` to <t:${Math.floor(event.chosenEndDateTime / 1000)}:F>`}`
         : '';
+    const summary = dateRescheduled
+      ? 'has rescheduled to'
+      : dmSummaries[notification.type];
     return {
       channelId: method.discordDm.channelId,
       methodId: method._id,
-      content: `**${title}** ${dmSummaries[notification.type]}${date}.\n<${url.href}>`,
+      content: `**${title}** ${summary}${date}.\n<${url.href}>`,
       expiresAt,
       actionRow,
     };
@@ -623,7 +659,10 @@ const resolve = makeFunctionReference<
 
 export const deliverNotification = internalAction({
   args: { ...deliveryArgs, attempt: v.number() },
-  handler: async (ctx, { notificationId, generation, attempt }) => {
+  handler: async (
+    ctx,
+    { notificationId, generation, confirmedDateKey, dateRescheduled, attempt }
+  ) => {
     // Reuse the exact channel proven by setup. A stable nonce deduplicates
     // retries when Discord accepts a send but the response is lost.
     const nonceBytes = await crypto.subtle.digest(
@@ -636,6 +675,8 @@ export const deliverNotification = internalAction({
     const target = await ctx.runQuery(resolve, {
       notificationId,
       generation,
+      confirmedDateKey,
+      dateRescheduled,
       now: Date.now(),
     });
     if (!target) return null;
@@ -662,6 +703,8 @@ export const deliverNotification = internalAction({
         await ctx.scheduler.runAfter(delay, deliver, {
           notificationId,
           generation,
+          confirmedDateKey,
+          dateRescheduled,
           attempt: attempt + 1,
         });
     }

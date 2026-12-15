@@ -1,23 +1,38 @@
 import { classifyEventLifecycle } from '@groupi/shared/utils';
 import { v } from 'convex/values';
-import { internalMutation, internalQuery } from '../_generated/server';
-import { listDiscordEvents } from '../events/discord';
+import { internalMutation } from '../_generated/server';
 import { updateRSVPForPerson } from '../events/scheduling';
 import { isEventExcludedForPerson } from '../groups/exclusions';
 import { resolveDiscordPerson } from './identity';
+import { rsvpDateKey } from './rsvpControls';
 
 export const save = internalMutation({
   args: {
     discordUserId: v.string(),
     interactionId: v.string(),
     eventId: v.string(),
+    expectedDateKey: v.optional(v.string()),
     answer: v.union(v.literal('YES'), v.literal('MAYBE'), v.literal('NO')),
   },
-  returns: v.union(v.id('events'), v.null()),
-  handler: async (ctx, { discordUserId, interactionId, eventId, answer }) => {
+  returns: v.union(
+    v.null(),
+    v.literal('unlinked'),
+    v.object({
+      status: v.union(v.literal('saved'), v.literal('dateChanged')),
+      eventId: v.id('events'),
+      startsAt: v.number(),
+      endsAt: v.optional(v.number()),
+      dateKey: v.string(),
+    })
+  ),
+  handler: async (
+    ctx,
+    { discordUserId, interactionId, eventId, expectedDateKey, answer }
+  ) => {
     const person = await resolveDiscordPerson(ctx, discordUserId);
     const normalizedId = ctx.db.normalizeId('events', eventId);
-    if (!person || !normalizedId) return null;
+    if (!person) return 'unlinked';
+    if (!normalizedId) return null;
 
     const [event, membership, excluded] = await Promise.all([
       ctx.db.get(normalizedId),
@@ -38,6 +53,16 @@ export const save = internalMutation({
     )
       return null;
 
+    const date = {
+      eventId: normalizedId,
+      startsAt: event.chosenDateTime,
+      endsAt: event.chosenEndDateTime,
+      dateKey: rsvpDateKey(event.chosenDateTime, event.chosenEndDateTime),
+    };
+    if (expectedDateKey !== undefined && expectedDateKey !== date.dateKey)
+      return { ...date, status: 'dateChanged' as const };
+
+    const saved = { ...date, status: 'saved' as const };
     const result = `${normalizedId}:${answer}`;
     const receipt = await ctx.db
       .query('discordInteractionReceipts')
@@ -47,7 +72,7 @@ export const save = internalMutation({
       return receipt.personId === person._id &&
         receipt.command === 'rsvp' &&
         receipt.result === result
-        ? normalizedId
+        ? saved
         : null;
 
     await updateRSVPForPerson(ctx, person._id, {
@@ -61,30 +86,6 @@ export const save = internalMutation({
       command: 'rsvp',
       result,
     });
-    return normalizedId;
-  },
-});
-
-export const autocomplete = internalQuery({
-  args: { discordUserId: v.string(), search: v.string() },
-  returns: v.array(v.object({ name: v.string(), value: v.id('events') })),
-  handler: async (ctx, { discordUserId, search }) => {
-    const person = await resolveDiscordPerson(ctx, discordUserId);
-    if (!person) return [];
-
-    const filter = search.trim().toLowerCase();
-    const events = await listDiscordEvents(ctx, person._id);
-    return events
-      .filter(
-        event =>
-          event.startsAt !== null && event.title.toLowerCase().includes(filter)
-      )
-      .slice(0, 25)
-      .map(event => ({
-        name:
-          Array.from(event.title.trim()).slice(0, 100).join('') ||
-          'Untitled event',
-        value: event.id,
-      }));
+    return saved;
   },
 });

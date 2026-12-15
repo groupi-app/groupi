@@ -18,6 +18,8 @@ async function setup() {
     'sign',
     'verify',
   ]);
+  const applicationId = '123456789123456788';
+  vi.stubEnv('DISCORD_CLIENT_ID', applicationId);
   vi.stubEnv(
     'DISCORD_PUBLIC_KEY',
     hex(await crypto.subtle.exportKey('raw', keys.publicKey))
@@ -58,11 +60,17 @@ async function setup() {
   async function interact(
     type: number,
     data: object,
-    { id = String(nextId++), timestamp = Math.floor(Date.now() / 1000) } = {}
+    {
+      id = String(nextId++),
+      timestamp = Math.floor(Date.now() / 1000),
+      token,
+    }: { id?: string; timestamp?: number; token?: string } = {}
   ) {
     const body = JSON.stringify({
+      application_id: applicationId,
       type,
       id,
+      token,
       user: { id: discordUserId },
       data,
     });
@@ -83,7 +91,10 @@ async function setup() {
   return { t, event, attendee, options, startsAt, interact };
 }
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 it('privately opens the attendee’s saved availability from slash command discovery', async () => {
   const { event, attendee, options, interact } = await setup();
@@ -122,6 +133,45 @@ it('privately opens the attendee’s saved availability from slash command disco
     value: 'MAYBE',
     default: true,
   });
+});
+
+it('acknowledges a private editor selection and updates the attached picker', async () => {
+  const { t, event, interact } = await setup();
+  const picker = await (
+    await interact(2, {
+      name: 'event',
+      options: [{ type: 1, name: 'availability' }],
+    })
+  ).json();
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ id: 'editor' }));
+  vi.stubGlobal('fetch', provider);
+  vi.useFakeTimers();
+  try {
+    const ack = await interact(
+      3,
+      {
+        custom_id: picker.data.components[0].components[0].custom_id,
+        values: [event.eventId],
+      },
+      { token: 'private-picker-token' }
+    );
+    expect(await ack.json()).toEqual({ type: 6 });
+    expect(provider).not.toHaveBeenCalled();
+    // Stop after the editor response. The editor itself expires later.
+    await vi.advanceTimersByTimeAsync(600);
+    await t.finishInProgressScheduledFunctions();
+    expect(provider).toHaveBeenCalledOnce();
+    const [url, init] = provider.mock.calls[0];
+    expect(url).toMatch(/private-picker-token\/messages\/@original$/);
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      content: expect.stringContaining('Availability for Private retreat'),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('saves answers from multiple Discord pages together and ignores a replayed save', async () => {

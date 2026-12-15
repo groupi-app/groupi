@@ -30,6 +30,24 @@ type ActivityResponse = {
   confirm: { confirmed: true };
 };
 
+export class ActivityRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+
+  get retryable() {
+    return (
+      this.status < 400 ||
+      this.status >= 500 ||
+      this.status === 408 ||
+      this.status === 429
+    );
+  }
+}
+
 export async function activityRequest<
   Payload extends Join | Read | ActivityWrite,
 >(
@@ -49,7 +67,10 @@ export async function activityRequest<
     },
     body: JSON.stringify(payload),
     credentials: 'omit',
-    signal,
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(payload.action === 'join' ? 20_000 : 8_000),
+    ]),
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
@@ -57,7 +78,7 @@ export async function activityRequest<
       typeof result?.message === 'string'
         ? result.message
         : 'Could not load Discord planning. Reopen the Activity to try again.';
-    throw new Error(message);
+    throw new ActivityRequestError(message, response.status);
   }
   return result;
 }
@@ -75,24 +96,51 @@ export async function connectDiscord(clientId: string, signal: AbortSignal) {
     sdk.close(RPCCloseCodes.CLOSE_NORMAL, 'Activity closed');
   }
   signal.addEventListener('abort', close, { once: true });
-  await sdk.ready();
-  signal.throwIfAborted();
-  const { code } = await sdk.commands.authorize({
-    client_id: clientId,
-    response_type: 'code',
-    state: '',
-    prompt: 'none',
-    scope: ['identify'],
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+  let abort = () => {};
+  const canceled = new Promise<never>((_, reject) => {
+    abort = () =>
+      reject(
+        new Error(
+          'Discord could not connect. Reopen the Activity and try again.'
+        )
+      );
+    if (deadline.aborted) abort();
+    else deadline.addEventListener('abort', abort, { once: true });
   });
-  const { accessToken, sessionToken } = await activityRequest(
-    { action: 'join', instanceId: sdk.instanceId, code },
-    { signal }
-  );
-  const auth = await sdk.commands.authenticate({ access_token: accessToken });
-  if (!auth)
-    throw new Error(
-      'Discord could not authorize you. Reopen the Activity and try again.'
+
+  async function authenticate() {
+    await sdk.ready();
+    deadline.throwIfAborted();
+    const { code } = await sdk.commands.authorize({
+      client_id: clientId,
+      response_type: 'code',
+      state: '',
+      prompt: 'none',
+      scope: ['identify'],
+    });
+    deadline.throwIfAborted();
+    const { accessToken, sessionToken } = await activityRequest(
+      { action: 'join', instanceId: sdk.instanceId, code },
+      { signal: deadline }
     );
-  signal.throwIfAborted();
-  return sessionToken;
+    deadline.throwIfAborted();
+    const auth = await sdk.commands.authenticate({ access_token: accessToken });
+    if (!auth)
+      throw new Error(
+        'Discord could not authorize you. Reopen the Activity and try again.'
+      );
+    deadline.throwIfAborted();
+    return sessionToken;
+  }
+
+  try {
+    return await Promise.race([authenticate(), canceled]);
+  } catch (error) {
+    if (!signal.aborted) close();
+    signal.removeEventListener('abort', close);
+    throw error;
+  } finally {
+    deadline.removeEventListener('abort', abort);
+  }
 }

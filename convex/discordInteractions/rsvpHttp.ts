@@ -1,5 +1,6 @@
 import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
+import { connectReply, privateReply } from './connectReply';
 import {
   discordRsvpActionRow,
   discordRsvpLabels,
@@ -11,13 +12,14 @@ type CommandOption = { name: string; value?: unknown; focused?: boolean };
 
 export async function rsvpResponse(
   ctx: ActionCtx,
-  privateReply: (content: string, components?: unknown[]) => Response,
   {
+    issuedAt,
     discordUserId,
     interactionId,
     options = [],
     customId,
   }: {
+    issuedAt: number;
     discordUserId: string;
     interactionId?: string;
     options?: CommandOption[];
@@ -27,6 +29,7 @@ export async function rsvpResponse(
   const selection = customId
     ? parseDiscordRsvpButton(customId)
     : {
+        dateKey: undefined,
         event: options.find(option => option.name === 'event')?.value,
         answer: options.find(option => option.name === 'answer')?.value,
       };
@@ -36,40 +39,34 @@ export async function rsvpResponse(
       'Choose a Groupi event and a Yes, Maybe, or No answer.'
     );
 
-  const eventId = await ctx.runMutation(
-    internal.discordInteractions.rsvp.save,
-    {
-      discordUserId,
-      interactionId,
-      eventId: selection.event,
-      answer,
-    }
-  );
-  if (!eventId)
+  const result = await ctx.runMutation(internal.discordInteractions.rsvp.save, {
+    discordUserId,
+    interactionId,
+    eventId: selection.event,
+    expectedDateKey: selection.dateKey,
+    answer,
+  });
+  if (result === 'unlinked')
+    return connectReply(discordUserId, issuedAt, 'rsvp');
+  if (!result)
     return privateReply(
       'This RSVP is unavailable. Open the event in Groupi to check your access.'
     );
 
+  const buttons = [discordRsvpActionRow(result.eventId, result.dateKey)];
+  if (result.status === 'dateChanged') {
+    const start = `<t:${Math.floor(result.startsAt / 1000)}:F>`;
+    const end =
+      result.endsAt === undefined
+        ? ''
+        : ` to <t:${Math.floor(result.endsAt / 1000)}:F>`;
+    return privateReply(
+      `The event time changed to ${start}${end}. Choose your RSVP for the current date.`,
+      buttons
+    );
+  }
   return privateReply(
     `Your RSVP was saved as **${discordRsvpLabels[answer]}**.`,
-    [discordRsvpActionRow(eventId)]
+    buttons
   );
-}
-
-export async function rsvpAutocomplete(
-  ctx: ActionCtx,
-  discordUserId: string | undefined,
-  options: CommandOption[] = []
-) {
-  const search = options.find(
-    option => option.name === 'event' && option.focused
-  )?.value;
-  const choices =
-    discordUserId && typeof search === 'string'
-      ? await ctx.runQuery(internal.discordInteractions.rsvp.autocomplete, {
-          discordUserId,
-          search,
-        })
-      : [];
-  return Response.json({ type: 8, data: { choices } });
 }

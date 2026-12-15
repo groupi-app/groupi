@@ -2,12 +2,11 @@ import { z } from 'zod';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
-import { createListLink } from './linkState';
+import { connectReply } from './connectReply';
 
 import { discordAvailabilityPrefix as prefix } from './availabilityControls';
-import { discordRsvpActionRow } from './rsvpControls';
+import { discordRsvpActionRow, rsvpDateKey } from './rsvpControls';
 const pickerId = `${prefix}:pick`;
-const eventPageSize = 25;
 const answer = z.enum(['YES', 'MAYBE', 'NO']);
 
 function draftOperation(
@@ -74,8 +73,15 @@ function editorReply(
       return reply('You no longer have access to this event in Groupi.');
     case 'closed':
       return reply(
-        `Voting has closed. The confirmed date is ${timestamp(result.startsAt)}.`,
-        result.rsvpEventId ? [discordRsvpActionRow(result.rsvpEventId)] : [],
+        `Voting has closed. The confirmed date is ${timestamp(result.startsAt)}${result.endsAt === undefined ? '' : ` to ${timestamp(result.endsAt)}`}.`,
+        result.rsvpEventId
+          ? [
+              discordRsvpActionRow(
+                result.rsvpEventId,
+                rsvpDateKey(result.startsAt, result.endsAt)
+              ),
+            ]
+          : [],
         update
       );
     case 'empty':
@@ -142,47 +148,40 @@ async function showPicker(
   ctx: ActionCtx,
   discordUserId: string,
   issuedAt: number,
-  page: number,
-  update: boolean
+  cursor?: { direction: 'next' | 'previous'; eventId: string }
 ) {
-  const events = await ctx.runQuery(internal.discordInteractions.queries.list, {
+  const page = await ctx.runQuery(internal.discordInteractions.queries.list, {
     discordUserId,
+    cursor,
+    voting: true,
   });
-  if (!events) {
-    const link = await createListLink(discordUserId, issuedAt);
-    return reply(
-      'Connect your Discord account to Groupi, then run /event availability again.',
-      link
-        ? [row({ type: 2, style: 5, label: 'Connect to Groupi', url: link })]
-        : []
-    );
-  }
-  const voting = events.filter(event => event.startsAt === null);
-  if (!voting.length)
-    return reply('You have no events collecting availability.', [], update);
-
-  const lastPage = Math.ceil(voting.length / eventPageSize) - 1;
-  const current = Math.min(page, lastPage);
-  const start = current * eventPageSize;
-  const options = voting.slice(start, start + eventPageSize).map(event => ({
+  if (!page) return connectReply(discordUserId, issuedAt, 'availability');
+  const { events, previous, next } = page;
+  const options = events.map(event => ({
     label: event.title.trim().slice(0, 100) || 'Untitled event',
     value: event.id,
   }));
   const navigation = [
-    ...(current > 0
-      ? [button('Previous events', `${prefix}:events:${current - 1}`)]
+    ...(previous
+      ? [button('Previous events', `${prefix}:events:previous:${previous}`)]
       : []),
-    ...(current < lastPage
-      ? [button('Next events', `${prefix}:events:${current + 1}`)]
-      : []),
+    ...(next ? [button('Next events', `${prefix}:events:next:${next}`)] : []),
   ];
+  if (!events.length)
+    return reply(
+      navigation.length
+        ? 'No events collecting availability on this page.'
+        : 'You have no events collecting availability.',
+      navigation.length ? [row(...navigation)] : [],
+      Boolean(cursor)
+    );
   return reply(
     'Choose an event to review your availability.',
     [
       row(menu(pickerId, 'Choose an event', options)),
       ...(navigation.length ? [row(...navigation)] : []),
     ],
-    update
+    Boolean(cursor)
   );
 }
 
@@ -205,15 +204,23 @@ export async function handleAvailability(
   }
 ): Promise<Response | null> {
   if (command === 'availability')
-    return showPicker(ctx, discordUserId, issuedAt, 0, false);
+    return showPicker(ctx, discordUserId, issuedAt);
   if (!customId?.startsWith(prefix + ':')) return null;
   if (!interactionId || !/^\d{1,20}$/.test(interactionId))
     return reply('Reopen availability with /event availability.');
 
   const parts = customId.slice(prefix.length + 1).split(':');
   const [operation, value] = parts;
-  if (operation === 'events' && /^\d{1,6}$/.test(value))
-    return showPicker(ctx, discordUserId, issuedAt, Number(value), true);
+  if (
+    operation === 'events' &&
+    (value === 'next' || value === 'previous') &&
+    parts.length === 3 &&
+    parts[2]
+  )
+    return showPicker(ctx, discordUserId, issuedAt, {
+      direction: value,
+      eventId: parts[2],
+    });
 
   if (operation === 'draft') {
     const [, draftId, revision, action, rawIndex] = parts;
