@@ -1,10 +1,15 @@
 import { EventApplicationBoundary } from '@/components/events/event-application-boundary';
 import { useState } from 'react';
-import { View, TextInput } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import type { Id } from 'convex/_generated/dataModel';
 import { DetailScreenTemplate } from '@/components/templates/detail-screen-template';
 import { Text } from '@/components/ui/text';
+import {
+  ApplicationReviewCard,
+  type ApplicationDecision,
+} from '@/components/applications/application-review-card';
+import { useApplicationReviewActions } from '@/components/applications/use-application-review-actions';
 import { Button } from '@/components/ui/button';
 import {
   useApplicationForm,
@@ -12,53 +17,70 @@ import {
   useDecideApplication,
 } from '@/hooks/use-event-applications';
 export default function ApplicationsScreen() {
+  const { eventId } = useLocalSearchParams<{ eventId: string }>();
+  return <EventReview key={eventId} eventId={eventId as Id<'events'>} />;
+}
+
+function EventReview({ eventId }: { eventId: Id<'events'> }) {
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   return (
     <EventApplicationBoundary>
-      <ReviewContent />
+      <ReviewContent
+        eventId={eventId}
+        reasons={reasons}
+        updateReason={(id, reason) =>
+          setReasons(current => ({ ...current, [id]: reason }))
+        }
+      />
     </EventApplicationBoundary>
   );
 }
-function ReviewContent() {
-  const { eventId } = useLocalSearchParams<{ eventId: string }>();
-  const id = eventId as Id<'events'>;
-  const form = useApplicationForm({ eventId: id });
+
+function ReviewContent({
+  eventId,
+  reasons,
+  updateReason,
+}: {
+  eventId: Id<'events'>;
+  reasons: Readonly<Record<string, string>>;
+  updateReason: (id: Id<'eventApplications'>, reason: string) => void;
+}) {
+  const form = useApplicationForm({ eventId });
   const [cursor, setCursor] = useState<string | null>(null);
   const queue = useApplicationReviewQueue(
     form?.canReview
-      ? { eventId: id, paginationOpts: { cursor, numItems: 10 } }
+      ? { eventId, paginationOpts: { cursor, numItems: 10 } }
       : 'skip'
   );
   const decide = useDecideApplication();
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  async function review(
+  const { busy, settledDecisions, message, run } = useApplicationReviewActions(
+    form?.canReview === true
+  );
+
+  function review(
     applicationId: Id<'eventApplications'>,
-    decision: 'APPROVED' | 'DECLINED'
+    decision: ApplicationDecision
   ) {
-    setBusy(true);
-    setMessage('');
-    try {
-      await decide({
-        applicationId,
-        decision,
-        reason: reasons[applicationId] || undefined,
-      });
-      setMessage(
-        decision === 'APPROVED'
-          ? 'Applicant admitted with a Pending RSVP.'
-          : 'Application declined.'
-      );
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Could not review application.'
-      );
-    } finally {
-      setBusy(false);
-    }
+    return run(
+      () =>
+        decide({
+          applicationId,
+          decision,
+          reason: reasons[applicationId]?.trim() || undefined,
+        }),
+      decision === 'APPROVED'
+        ? 'Applicant admitted with a Pending RSVP.'
+        : 'Application declined.',
+      () =>
+        'Review unavailable. Your authority or the application status may have changed.',
+      applicationId
+    );
   }
   return (
-    <DetailScreenTemplate title='Review applications'>
+    <DetailScreenTemplate
+      title='Review applications'
+      keyboardShouldPersistTaps='handled'
+    >
       <View className='gap-4 pt-4'>
         {form === undefined ? (
           <Text>Loading review permissions…</Text>
@@ -66,69 +88,30 @@ function ReviewContent() {
           <Text>You cannot review applications for this event.</Text>
         ) : (
           <>
-            <Text>
-              Only current Event reviewers decide applications. Approval
-              rechecks current audience eligibility, including Group onboarding.
-              A manager invitation is a separate independent grant.
-            </Text>
             {queue === undefined ? (
               <Text>Loading application queue…</Text>
             ) : queue.page.length === 0 ? (
               <Text>No applications on this page.</Text>
             ) : null}
-            {queue?.page.map(application => (
-              <View
-                key={application._id}
-                className='gap-2 rounded-card border border-border p-3'
-              >
-                <Text>
-                  {application.applicant?.name ||
-                    application.applicant?.username ||
-                    'Applicant'}
-                </Text>
-                <Text>{application.status}</Text>
-                {application.questions.map(question => (
-                  <Text key={question.id}>
-                    {question.label}:{' '}
-                    {String(application.answers[question.id] ?? '')}
-                  </Text>
-                ))}
-                {application.status === 'PENDING' ? (
-                  <>
-                    <TextInput
-                      accessibilityLabel={`Decision reason ${application.applicant?.name || application.applicant?.username || 'Applicant'}`}
-                      className='rounded-input border border-border p-3 text-foreground'
-                      value={reasons[application._id] ?? ''}
-                      onChangeText={reason =>
-                        setReasons({ ...reasons, [application._id]: reason })
-                      }
-                    />
-                    <Button
-                      accessibilityLabel={`Approve ${application.applicant?.name || application.applicant?.username || 'Applicant'}`}
-                      disabled={busy}
-                      onPress={() => review(application._id, 'APPROVED')}
-                    >
-                      Approve and admit
-                    </Button>
-                    <Button
-                      accessibilityLabel={`Decline ${application.applicant?.name || application.applicant?.username || 'Applicant'}`}
-                      disabled={busy}
-                      variant='outline'
-                      onPress={() => review(application._id, 'DECLINED')}
-                    >
-                      Decline
-                    </Button>
-                  </>
-                ) : (
-                  application.decisions.map((decision, index) => (
-                    <Text key={index}>
-                      {decision.status}
-                      {decision.reason ? `: ${decision.reason}` : ''}
-                    </Text>
-                  ))
-                )}
-              </View>
-            ))}
+            {queue?.page.map(application => {
+              return (
+                <ApplicationReviewCard
+                  key={application._id}
+                  applicant={application.applicant}
+                  status={application.status}
+                  questions={application.questions}
+                  answers={application.answers}
+                  decisions={application.decisions}
+                  busy={busy || settledDecisions.has(application._id)}
+                  onDecision={decision => review(application._id, decision)}
+                  reason={{
+                    value: reasons[application._id] ?? '',
+                    onChangeText: reason =>
+                      updateReason(application._id, reason),
+                  }}
+                />
+              );
+            })}
             {queue && !queue.isDone ? (
               <Button
                 accessibilityLabel='Next review page'
@@ -147,7 +130,13 @@ function ReviewContent() {
             ) : null}
           </>
         )}
-        {message ? <Text accessibilityRole='alert'>{message}</Text> : null}
+        <Text
+          accessibilityRole='alert'
+          accessibilityLiveRegion='polite'
+          className={message ? undefined : 'absolute'}
+        >
+          {message || null}
+        </Text>
       </View>
     </DetailScreenTemplate>
   );

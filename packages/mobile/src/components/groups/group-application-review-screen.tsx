@@ -12,6 +12,11 @@ import {
   useGroupApplications,
   useReviewGroupApplication,
 } from '@/hooks/use-group-applications';
+import { useApplicationReviewActions } from '@/components/applications/use-application-review-actions';
+import {
+  ApplicationReviewCard,
+  type ApplicationDecision,
+} from '@/components/applications/application-review-card';
 import { GroupApplicationBoundary } from './group-application-screen';
 export function GroupApplicationReviewScreen({
   settings,
@@ -41,29 +46,23 @@ function Review({
   const retryDelivery = useMutation(
     api.groupApplications.decisionDelivery.retry
   );
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  async function decide(
+  const { busy, settledDecisions, message, run } = useApplicationReviewActions(
+    form?.canReview === true
+  );
+  function decide(
     applicationId: Id<'groupApplications'>,
-    decision: 'APPROVED' | 'DECLINED',
+    decision: ApplicationDecision,
     expectedRevision: number
   ) {
-    setBusy(true);
-    setMessage('');
-    try {
-      await review({ applicationId, decision, expectedRevision });
-      setMessage(
-        decision === 'APPROVED'
-          ? 'Applicant admitted to the Group. No Event participation was added.'
-          : 'Application declined.'
-      );
-    } catch {
-      setMessage(
-        'Review unavailable. Your authority or the application status may have changed.'
-      );
-    } finally {
-      setBusy(false);
-    }
+    return run(
+      () => review({ applicationId, decision, expectedRevision }),
+      decision === 'APPROVED'
+        ? 'Applicant admitted to the Group.'
+        : 'Application declined.',
+      () =>
+        'Review unavailable. Your authority or the application status may have changed.',
+      applicationId
+    );
   }
   return (
     <DetailScreenTemplate title='Review Group applications'>
@@ -81,72 +80,50 @@ function Review({
             ) : (
               queue.page.map(a => {
                 const applicantName =
-                  a.applicant.name ?? a.applicant.username ?? 'Applicant';
+                  a.applicant.name ||
+                  a.applicant.username ||
+                  'Profile unavailable';
                 return (
-                  <View
+                  <ApplicationReviewCard
                     key={a._id}
-                    className='gap-2 rounded-card border border-border p-3'
-                  >
-                    <Text>{applicantName}</Text>
-                    <Text>{a.status}</Text>
-                    {a.decisionDelivery && (
-                      <Text>
-                        Decision email: {a.decisionDelivery}. Delivery does not
-                        change admission.
-                      </Text>
-                    )}
-                    {(a.decisionDelivery === 'failed' ||
-                      a.decisionDelivery === 'queued' ||
-                      a.decisionDelivery === 'sending') && (
-                      <Button
-                        disabled={busy}
-                        accessibilityLabel={`Retry decision email for ${applicantName}`}
-                        onPress={async () => {
-                          setBusy(true);
-                          try {
-                            await retryDelivery({ applicationId: a._id });
-                            setMessage('Decision email queued.');
-                          } catch (error) {
-                            setMessage(
-                              error instanceof Error
-                                ? error.message
-                                : 'Delivery retry unavailable.'
-                            );
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                      >
-                        Retry decision email
-                      </Button>
-                    )}
-                    {a.questions.map(q => (
-                      <Text key={q.id}>
-                        {q.label}: {String(a.answers[q.id] ?? '')}
-                      </Text>
-                    ))}
-                    {a.status === 'PENDING' ? (
-                      <>
-                        <Button
-                          accessibilityLabel={`Approve and admit ${applicantName}`}
-                          disabled={busy}
-                          onPress={() => decide(a._id, 'APPROVED', a.updatedAt)}
-                        >
-                          Approve and admit
-                        </Button>
-                        <Button
-                          accessibilityLabel={`Decline application for ${applicantName}`}
-                          variant='outline'
-                          disabled={busy}
-                          onPress={() => decide(a._id, 'DECLINED', a.updatedAt)}
-                        >
-                          Decline
-                        </Button>
-                      </>
-                    ) : (
-                      a.decisions.map((d, i) => <Text key={i}>{d.status}</Text>)
-                    )}
-                  </View>
+                    applicant={a.applicant}
+                    status={a.status}
+                    questions={a.questions}
+                    answers={a.answers}
+                    decisions={a.decisions}
+                    busy={busy || settledDecisions.has(a._id)}
+                    onDecision={decision =>
+                      decide(a._id, decision, a.updatedAt)
+                    }
+                    delivery={
+                      a.decisionDelivery && (
+                        <View className='gap-2'>
+                          <Text>Decision email: {a.decisionDelivery}</Text>
+                          {(a.decisionDelivery === 'failed' ||
+                            a.decisionDelivery === 'queued' ||
+                            a.decisionDelivery === 'sending') && (
+                            <Button
+                              disabled={busy}
+                              variant='outline'
+                              accessibilityLabel={`Retry decision email for ${applicantName}`}
+                              onPress={() =>
+                                run(
+                                  () => retryDelivery({ applicationId: a._id }),
+                                  'Decision email retry requested.',
+                                  error =>
+                                    error instanceof Error
+                                      ? error.message
+                                      : 'Delivery retry unavailable.'
+                                )
+                              }
+                            >
+                              Retry email
+                            </Button>
+                          )}
+                        </View>
+                      )
+                    }
+                  />
                 );
               })
             )}
@@ -168,7 +145,13 @@ function Review({
             ) : null}
           </>
         )}
-        {message ? <Text accessibilityRole='alert'>{message}</Text> : null}
+        <Text
+          accessibilityRole='alert'
+          accessibilityLiveRegion='polite'
+          className={message ? undefined : 'absolute'}
+        >
+          {message || null}
+        </Text>
         {form?.canReview ? settings : null}
       </View>
     </DetailScreenTemplate>
