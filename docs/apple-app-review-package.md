@@ -48,13 +48,20 @@ every bracketed field and remove these drafting instructions before use.]
    15 minutes and can be used once. To get a fresh code, use **Resend code**
    in Groupi and retrieve the new code from the inbox. The private
    password field holds the key for the code inbox.
-   [Verified sample event names and navigation for each available role,
-   including how to reach a date poll, RSVP and discussion. Include any
+   From the Events list, open **Demo: Plan a game night** to see a date
+   poll or **Demo: Weekend picnic** to see the scheduled Event and its
+   discussion. [Verify these sample names and paths against the hosted
+   reviewer account. Confirm how to reach the poll, RSVP and discussion
+   for each relevant role. Include any
    additional account-type instructions and separately authorized private
    access here by reference to the private credential fields. Include paid
    feature access or the confirmed absence of paid content.]
-4. **External services.** [Insert the confirmed service names and their
-   functions for the submitted configuration using the inventory below.]
+4. **External services.** [Confirm the submitted configuration using
+   the inventory below.] Groupi uses Convex for app data and to host
+   its Better Auth sign-in. Resend delivers ordinary sign-in, invitation
+   and notification emails. iOS push notifications are sent through
+   Expo Push Service and APNs. [List any verified optional providers
+   or integrations exposed by this build.]
 5. **Regional behavior.** [Insert the confirmed availability across the
    selected storefronts and explain any region-dependent features or
    restrictions. If consistent, state that after verification.]
@@ -74,7 +81,8 @@ every bracketed field and remove these drafting instructions before use.]
 | 6. Authority             | Owner confirms applicability of regulated services and protected material and supplies actual authorization when applicable.                                                                                                                                                                                                                        | Pending                                                                            |
 
 Use [the reviewer access runbook](./app-review-access.md) for the existing
-passwordless setup. An Organizer, Moderator and Attendee are Event roles for
+passwordless setup and the [sample event provisioner](../convex/appReview/mutations.ts)
+for the expected fixtures. An Organizer, Moderator and Attendee are Event roles for
 normal Groupi accounts. Confirm which roles need sample coverage and furnish
 the exact routes, identifiers and any additional private access accordingly.
 A platform administrator is a separate privilege. Keep the review account
