@@ -1,3 +1,4 @@
+import { stagingIdentity } from './staging/identity';
 import { appUpload } from './files/uploads';
 import { httpRouter } from 'convex/server';
 import { httpAction } from './_generated/server';
@@ -21,6 +22,12 @@ import { interactions as discordInteractions } from './discordInteractions/http'
  */
 
 const http = httpRouter();
+
+http.route({
+  path: '/.well-known/staging-identity',
+  method: 'GET',
+  handler: stagingIdentity,
+});
 
 http.route({
   path: '/api/discord-activity',
