@@ -34,26 +34,29 @@ export async function verifyConfiguration(pair, expected, fetcher) {
     web.convexSiteUrl + '/.well-known/staging-identity'
   );
   const config = metadata.configuration;
-  const webConfiguration = await Promise.all(
-    [alias, 'https://' + web.deploymentHost].map(origin =>
-      readJson(fetcher, origin + '/api/auth/e2e-login')
+  if (
+    !(
+      metadata.commit === pair.backend.commit &&
+      metadata.fingerprint === pair.backend.fingerprint &&
+      metadata.origin === pair.backend.origin &&
+      metadata.environment === 'staging' &&
+      config?.authOrigin === alias &&
+      config.passkeyRpId === policy.passkeyRpId &&
+      config.fixtureWrites === false &&
+      config.captureMode === false &&
+      config.debugAuth === false &&
+      config.emailDelivery === policy.emailDelivery &&
+      config.discordDelivery === policy.discordDelivery &&
+      requiredSettings.every(key => config.required?.[key] === true)
     )
-  );
-  return (
-    metadata.commit === pair.backend.commit &&
-    metadata.fingerprint === pair.backend.fingerprint &&
-    metadata.origin === pair.backend.origin &&
-    metadata.environment === 'staging' &&
-    webConfiguration.every(item => item.testAuthentication === false) &&
-    config?.authOrigin === alias &&
-    config.passkeyRpId === policy.passkeyRpId &&
-    config.fixtureWrites === false &&
-    config.captureMode === false &&
-    config.debugAuth === false &&
-    config.emailDelivery === policy.emailDelivery &&
-    config.discordDelivery === policy.discordDelivery &&
-    requiredSettings.every(key => config.required?.[key] === true)
-  );
+  )
+    return false;
+
+  for (const origin of [alias, 'https://' + web.deploymentHost]) {
+    const settings = await readJson(fetcher, origin + '/api/auth/e2e-login');
+    if (settings.testAuthentication !== false) return false;
+  }
+  return true;
 }
 
 function allowSocketMessage(raw) {

@@ -136,5 +136,13 @@ it.each([
     expect(usernameInput().props.value).toBe('  LAST_Name  ');
     expectMessage(/Username is already taken\. Choose another\./);
     expect(button(label)?.props.disabled).toBe(true);
+
+    availability.set('last_name', { available: false });
+    await act(async () => mounted.update(view()));
+    expect(button(label)?.props.disabled).toBe(true);
+    availability.set('last_name', { available: true });
+    await act(async () => mounted.update(view()));
+    expectMessage(/Username is available/);
+    expect(button(label)?.props.disabled).toBe(false);
   }
 );

@@ -13,25 +13,36 @@ export async function probeStaging(
   { fetcher = fetch, compatible } = {}
 ) {
   const responses = [];
+  async function observe(url, init) {
+    const observation = { url, transient: false };
+    responses.push(observation);
+    const response = await fetcher(url, init);
+    observation.transient =
+      !response.redirected && temporaryStatus.has(response.status);
+    return response;
+  }
+  function confirmedOutage() {
+    const failed = responses.at(-1);
+    return (
+      failed?.transient &&
+      responses
+        .filter(response => response.url === failed.url)
+        .every(response => response.transient)
+    );
+  }
   let pair;
   try {
     pair = await checkStaging(
       expected,
       {
-        fetcher: async (url, init) => {
-          const response = await fetcher(url, init);
-          responses.push(response.status);
-          return response;
-        },
+        fetcher: observe,
         wait: async () => {},
       },
       { compatible }
     );
   } catch {
-    // The initial immutable identity request short-circuits readiness. For
-    // mixed responses we cannot attribute the failure to infrastructure.
-    if (responses.length === 1 && temporaryStatus.has(responses[0]))
-      return unavailable(true);
+    // Alias convergence can make several attempts at the failing endpoint.
+    if (confirmedOutage()) return unavailable(true);
     return { status: 'failed', reason: 'pair-unverified' };
   }
 
@@ -52,8 +63,12 @@ export async function probeStaging(
     }
   }
 
-  if (!(await verifyConfiguration(pair, expected, fetcher).catch(() => false)))
-    return { status: 'failed', reason: 'configuration-drift' };
-
-  return { status: 'healthy' };
+  responses.length = 0;
+  try {
+    if (await verifyConfiguration(pair, expected, observe))
+      return { status: 'healthy' };
+  } catch {
+    if (confirmedOutage()) return unavailable(true);
+  }
+  return { status: 'failed', reason: 'configuration-drift' };
 }
