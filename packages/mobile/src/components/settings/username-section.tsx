@@ -69,7 +69,7 @@ export function UsernameSection({ currentUsername }: UsernameSectionProps) {
           className={
             availability.error
               ? 'text-sm text-text-error'
-              : 'text-sm text-muted-foreground'
+              : 'text-sm text-card-foreground'
           }
         >
           {availability.feedback}

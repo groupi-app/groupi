@@ -1366,6 +1366,51 @@ try {
     evidence.assertions.push(
       'Actual Radix dialog dirty inline Escape/outside/Close stay in one dialog; Keep preserves draft and restores focus; Discard restores parent opener'
     );
+    for (const [direction, destination] of [
+      ['back', '/before-inline-edit'],
+      ['forward', '/after-inline-edit'],
+    ]) {
+      evidence.currentStep = `Inline history ${direction} reaches ${destination}`;
+      await page.evaluate(
+        ({ direction, destination }) => {
+          if (direction === 'back') {
+            history.pushState({}, '', destination);
+            history.pushState({}, '', '/event/inline-draft');
+          } else {
+            history.pushState({}, '', '/event/inline-draft');
+            history.pushState({}, '', destination);
+            history.back();
+          }
+        },
+        { direction, destination }
+      );
+      await expect
+        .poll(() => page.evaluate(() => location.href))
+        .toBe(`${origin}/event/inline-draft`);
+      await page
+        .getByRole('button', { name: 'Create invite list', exact: true })
+        .click();
+      await page
+        .getByLabel('List name', { exact: true })
+        .fill('Inline navigation draft');
+      await page.evaluate(direction => history[direction](), direction);
+      await expect(
+        page.getByRole('heading', { name: 'Discard this invite list?' })
+      ).toBeFocused();
+      await expect
+        .poll(() => page.evaluate(() => location.href))
+        .toBe(`${origin}/event/inline-draft`);
+      await page.getByRole('button', { name: 'Discard', exact: true }).click();
+      await expect
+        .poll(() => page.evaluate(() => location.href))
+        .toBe(origin + destination);
+      await expect(page.getByLabel('List name', { exact: true })).toHaveCount(
+        0
+      );
+    }
+    evidence.assertions.push(
+      'Inline Back and Forward resume their indexed destination on Discard'
+    );
     const createInline = async (name, use) => {
       evidence.currentStep = name;
       await page

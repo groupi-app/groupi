@@ -21,7 +21,7 @@ function requireDeploymentUrl(
   expected: string,
   environment: 'preview' | 'production'
 ) {
-  const value = process.env[name]?.trim();
+  const value = process.env[name];
   if (value !== expected && value !== `${expected}/`) {
     throw new Error(
       `Set ${name}=${expected} in the EAS ${environment} environment for the ${buildProfile} build profile.`

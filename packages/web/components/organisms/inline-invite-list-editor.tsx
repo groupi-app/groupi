@@ -98,8 +98,7 @@ export function InlineInviteListEditor({
   // Browser navigation returns to the prior invitation screen after Discard.
   const historyNotice = useUnsavedEditorNavigation(
     true,
-    (leave, source) =>
-      requestLeave(true, source === 'link' ? leave : undefined),
+    leave => requestLeave(true, leave),
     dirty
   );
 

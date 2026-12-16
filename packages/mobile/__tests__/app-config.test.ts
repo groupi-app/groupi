@@ -220,6 +220,11 @@ describe('Expo build destinations', () => {
 
   it.each([
     ['preview', 'EXPO_PUBLIC_BASE_URL', undefined],
+    [
+      'preview',
+      'EXPO_PUBLIC_CONVEX_URL',
+      ' https://zany-rooster-824.convex.cloud',
+    ],
     ['preview', 'EXPO_PUBLIC_BETTER_AUTH_URL', 'https://www.groupi.gg'],
     [
       'preview',
