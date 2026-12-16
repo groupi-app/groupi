@@ -16,14 +16,14 @@ export const sendWebhook = internalAction({
   },
   returns: v.object({ status: v.number(), ok: v.boolean() }),
   handler: async (ctx, { url, payload, headers }) => {
+    const captured = await captureDelivery(ctx, {
+      channel: 'webhook',
+      recipient: url,
+      message: payload,
+    });
+    if (captured !== null)
+      return { status: captured ? 200 : 503, ok: captured };
     try {
-      const captured = await captureDelivery(ctx, {
-        channel: 'webhook',
-        recipient: url,
-        message: payload,
-      });
-      if (captured !== null)
-        return { status: captured ? 200 : 503, ok: captured };
       const response = await fetch(url, {
         method: 'POST',
         headers: {

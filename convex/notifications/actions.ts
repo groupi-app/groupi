@@ -110,17 +110,17 @@ export const sendExternalNotifications = internalAction({
     // Send webhooks
     for (const webhook of webhooks) {
       if (!(await canDeliver())) return results;
+      const captured = await captureDelivery(ctx, {
+        channel: 'webhook',
+        recipient: webhook.url,
+        message: webhook.payload,
+      });
+      if (captured !== null) {
+        if (captured) results.webhooksSent++;
+        else results.webhooksFailed++;
+        continue;
+      }
       try {
-        const captured = await captureDelivery(ctx, {
-          channel: 'webhook',
-          recipient: webhook.url,
-          message: webhook.payload,
-        });
-        if (captured !== null) {
-          if (captured) results.webhooksSent++;
-          else results.webhooksFailed++;
-          continue;
-        }
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
           ...webhook.headers,

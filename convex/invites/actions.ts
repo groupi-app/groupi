@@ -238,17 +238,17 @@ export const sendInviteEmails = internalAction({
 
       const subject = `You're invited to ${eventTitle}`;
 
+      const captured = await captureDelivery(ctx, {
+        channel: 'email',
+        recipient: invite.email,
+        message: JSON.stringify({ subject, html }),
+      });
+      if (captured !== null) {
+        if (captured) results.emailsSent++;
+        else results.emailsFailed++;
+        continue;
+      }
       try {
-        const captured = await captureDelivery(ctx, {
-          channel: 'email',
-          recipient: invite.email,
-          message: JSON.stringify({ subject, html }),
-        });
-        if (captured !== null) {
-          if (captured) results.emailsSent++;
-          else results.emailsFailed++;
-          continue;
-        }
         if (!resendClient) throw new Error('Sender unavailable');
         const result = await resendClient.emails.send({
           from: fromEmail,

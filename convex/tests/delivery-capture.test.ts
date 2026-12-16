@@ -183,10 +183,12 @@ it('captures direct and scheduled deliveries, including a failed push and succes
     complete: true,
   });
   await expect(read(runId)).rejects.toThrow('Delivery run has retired');
-  await t.action(internal.notifications.actions.sendExternalNotifications, {
-    emails: [],
-    webhooks: [{ url: webhook, payload: '{"late":true}' }],
-  });
+  await expect(
+    t.action(internal.notifications.actions.sendExternalNotifications, {
+      emails: [],
+      webhooks: [{ url: webhook, payload: '{"late":true}' }],
+    })
+  ).rejects.toThrow('Delivery run has retired');
   expect(outbound).not.toHaveBeenCalled();
 });
 
