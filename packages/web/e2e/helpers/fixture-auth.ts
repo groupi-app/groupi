@@ -3,6 +3,25 @@ import { fixtureOrigins } from '../../lib/fixture-origins';
 
 const verificationPath = '/api/auth/magic-link/verify';
 
+const authStages = {
+  issue: 'requesting a fixture login',
+  fallback: 'creating a fallback fixture link',
+  verify: 'verifying the fixture link',
+  callback: 'checking the verification destination',
+  landing: 'loading the intended destination',
+  session: 'checking the fixture session identity',
+  'final-location': 'checking the final browser destination',
+} as const;
+
+export class FixtureAuthError extends Error {
+  constructor(
+    readonly stage: keyof typeof authStages,
+    readonly status?: number
+  ) {
+    super(`Authenticated E2E setup failed while ${authStages[stage]}`);
+  }
+}
+
 export function fixtureAuthConfig(baseURL: string | undefined) {
   if (process.env.E2E_TESTING !== 'true') {
     throw new Error('Authenticated fixtures require isolated E2E_TESTING mode');
@@ -27,7 +46,8 @@ export async function authenticateFixture(
 ): Promise<void> {
   const { origin, key } = fixtureAuthConfig(baseURL);
   const target = new URL(destination, origin);
-  let stage = 'requesting a fixture login';
+  let stage: keyof typeof authStages = 'issue';
+  let status: number | undefined;
   try {
     const fast =
       path === 'fallback'
@@ -49,13 +69,14 @@ export async function authenticateFixture(
       path === 'fallback' ||
       (path === 'auto' && fast?.status() === 404)
     ) {
-      stage = 'creating a fallback fixture link';
+      stage = 'fallback';
       link = await seeder.createMagicLinkToken(identity.email);
     } else {
+      status = fast?.status();
       throw new Error();
     }
 
-    stage = 'verifying the fixture link';
+    stage = 'verify';
     const issued = new URL(link ?? '');
     const token = issued.searchParams.get('token');
     if (
@@ -77,26 +98,28 @@ export async function authenticateFixture(
       maxRedirects: 0,
       timeout: 10000,
     });
-    stage = 'checking the verification destination';
-    const location = result.headers().location;
-    if (
-      result.status() < 300 ||
-      result.status() >= 400 ||
-      !location ||
-      new URL(location, origin).href !== target.href
-    ) {
+    stage = 'callback';
+    const responseStatus = result.status();
+    if (responseStatus < 300 || responseStatus >= 400) {
+      status = responseStatus;
       throw new Error();
     }
+    const location = result.headers().location;
+    if (!location || new URL(location, origin).href !== target.href)
+      throw new Error();
 
-    stage = 'loading the intended destination';
+    stage = 'landing';
     const destinationResponse = await page.goto(target.href, {
       waitUntil: 'domcontentloaded',
       timeout: 10000,
     });
-    if (!destinationResponse?.ok() || page.url() !== target.href)
+    if (!destinationResponse?.ok()) {
+      status = destinationResponse?.status();
       throw new Error();
+    }
+    if (page.url() !== target.href) throw new Error();
 
-    stage = 'checking the fixture session identity';
+    stage = 'session';
     const response = await page.request.get(
       new URL('/api/auth/get-session', origin).href,
       {
@@ -104,7 +127,10 @@ export async function authenticateFixture(
         timeout: 10000,
       }
     );
-    if (!response.ok()) throw new Error();
+    if (!response.ok()) {
+      status = response.status();
+      throw new Error();
+    }
     const resultSession = await response.json();
     if (
       !resultSession?.session?.id ||
@@ -116,11 +142,11 @@ export async function authenticateFixture(
     }
 
     if (page.url() !== target.href) {
-      stage = 'checking the final browser destination';
+      stage = 'final-location';
       throw new Error();
     }
   } catch {
     // Playwright and fetch errors can include credential headers or full verification URLs.
-    throw new Error(`Authenticated E2E setup failed while ${stage}`);
+    throw new FixtureAuthError(stage, status);
   }
 }
