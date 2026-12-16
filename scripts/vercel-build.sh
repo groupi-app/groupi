@@ -27,6 +27,21 @@ echo "VERCEL_GIT_COMMIT_REF: $VERCEL_GIT_COMMIT_REF"
 # The URL is written to a static file that can be fetched by the E2E workflow
 BUILD_CMD='pnpm --filter @groupi/web build && node scripts/write-e2e-config.mjs'
 
+# Disposable verifications receive an already-owned backend URL from the
+# trusted provisioner. The isolated project must never inherit deploy keys.
+if [ "${GROUPI_DISPOSABLE_PREVIEW:-}" = "true" ]; then
+  if [ "$VERCEL_ENV" != "preview" ] || [ -n "${CONVEX_DEPLOY_KEY:-}" ]; then
+    echo "Disposable verification requires a keyless Preview build"
+    exit 1
+  fi
+  if [[ ! "${NEXT_PUBLIC_CONVEX_URL:-}" =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)?\.convex\.cloud$ ]]; then
+    echo "Disposable verification requires a dedicated Convex Cloud URL"
+    exit 1
+  fi
+  bash -c "$BUILD_CMD"
+  exit 0
+fi
+
 # Shared TEST is deployed separately after an exact-target check and backup.
 # Its frontend build must never provision a backend or rewrite auth credentials.
 if [ "$VERCEL_GIT_COMMIT_REF" = "test" ]; then
