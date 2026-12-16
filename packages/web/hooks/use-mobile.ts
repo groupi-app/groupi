@@ -16,9 +16,8 @@ export function useMobileLayout(): boolean | undefined {
 
   useEffect(() => {
     const checkMobile = () => {
-      // Check if it's a mobile device (touch device or small screen)
+      // Desktop Safari also exposes touch event handlers with zero touch points.
       const isTouchDevice =
-        'ontouchstart' in window ||
         navigator.maxTouchPoints > 0 ||
         // @ts-expect-error - some browsers have this
         navigator.msMaxTouchPoints > 0;
