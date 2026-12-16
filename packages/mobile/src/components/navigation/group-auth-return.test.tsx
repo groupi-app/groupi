@@ -48,6 +48,7 @@ const external = vi.hoisted(() => ({
 }));
 vi.unmock('react');
 vi.unmock('convex/react');
+vi.unmock('@groupi/shared/hooks');
 vi.unmock('convex/_generated/api');
 vi.unmock('@convex-dev/better-auth/react');
 vi.unmock('../../providers/convex-provider');
@@ -132,6 +133,24 @@ function screen(component: () => ReactNode) {
     null,
     createElement(GlobalUserProvider, null, createElement(component))
   );
+}
+
+async function submitUsername(mounted: Mounted, username: string) {
+  vi.useFakeTimers();
+  try {
+    const input = mounted.root.findByProps({ label: 'Username *' });
+    await act(async () => {
+      (input.props.onChangeText as (value: string) => void)(username);
+    });
+    await act(async () => vi.runOnlyPendingTimersAsync());
+    const button = mounted.root.findByType('Button');
+    expect(button.props.disabled).toBe(false);
+    await act(async () => {
+      await (button.props.onPress as () => Promise<void>)();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 function follow(
@@ -361,18 +380,7 @@ describe('production Group auth return screens', () => {
       await act(async () => {
         mounted!.update(screen(OnboardingScreen));
       });
-      await act(async () => {
-        (
-          mounted!.root.findByProps({ label: 'Username *' }).props
-            .onChangeText as (value: string) => void
-        )('reader');
-      });
-      await act(async () => {
-        await (
-          mounted!.root.findByType('Button').props
-            .onPress as () => Promise<void>
-        )();
-      });
+      await submitUsername(mounted!, 'reader');
       expect(external.replace).toHaveBeenLastCalledWith(returnTo);
       follow(returnTo);
       external.route.segments = ['groups'];
@@ -406,14 +414,7 @@ describe('production Group auth return screens', () => {
     await act(async () => {
       mounted!.update(screen(OnboardingScreen));
     });
-    const input = mounted!.root.findByProps({ label: 'Username *' });
-    await act(async () => {
-      (input.props.onChangeText as (value: string) => void)('bookreader');
-    });
-    const submit = mounted!.root.findByType('Button');
-    await act(async () => {
-      await (submit.props.onPress as () => Promise<void>)();
-    });
+    await submitUsername(mounted!, 'bookreader');
     expect(external.completeOnboarding).toHaveBeenCalledWith({
       username: 'bookreader',
       displayName: undefined,
@@ -507,17 +508,7 @@ describe('production private questionnaire auth return', () => {
     await act(async () => {
       mounted!.update(screen(OnboardingScreen));
     });
-    await act(async () => {
-      (
-        mounted!.root.findByProps({ label: 'Username *' }).props
-          .onChangeText as (value: string) => void
-      )('returningreader');
-    });
-    await act(async () => {
-      await (
-        mounted!.root.findByType('Button').props.onPress as () => Promise<void>
-      )();
-    });
+    await submitUsername(mounted!, 'returningreader');
     expect(external.replace).toHaveBeenLastCalledWith(
       '/groups/group-123/questionnaire/history'
     );
