@@ -75,6 +75,7 @@ export function observeEventHeader(
         : performance.now() - firstUpdateAt;
     return {
       state: socketState(),
+      authError,
       multipleHeaderSockets: headerSockets > 1,
       age:
         age === undefined
@@ -149,4 +150,37 @@ export async function classifyObserverView(page: Page, event: string) {
   } catch {
     return 'UNAVAILABLE';
   }
+}
+
+/** Record passive browser auth responses without inspecting any body or headers. */
+export function observeObserverAuth(page: Page, origin: string) {
+  type Health = 'UNSEEN' | 'OK' | 'HTTP_4XX' | 'HTTP_5XX' | 'OTHER' | 'NETWORK';
+  const health: { SESSION: Health; TOKEN: Health } = {
+    SESSION: 'UNSEEN',
+    TOKEN: 'UNSEEN',
+  };
+
+  function requestKind(requestUrl: string) {
+    const url = new URL(requestUrl);
+    if (url.origin !== origin) return null;
+    if (url.pathname === '/api/auth/get-session') return 'SESSION';
+    if (url.pathname === '/api/auth/convex/token') return 'TOKEN';
+    return null;
+  }
+
+  page.on('response', response => {
+    const kind = requestKind(response.url());
+    if (!kind) return;
+    const status = response.status();
+    if (response.ok()) health[kind] = 'OK';
+    else if (status >= 500) health[kind] = 'HTTP_5XX';
+    else if (status >= 400) health[kind] = 'HTTP_4XX';
+    else health[kind] = 'OTHER';
+  });
+  page.on('requestfailed', request => {
+    const kind = requestKind(request.url());
+    if (kind) health[kind] = 'NETWORK';
+  });
+
+  return () => ({ ...health });
 }

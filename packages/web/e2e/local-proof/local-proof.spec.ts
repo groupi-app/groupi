@@ -11,6 +11,7 @@ import {
   classifyObserverTitle,
   classifyObserverView,
   observeEventHeader,
+  observeObserverAuth,
   observeObserverErrors,
 } from './observe-event-header';
 
@@ -131,6 +132,8 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   const observerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
     const observer = await observerContext.newPage();
+    const observerError = observeObserverErrors(observer);
+    const observerAuth = observeObserverAuth(observer, origin);
     const socketMarker = observeEventHeader(
       observer,
       new URL(event).pathname.split('/').at(-1)!,
@@ -151,7 +154,6 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     ) {
       throw new Error('The observer did not establish an independent session');
     }
-    const observerError = observeObserverErrors(observer);
     console.log('GROUPI_PROOF_STEP_SYNC_EDIT');
     await creator.goto(event + '/settings/details', {
       waitUntil: 'domcontentloaded',
@@ -190,6 +192,11 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       const marker = socketMarker();
       console.log('GROUPI_PROOF_SOCKET_' + marker.state);
       console.log('GROUPI_PROOF_SOCKET_AGE_' + marker.age);
+      if (marker.authError)
+        console.log('GROUPI_PROOF_OBSERVER_SOCKET_AUTH_ERROR');
+      const auth = observerAuth();
+      console.log('GROUPI_PROOF_OBSERVER_SESSION_' + auth.SESSION);
+      console.log('GROUPI_PROOF_OBSERVER_TOKEN_' + auth.TOKEN);
       if (marker.multipleHeaderSockets)
         console.log('GROUPI_PROOF_MULTIPLE_HEADER_SOCKETS');
       console.log('GROUPI_PROOF_OBSERVER_ERROR_' + observerError());
