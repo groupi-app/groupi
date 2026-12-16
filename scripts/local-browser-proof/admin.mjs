@@ -1,0 +1,94 @@
+import { readFileSync } from 'node:fs';
+import { brotliCompressSync } from 'node:zlib';
+
+const key = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY;
+if (!key) throw new Error('Local admin authorization is missing');
+
+async function post(path, data, compressed = false) {
+  const json = JSON.stringify(data);
+  const response = await fetch('http://127.0.0.1:3210' + path, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+    headers: {
+      Authorization: 'Convex ' + key,
+      'Content-Type': 'application/json',
+      'Convex-Client': 'npm-1.43.0',
+      ...(compressed ? { 'Content-Encoding': 'br' } : {}),
+    },
+    body: compressed ? brotliCompressSync(json) : json,
+  });
+  if (!response.ok)
+    throw new Error(
+      path + ' rejected the proof request (' + response.status + ')'
+    );
+  const body = await response.text();
+  return body ? JSON.parse(body) : null;
+}
+
+const [operation, name, args] = process.argv.slice(1);
+switch (operation) {
+  case 'environment':
+    await post('/api/update_environment_variables', {
+      changes: [
+        { name: 'SITE_URL', value: 'http://localhost:3000' },
+        { name: 'E2E_TESTING', value: 'true' },
+        { name: 'BETTER_AUTH_SECRET', value: process.env.BETTER_AUTH_SECRET },
+        { name: 'E2E_FIXTURE_KEY', value: process.env.E2E_FIXTURE_KEY },
+        { name: 'GROUPI_TEST_DELIVERY_MODE', value: 'capture' },
+        { name: 'GROUPI_TEST_RUN_ID', value: name },
+        { name: 'GROUPI_TEST_RUN_EXPIRES_AT', value: args },
+      ],
+    });
+    break;
+  case 'push': {
+    const bundle = JSON.parse(readFileSync(0, 'utf8'));
+    if (
+      bundle.adminKey !== 'groupi-bundle-placeholder' ||
+      bundle.dryRun ||
+      bundle.forCodegen ||
+      bundle.nodeDependencies?.length !== 0
+    )
+      throw new Error('Unexpected offline bundle shape');
+    const startPush = await post(
+      '/api/deploy2/start_push',
+      { ...bundle, adminKey: key },
+      true
+    );
+    let status;
+    do {
+      status = await post('/api/deploy2/wait_for_schema', {
+        adminKey: key,
+        schemaChange: startPush.schemaChange,
+        timeoutMs: 5000,
+        dryRun: false,
+      });
+    } while (status.type === 'inProgress');
+    if (status.type !== 'complete')
+      throw new Error('Local schema validation failed');
+    await post(
+      '/api/deploy2/finish_push',
+      {
+        adminKey: key,
+        startPush,
+        dryRun: false,
+        message: null,
+      },
+      true
+    );
+    break;
+  }
+  case 'run': {
+    const result = await post('/api/function', {
+      path: name,
+      args: JSON.parse(args),
+      format: 'convex_encoded_json',
+    });
+    if (result.status !== 'success')
+      throw new Error('Local proof function failed');
+    console.log(JSON.stringify(result.value));
+    break;
+  }
+  default:
+    throw new Error('Unknown local admin operation');
+}
