@@ -54,7 +54,7 @@ finish() {
     for name in "$browser_client" "$client" "$prefix-admin" "$web"; do
       docker rm -fv "$name" >/dev/null 2>&1 || true
     done
-    inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual")
+    inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual" 3>&-)
     if [[ "$isolated" == true && -n ${run_args:-} ]]; then
       if admin cleanup-fixtures "$prefix" >/dev/null 2>&1; then fixture=true; fi
       if ! admin cleanup-delivery "$prefix" >/dev/null 2>&1; then capture=false; fi
@@ -219,6 +219,43 @@ wait_ready http://localhost:3000/api/auth/get-session "$web"
 startup=$((SECONDS - boot_started))
 (( startup <= 600 ))
 
+classify_backend_logs() {
+  local classifier cursor now labels
+  classifier=$(<scripts/local-browser-proof/backend-log-diagnostic.mjs)
+  now=$(date +%s)
+  cursor=$(( (now - 180) * 1000 ))
+  if (( browser_started_ms > cursor )); then cursor=$browser_started_ms; fi
+  # Only the pinned supervisor receives the admin key and raw in-memory response.
+  if ! labels=$(timeout -k 1s 7s docker run --rm "${sandbox[@]}" --name "$client" \
+    -e CONVEX_SELF_HOSTED_ADMIN_KEY "$supervisor_image" node --input-type=module \
+    -e "$classifier"'
+      try {
+        const response = await fetch(
+          "http://127.0.0.1:3210/api/stream_function_logs?cursor=" + process.argv[1],
+          {
+            headers: { Authorization: "Convex " + process.env.CONVEX_SELF_HOSTED_ADMIN_KEY },
+            redirect: "error",
+            signal: AbortSignal.timeout(4500)
+          }
+        );
+        for (const label of await classifyBackendLogResponse(response))
+          process.stdout.write(label + "\n");
+      } catch {
+        process.exitCode = 1;
+      }
+    ' "$cursor" 2>/dev/null); then
+    echo 'GROUPI_PROOF_BACKEND_LOG_UNAVAILABLE'
+    return
+  fi
+  if [[ -z "$labels" ]]; then
+    echo 'GROUPI_PROOF_BACKEND_LOG_NO_MATCH'
+    return
+  fi
+  printf '%s\n' "$labels" |
+    grep -E '^GROUPI_PROOF_BACKEND_QUERY_(EVENT_HEADER|EVENT_ATTENDEES|EVENT_AVAILABILITY|EVENT_POST_FEED|ADDON_COMPLETION|EVENT_ADDONS|CONTENT_FEED_LIST|CONTENT_FEED_PINNED|GROUP_POLL)_(AUTH_REQUIRED|ACCESS_DENIED|READ_LIMIT|OVERLOADED|RATE_LIMIT|TIMEOUT|RESOURCE_LIMIT|CONCURRENCY|MISSING_COMPONENT|OTHER)$' || true
+}
+
+browser_started_ms=$(( $(date +%s) * 1000 ))
 if [[ "$mode" != proof ]]; then
   phase=browser
   config=e2e/isolated-suite/playwright.config.ts
@@ -228,12 +265,20 @@ if [[ "$mode" != proof ]]; then
       --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project "$browser" "$@"
   }
-  suite_playwright --list >"$scratch/expected" 2>/dev/null
-  suite_playwright >"$scratch/actual" 2>/dev/null &
+  suite_playwright --list >"$scratch/expected" 2>/dev/null 3>&-
+  suite_playwright >"$scratch/actual" 2>/dev/null 3>&- &
   wait "$!" && suite_code=0 || suite_code=$?
-  inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual")
+  inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual" 3>&-)
   stage=$(jq -r .status <<<"$inventory")
   if (( suite_code != 0 )) && [[ "$stage" == passed ]]; then stage=application-failure; fi
+  if [[ "$mode" == suite && "$stage" != passed ]]; then
+    # Hosted suite stdout is suppressed. Send only sanitized diagnostics to FD 3.
+    if { : >&3; } 2>/dev/null; then
+      classify_backend_logs >&3
+    else
+      classify_backend_logs
+    fi
+  fi
   [[ "$stage" == passed ]]
   exit
 fi
@@ -333,6 +378,9 @@ verify_delivery() {
 }
 
 if (( proof_code != 0 )); then
+  if grep -qx GROUPI_PROOF_OBSERVER_ERROR_CONVEX_EXCEPTION "$proof_log"; then
+    classify_backend_logs
+  fi
   grep -E '^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|SYNC_LOGIN|SYNC_SESSION|SYNC_VIEW|SYNC_EDIT|SYNC_SAVE|SYNC_LIVE|SYNC_RELOAD|INVITE|INVITE_SENT)$' "$proof_log" | tail -1 || true
   grep -E '^GROUPI_PROOF_SOCKET_(UPDATED|AUTH_ERROR|INITIAL_ONLY|NO_HEADER_VALUE|NO_HEADER_SUBSCRIPTION|NO_SOCKET)$' "$proof_log" | tail -1 || true
   grep -E '^GROUPI_PROOF_(SOCKET_AGE_(UNAVAILABLE|WITHIN_250MS|WITHIN_2S|OVER_2S)|MULTIPLE_HEADER_SOCKETS|OBSERVER_ERROR_(NONE|REACT_DEPTH|TRANSITION|MISSING_CONTEXT|CONVEX_EXCEPTION|INVALID_TIME|SCRIPT_LOAD|REACT_HOOKS|OTHER)|OBSERVER_(SOCKET_AUTH_ERROR|(SESSION|TOKEN)_(HTTP_(UNSEEN|OK|HTTP_4XX|HTTP_5XX|OTHER|NETWORK)|FAILURE_(UNSEEN|HTTP_4XX|HTTP_5XX|OTHER|NETWORK)))|OBSERVER_QUERY_FAILURE_(EVENT_HEADER|EVENT_ATTENDEES|EVENT_AVAILABILITY|EVENT_POST_FEED|ADDON_COMPLETION|EVENT_ADDONS|CURRENT_USER|OTHER_QUERY)_(AUTH_REQUIRED|ACCESS_DENIED|EVENT_NOT_FOUND|ARGUMENT_VALIDATION|READ_LIMIT|OTHER)|OBSERVER_SOURCE_(EVENT_HEADER|EVENT_MEMBERS|EVENT_POSTS|EVENT_DATA|EVENT_ROUTE|EVENT_SETTINGS|ADDON_RUNTIME|GROUP_HISTORY|AUTH_LAYOUT|CONVEX_PROVIDER|VISIBILITY_PROVIDER|GLOBAL_USER|REACT|CONVEX_CLIENT|BETTER_AUTH|MOTION|UNRESOLVED)|OBSERVER_VIEW_(EVENT_ERROR|EVENT_LOADING|EVENT_REDIRECT|EVENT_ROUTE|EVENT_LIST|EVENT_SUBPAGE|SIGN_IN|ONBOARDING|OTHER_ROUTE|UNAVAILABLE)|OBSERVER_TITLE_(ABSENT|MULTIPLE|ORIGINAL|UPDATED|OTHER|UNAVAILABLE))$' "$proof_log" || true
