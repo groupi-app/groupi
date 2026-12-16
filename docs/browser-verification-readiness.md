@@ -37,7 +37,8 @@ combined verification works.
   migration reach a safe stopping point. Supersede queued revisions safely.
   Recheck current revision before publishing readiness. Pin frontend and backend
   SHAs, deployment identities, fingerprints and actual binding independently.
-- For risky changes verify recovery point and quota. Expand compatibly, verify
+- Apply the [backend recovery policy](staging-backend-recovery.md) for release
+  classification, recovery-point evidence and failure handling. Expand compatibly, verify
   older clients, release clients, migrate, then later retire old behavior.
   Verify the backend before changing the frontend. Keep prior compatible code.
 - Check the immutable frontend and `test.groupi.gg` after bounded propagation.
