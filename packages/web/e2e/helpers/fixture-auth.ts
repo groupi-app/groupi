@@ -44,7 +44,7 @@ export async function authenticateFixture(
   identity: { email: string; userId: string },
   seeder: {
     createMagicLinkToken: (email: string) => Promise<string | null>;
-    trackMagicLinkToken: (token: string) => void;
+    getFixtureId: () => Promise<string>;
   },
   destination: '/events' | '/onboarding'
 ): Promise<void> {
@@ -55,7 +55,7 @@ export async function authenticateFixture(
     const fast = await page.request.post(
       new URL('/api/auth/e2e-login', origin).href,
       {
-        data: { email: identity.email },
+        data: { email: identity.email, fixtureId: await seeder.getFixtureId() },
         headers: { 'x-e2e-fixture-key': key },
         maxRedirects: 0,
         timeout: 10000,
@@ -76,7 +76,6 @@ export async function authenticateFixture(
     const issued = new URL(link ?? '');
     const token = issued.searchParams.get('token');
     if (issued.pathname !== verificationPath || !token) throw new Error();
-    if (fast.ok()) seeder.trackMagicLinkToken(token);
 
     // Convex can issue a URL rooted at SITE_URL. Only use its opaque token.
     const verify = new URL(verificationPath, origin);

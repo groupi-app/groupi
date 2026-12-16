@@ -1,3 +1,4 @@
+import { recordFixtureContent } from '../e2e/ownership';
 import { handBackConnection } from '../groupDiscord/teardown';
 import { isEventComplete } from '../events/lifecycle';
 import { recordGroupMembershipDeparture } from '../groupEvents/departures';
@@ -130,6 +131,7 @@ export async function create(
     createdAt: now,
     updatedAt: now,
   });
+  await recordFixtureContent(ctx, personId, { groupId });
   await ctx.db.insert('groupMemberships', {
     groupId,
     personId,

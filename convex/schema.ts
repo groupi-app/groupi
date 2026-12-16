@@ -928,6 +928,32 @@ export default defineSchema({
     ),
   }).index('by_user_id', ['userId']),
 
+  e2eFixtureAttempts: defineTable({
+    runId: v.string(),
+    attemptId: v.string(),
+    expiresAt: v.number(),
+    retiredAt: v.optional(v.number()),
+    recoveryAt: v.optional(v.number()),
+    personIds: v.array(v.id('persons')),
+    userIds: v.array(v.string()),
+    eventIds: v.array(v.id('events')),
+    groupIds: v.array(v.id('groups')),
+    postIds: v.array(v.id('posts')),
+    inviteIds: v.array(v.id('invites')),
+    membershipIds: v.array(v.id('memberships')),
+    verificationIds: v.array(v.string()),
+  })
+    .index('by_runId_and_attemptId', ['runId', 'attemptId'])
+    .index('by_recoveryAt', ['recoveryAt']),
+
+  e2eFixtureUsers: defineTable({
+    fixtureId: v.id('e2eFixtureAttempts'),
+    userId: v.string(),
+    email: v.string(),
+  })
+    .index('by_userId', ['userId'])
+    .index('by_fixtureId', ['fixtureId']),
+
   // New room tokens bind to canonical content access; legacy tokens stay compatible.
   presenceRoomAccess: defineTable({
     roomToken: v.string(),
