@@ -49,8 +49,8 @@ beforeEach(() => {
     .mockReset()
     .mockRejectedValue(new ConvexError({ code: 'USERNAME_TAKEN' }));
   vi.mocked(useMutation).mockReturnValue(save as never);
-  vi.mocked(useQuery).mockImplementation((_query, params) => {
-    const args: unknown = params;
+  vi.mocked(useQuery).mockImplementation((...queryArgs) => {
+    const args: unknown = queryArgs[1];
     if (args && typeof args === 'object' && 'username' in args) {
       return availability.get(String(args.username));
     }
