@@ -1,3 +1,4 @@
+import { deliveryMessage } from './deliveryCapture/contracts';
 import {
   connectionFields as discordConnectionFields,
   mode as discordMode,
@@ -58,6 +59,14 @@ import { v } from 'convex/values';
  */
 
 export default defineSchema({
+  testDeliveryCaptures: defineTable({
+    runId: v.string(),
+    ...deliveryMessage,
+  }).index('by_runId', ['runId']),
+  testDeliveryRetirements: defineTable({ runId: v.string() }).index(
+    'by_runId',
+    ['runId']
+  ),
   discordInteractionReceipts: defineTable({
     interactionId: v.string(),
     personId: v.id('persons'),
