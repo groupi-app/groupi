@@ -13,6 +13,7 @@ async function sessionId(page: Page, origin: string) {
     new URL('/api/auth/get-session', origin).href,
     {
       maxRedirects: 0,
+      timeout: 10_000,
     }
   );
   if (!response.ok())
@@ -116,6 +117,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       seeder,
       '/events'
     );
+    console.log('GROUPI_PROOF_STEP_SYNC_SESSION');
     if (
       (await sessionId(observer, origin)) === (await sessionId(creator, origin))
     ) {
