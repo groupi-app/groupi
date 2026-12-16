@@ -42,9 +42,9 @@ cleanup, isolation, delivery capture and infrastructure observations. The
 protected observer must obtain these outside the candidate execution boundary.
 For hosted results, wrap the verified rollout pair, monitor result and smoke
 matrix in `hosted`. Bind monitor and smoke to the same rollout generation, web
-deployment ID and backend revision and include their check times. The current
-policy counts exact revision and tree matches for both deployed components.
-Deployment reuse can be displayed. Documentation-only reuse, manual candidates,
+deployment ID and backend revision and include their check times. For a deployed component, the protected report requires exact revision and tree
+identity or the rollout's verified component and configuration equivalence. A
+rollout that reuses both components is excluded from the streak. Documentation-only reuse, manual candidates,
 proof runs, and scheduled checks are excluded from the streak.
 
 The reader restores manifest bytes and verifies the checkpoint before
