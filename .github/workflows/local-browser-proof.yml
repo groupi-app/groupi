@@ -73,16 +73,19 @@ jobs:
   series_authority:
     needs: series_opt_in
     if: needs.series_opt_in.outputs.eligible == 'true'
-    # This job does not check out the candidate. The only authenticated call
+    # Only this checkout-free job receives PR read. The administrator lookup
     # uses the Actions token's built-in repository metadata read permission.
-    permissions: {}
+    permissions:
+      pull-requests: read
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       approved: ${{ steps.metadata.outputs.member == 'true' || steps.admin.outputs.admin == 'true' }}
     steps:
-      - name: Bind public PR metadata to the triggering edit
+      - name: Bind GitHub PR metadata to the triggering edit
         id: metadata
+        env:
+          AUTHORITY_TOKEN: ${{ github.token }}
         run: |
           [[ "$GITHUB_RUN_ATTEMPT" == 1 ]] || exit 1
           [[ "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
@@ -91,14 +94,16 @@ jobs:
           umask 077
           metadata=$(mktemp)
           trap 'unlink "$metadata"' EXIT
-          status=$(curl --disable --silent --show-error --fail --noproxy '*' \
-            --proto '=https' --max-redirs 0 --max-time 10 \
-            --header 'Accept: application/vnd.github+json' \
-            --header 'X-GitHub-Api-Version: 2026-03-10' \
-            --output "$metadata" --write-out '%{http_code}' \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$number") || status=unavailable
+          status=$(printf 'header = "Authorization: Bearer %s"\n' "$AUTHORITY_TOKEN" |
+            curl --disable --config - --silent --noproxy '*' \
+              --proto '=https' --max-redirs 0 --max-time 10 \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2026-03-10' \
+              --output "$metadata" --write-out '%{http_code}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$number") || status=000
           if [[ "$status" != 200 ]]; then
-            echo "Feasibility opt-in skipped (PR_METADATA_UNAVAILABLE)"
+            [[ "$status" =~ ^[1-5][0-9][0-9]$ ]] || status=transport
+            echo "Feasibility opt-in skipped (PR_METADATA_UNAVAILABLE, $status)"
             exit 0
           fi
           if ! jq -e --slurpfile edit "$GITHUB_EVENT_PATH" \
@@ -137,14 +142,15 @@ jobs:
           authority=$(mktemp)
           trap 'unlink "$authority"' EXIT
           status=$(printf 'header = "Authorization: Bearer %s"\n' "$AUTHORITY_TOKEN" |
-            curl --disable --config - --silent --show-error --fail --noproxy '*' \
+            curl --disable --config - --silent --noproxy '*' \
               --proto '=https' --max-redirs 0 --max-time 10 \
               --header 'Accept: application/vnd.github+json' \
               --header 'X-GitHub-Api-Version: 2026-03-10' \
               --output "$authority" --write-out '%{http_code}' \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission") || status=unavailable
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission") || status=000
           if [[ "$status" != 200 ]]; then
-            echo "Feasibility opt-in skipped (ADMIN_METADATA_UNAVAILABLE)"
+            [[ "$status" =~ ^[1-5][0-9][0-9]$ ]] || status=transport
+            echo "Feasibility opt-in skipped (ADMIN_METADATA_UNAVAILABLE, $status)"
           elif jq -e --arg actor "$GITHUB_ACTOR_ID" '
             (.user.id | tostring) == $actor and .user.type == "User" and
             .permission == "admin" and .role_name == "admin"

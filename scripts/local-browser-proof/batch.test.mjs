@@ -248,3 +248,53 @@ test('binds authority metadata to the event’s author, revision, repository and
   assert.equal(isAdmin({ ...admin, user: { ...user, id: 13 } }), false);
   assert.equal(isAdmin({ ...admin, user: { ...user, type: 'Bot' } }), false);
 });
+
+test('authenticated metadata fetch reports only a safe failure status', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/local-browser-proof.yml', import.meta.url),
+    'utf8'
+  );
+  const script = workflow.match(
+    /- name: Bind GitHub PR metadata to the triggering edit\n[\s\S]+?run: \|\n((?: {10}[^\n]*\n)+)/
+  )?.[1];
+  assert.ok(script);
+  const directory = mkdtempSync(path.join(tmpdir(), 'groupi-proof-http-'));
+  try {
+    const event = path.join(directory, 'event.json');
+    const output = path.join(directory, 'outputs');
+    writeFileSync(event, JSON.stringify({ pull_request: { number: 11 } }));
+    writeFileSync(
+      path.join(directory, 'curl'),
+      [
+        '#!/bin/bash',
+        'IFS= read -r auth',
+        '[[ "$auth" == \'header = "Authorization: Bearer fixture-token"\' ]] || exit 5',
+        '[[ "$*" == *"--max-redirs 0"* && "$*" == *"https://api.github.com/repos/example/groupi/pulls/11" ]] || exit 5',
+        'printf 403',
+      ].join('\n'),
+      { mode: 0o700 }
+    );
+
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: directory + path.delimiter + process.env.PATH,
+        AUTHORITY_TOKEN: 'fixture-token',
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_ACTOR_ID: '12',
+        GITHUB_REPOSITORY: 'example/groupi',
+        GITHUB_EVENT_PATH: event,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.stdout.trim(),
+      'Feasibility opt-in skipped (PR_METADATA_UNAVAILABLE, 403)'
+    );
+    assert.doesNotMatch(result.stdout + result.stderr, /fixture-token/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
