@@ -4,6 +4,7 @@ import { anyApi } from 'convex/server';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
 import type { Id } from '../../../../../convex/_generated/dataModel';
 import { test, expect } from '../../fixtures/base.fixture';
+import { selectFutureEventDate } from '../../helpers/select-future-event-date';
 
 const api = anyApi as unknown as typeof generatedApi;
 
@@ -48,24 +49,7 @@ test.describe('Create Event', () => {
     await page.getByTestId('new-event-title').fill(eventTitle);
     await page.getByTestId('new-event-next-button').click();
     await page.getByTestId('single-date-button').click();
-    await expect(
-      page.getByRole('heading', { name: 'Event Date/Time' })
-    ).toBeVisible();
-
-    const today = new Date();
-    const futureDate = new Date(
-      today.getFullYear(),
-      today.getMonth() + 1,
-      15,
-      18
-    );
-    await page.getByRole('button', { name: /next month/i }).click();
-    const dayLabel = new Intl.DateTimeFormat('en-US', {
-      month: 'long',
-      day: 'numeric',
-    }).format(futureDate);
-    await page.getByRole('button', { name: new RegExp(dayLabel, 'i') }).click();
-    await page.getByLabel('Time', { exact: true }).fill('18:00');
+    const selectedDateTime = await selectFutureEventDate(page);
     await page.getByTestId('new-event-next-button').click();
     await expect(
       page.getByRole('heading', { name: 'Permissions', exact: true })
@@ -87,17 +71,10 @@ test.describe('Create Event', () => {
         page.getByRole('heading', { name: eventTitle, exact: true })
       ).toBeVisible();
       await expect(page.getByTestId('event-datetime')).toBeVisible();
-      const browserTime = await page.evaluate(
-        ({ year, month }) => new Date(year, month, 15, 18).getTime(),
-        {
-          year: futureDate.getFullYear(),
-          month: futureDate.getMonth(),
-        }
-      );
       const event = await client.query(api.events.queries.getEvent, {
         eventId,
       });
-      expect(event.chosenDateTime).toBe(browserTime);
+      expect(event.chosenDateTime).toBe(selectedDateTime);
     } finally {
       // If creation succeeded but navigation failed, find only this test's event.
       const dashboard = eventId
