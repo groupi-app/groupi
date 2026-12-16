@@ -147,6 +147,8 @@ function completeInput() {
           alias: 'https://test.groupi.gg',
           web: {
             deploymentId: webDeploymentId,
+            projectId: 'prj_fixture',
+            deploymentHost: 'groupi-preview.vercel.app',
             branch: 'test',
             environment: 'preview',
             convexUrl,
@@ -211,4 +213,16 @@ test('later retries and incomplete cleanup cannot erase an observed product fail
   const report = validateStagingReport(input);
   assert.equal(report.status, 'reset');
   assert.equal(report.desktop[2].attempts[0].findings[0].kind, 'product');
+});
+
+test('accepts the rollout smoke receipt and preserves independently proven component reuse', () => {
+  const input = completeInput();
+  const { rollout, smoke } = input.hosted;
+  delete input.hosted.smoke;
+  rollout.pair.smokeEvidence = smoke;
+  rollout.pair.web.commit = revision(6);
+  rollout.reuseWeb = true;
+  assert.equal(validateStagingReport(input).status, 'clean');
+  rollout.reuseBackend = true;
+  assert.equal(validateStagingReport(input).kind, 'documentation-reuse');
 });
