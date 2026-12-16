@@ -7,6 +7,7 @@ import { anyApi } from 'convex/server';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
 const api = anyApi as unknown as typeof generatedApi;
 import type { Id } from '../../../../../convex/_generated/dataModel';
+import { observeHydrationRegion } from '../../helpers/hydration-breakpoint';
 import { ConvexSeeder } from '../../helpers/convex-seeder';
 import {
   authenticateFixture,
@@ -378,17 +379,30 @@ for (const { narrow, journey } of [
     let firstPageError:
       | { category: string; phase: string; route: string }
       | undefined;
-    const watchPageErrors = (observedPage: Page) => {
+    const watchPageErrors = async (observedPage: Page) => {
+      const takeRegion =
+        (process.env.GROUPI_HYDRATION_DIAGNOSTIC === '1' ||
+          (testInfo.retry > 0 &&
+            testInfo.config.metadata.hydrationDiagnosticsOnRetry === true)) &&
+        testInfo.project.name === 'chromium' &&
+        baseURL
+          ? await observeHydrationRegion(observedPage, new URL(baseURL).origin)
+          : undefined;
       observedPage.on('pageerror', error => {
         manifest.pageErrorCount++;
+        const category = pageErrorCategory(error);
+        const region = takeRegion?.();
         firstPageError ??= {
-          category: pageErrorCategory(error),
+          category:
+            category === 'page-hydration-html' && region
+              ? `${category}-${region}`
+              : category,
           phase: currentPhase,
           route: pageErrorRoute(observedPage.url()),
         };
       });
     };
-    watchPageErrors(page);
+    await watchPageErrors(page);
     await page.setViewportSize(
       narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 }
     );
@@ -488,7 +502,7 @@ for (const { narrow, journey } of [
       if (journey === 'Group navigation') {
         phase('shared-group-navigation');
         const member = await authenticatedContext.newPage();
-        watchPageErrors(member);
+        await watchPageErrors(member);
         await member.setViewportSize(page.viewportSize()!);
         const memberToken = await member.request.get(
           new URL('/api/auth/convex/token', baseURL).href
@@ -572,6 +586,10 @@ for (const { narrow, journey } of [
         );
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
+      await retireFixtures();
+    }
+
+    async function retireFixtures() {
       // Retire only IDs created by this invocation using normal canonical APIs.
       // If retirement fails, preserve accounts and the exact manifest for root
       // recovery rather than hiding orphaned feature data behind legacy cleanup.

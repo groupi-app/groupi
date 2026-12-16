@@ -40,7 +40,9 @@ startup=0 preparation=0
 inventory='{"status":"incomplete","expectedCases":[],"cases":{}}'
 diagnostic=${PROOF_DIAGNOSTIC_ONLY:-false}
 [[ "$diagnostic" == true || "$diagnostic" == false ]] || exit 64
-if [[ "$mode" == visual ]]; then diagnostic=true; fi
+if [[ "$mode" == visual || ${GROUPI_HYDRATION_DIAGNOSTIC:-0} == 1 ]]; then
+  diagnostic=true
+fi
 injected=false
 suite_code=null
 
@@ -222,7 +224,7 @@ if [[ "$mode" != proof ]]; then
   config=e2e/isolated-suite/playwright.config.ts
   if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
   suite_playwright() {
-    docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true \
+    docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true -e GROUPI_HYDRATION_DIAGNOSTIC \
       --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project "$browser" "$@"
   }

@@ -9,5 +9,6 @@ export default defineConfig({
   reporter: './reporter.ts',
   forbidOnly: true,
   retries: 2,
+  metadata: { hydrationDiagnosticsOnRetry: true },
   workers: 1,
 });
