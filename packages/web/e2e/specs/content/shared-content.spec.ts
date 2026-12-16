@@ -52,9 +52,11 @@ async function createContent(
   narrow: boolean,
   suffix: string,
   routes: string[],
+  phase: (name: string) => void,
   verifyPersistence = true
 ) {
   const title = (kind: string) => `Acceptance ${context} ${kind} ${suffix}`;
+  phase('shared-post');
   await openChoice(page, base, 'Post', narrow);
   await page.getByLabel('Title', { exact: true }).fill(title('Post'));
   const editor = page
@@ -89,6 +91,7 @@ async function createContent(
     page.getByText(`Persisted ${context} discussion ${suffix}`, { exact: true })
   ).toBeVisible();
 
+  phase('shared-form');
   await openChoice(page, base, 'Form', narrow);
   await page.getByLabel('Form title', { exact: true }).fill(title('Form'));
   await page.getByRole('button', { name: 'Add question', exact: true }).click();
@@ -117,6 +120,7 @@ async function createContent(
     ).toHaveValue(`Feedback ${suffix}`);
   }
 
+  phase('shared-list');
   await openChoice(page, base, 'List', narrow);
   await page.getByLabel('List title', { exact: true }).fill(title('List'));
   await page.getByRole('button', { name: 'Create list', exact: true }).click();
@@ -143,6 +147,7 @@ async function createContent(
     ).toBeVisible();
   }
 
+  phase('shared-poll');
   await openChoice(page, base, 'Poll', narrow);
   await page.getByLabel('Poll title', { exact: true }).fill(title('Poll'));
   await page.getByRole('button', { name: 'Create poll', exact: true }).click();
@@ -159,6 +164,7 @@ async function createContent(
       page.getByRole('radio', { name: 'Yes', exact: true })
     ).toBeChecked();
 
+    phase('shared-reopen');
     // Reopen the saved interactions in the feed, independently of settings.
     await page.goto(base);
     const feed = page.getByRole('region', { name: 'Feed', exact: true });
@@ -262,6 +268,9 @@ for (const { narrow, journey } of [
     authenticatedUser: memberIdentity,
   }, testInfo) => {
     test.setTimeout(300_000);
+    const phase = (description: string) =>
+      testInfo.annotations.push({ type: 'suite-phase', description });
+    phase('setup');
     fixtureAuthConfig(baseURL);
     const convexUrl =
       process.env.CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -383,7 +392,8 @@ for (const { narrow, journey } of [
           'event',
           narrow,
           suffix,
-          manifest.routes
+          manifest.routes,
+          phase
         );
       const groupContent = await createContent(
         page,
@@ -392,9 +402,11 @@ for (const { narrow, journey } of [
         narrow,
         suffix,
         manifest.routes,
+        phase,
         journey === 'persistence'
       );
       if (journey === 'Group navigation') {
+        phase('shared-group-navigation');
         const member = await authenticatedContext.newPage();
         member.on('pageerror', () => manifest.pageErrorCount++);
         await member.setViewportSize(page.viewportSize()!);
@@ -437,6 +449,7 @@ for (const { narrow, journey } of [
           suffix
         );
       }
+      phase('shared-legacy');
       expect({
         config: await client.query(api.addons.queries.getAddonConfig, addon),
         claim: await client.query(api.addons.queries.getAddonDataByKey, {
@@ -466,6 +479,7 @@ for (const { narrow, journey } of [
           })
         ).toBeVisible();
       }
+      phase('shared-page-health');
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
       // Retire only IDs created by this invocation using normal canonical APIs.
