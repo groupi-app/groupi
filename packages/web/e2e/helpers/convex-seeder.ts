@@ -98,13 +98,16 @@ export class ConvexSeeder {
         { fixtureKey: this.fixtureKey, email }
       );
 
-      if (result?.token) this.createdIds.verifications.push(result.token);
+      if (result?.token) this.trackMagicLinkToken(result.token);
 
       return result?.url ?? null;
-    } catch (error) {
-      console.warn('Failed to create magic link token:', error);
+    } catch {
       return null;
     }
+  }
+
+  trackMagicLinkToken(token: string): void {
+    this.createdIds.verifications.push(token);
   }
 
   /**
@@ -246,8 +249,8 @@ export class ConvexSeeder {
         memberships: [],
         verifications: [],
       };
-    } catch (error) {
-      throw new Error('Failed to clean up E2E fixture data', { cause: error });
+    } catch {
+      throw new Error('Failed to clean up E2E fixture data');
     }
   }
 
