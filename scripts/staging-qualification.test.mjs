@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { renderStagingReport } from './report-staging-qualification.mjs';
 import {
   evaluateStagingQualification,
   validateStagingReport,
@@ -45,6 +46,23 @@ test('pauses preserve the streak, but adverse evidence persists across interrupt
   assert.equal(evaluate([...start, failed, interrupted]).count, 0);
 });
 
+test('late observations are reduced in generation and attempt order', () => {
+  const clean = Array.from({ length: 10 }, (_, i) => outcome(i + 2));
+  const staleReset = outcome(1, 'reset');
+  assert.deepEqual(
+    evaluate([...clean].reverse().concat(staleReset)),
+    evaluate([staleReset, ...clean])
+  );
+  assert.equal(evaluate([...clean, staleReset]).count, 10);
+  const interrupted = outcome(11, 'pause', { runAttempt: 2 });
+  const failed = outcome(11, 'reset');
+  assert.deepEqual(
+    evaluate([...clean.slice(0, -1), interrupted, failed]),
+    evaluate([...clean.slice(0, -1), failed, interrupted])
+  );
+  assert.equal(evaluate([interrupted, failed]).latest.status, 'reset');
+});
+
 test('irrelevant events and stale success cannot replace current readiness', () => {
   const reports = [
     outcome(10, 'reset'),
@@ -76,6 +94,9 @@ test('observational evidence cannot count even if it claims a protected result',
   assert.equal(report.trust, 'observational');
   assert.equal(report.status, 'reset');
   assert.equal(evaluate([report]).count, 0);
+  const summary = renderStagingReport(report, { count: 0 }, revision(10));
+  assert.match(summary, /qualification assessment is unverified/);
+  assert.doesNotMatch(summary, /Combined assessment: reset/);
 });
 
 function completeInput() {

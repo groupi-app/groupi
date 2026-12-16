@@ -1,4 +1,4 @@
-name: Track browser flakes
+name: Report advisory browser flakes
 
 on:
   workflow_run:
@@ -15,20 +15,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  synchronize:
+  report:
     if: github.repository == 'groupi-app/groupi' && (github.event_name == 'schedule' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       actions: read
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Synchronize issues from sanitized test-branch receipts
-        run: node scripts/browser-verification/write-flake-issues.mjs
+      - name: Summarize recurring flakes from candidate receipts
+        run: node scripts/browser-verification/report-flakes.mjs
         env:
           GH_TOKEN: ${{ github.token }}

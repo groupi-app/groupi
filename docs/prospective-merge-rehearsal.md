@@ -22,15 +22,22 @@ feasibility report alone cannot qualify the tree. Reports stay in the evidence
 ledger after expiry so previous qualification decisions can be reconstructed.
 
 When the evaluator returns `verification-required`, a protected dispatcher
-must consume its `verificationRequest` to request fresh verification for the
-specified candidate and context. Deduplicate by that identity and re-evaluate
-against live state when evidence arrives. Release authorization and activation
+can consume its `verificationRequest` through
+`dispatchProspectiveVerification`. Pin the repository and workflow IDs,
+workflow path, protected ref and immutable workflow revision independently of
+the merge event. The dispatcher compares observed trust and identity against
+that pin, re-reads the live queue ref and binds the deduplication key to the
+workflow, ref, candidate and context. Its transport must atomically claim and
+enqueue against current queue and workflow identities and return duplicate on
+a repeated claim. The consumer must recheck both identities before executing
+verification. Re-evaluate against live state when evidence arrives. Release authorization and activation
 belong to the admission controller under #513.
 
 ## Rehearsal status
 
-Run the offline policy checks with
-`node --test scripts/prospective-merge.test.mjs`. The workflow also exposes
+Run the offline policy and dispatch checks with
+`node --test scripts/prospective-merge.test.mjs scripts/dispatch-prospective-verification.test.mjs`.
+The transport runs against in-memory doubles in these checks. The workflow also exposes
 that suite through manual dispatch on `merge-queue-rehearsal` in the
 `prospective-merge-rehearsal` environment. The real queue-event job on that
 target withholds admission pending the protected observer and dispatcher.

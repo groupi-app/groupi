@@ -15,13 +15,15 @@ export function evaluateStagingQualification({
   let latest;
   let count = 0;
 
-  for (const report of reports) {
-    if (
-      report.trust !== 'protected' ||
-      report.kind !== 'staging' ||
-      !(Date.parse(report.observedAt) >= start)
+  const ordered = reports
+    .filter(
+      report =>
+        report.trust === 'protected' &&
+        report.kind === 'staging' &&
+        Date.parse(report.observedAt) >= start
     )
-      continue;
+    .sort((a, b) => a.generation - b.generation || a.runAttempt - b.runAttempt);
+  for (const report of ordered) {
     const key = report.runId + '/' + report.runAttempt;
     const previous = attempts.get(key);
     if (previous) {
@@ -39,16 +41,10 @@ export function evaluateStagingQualification({
     )
       throw new Error('Conflicting staging generation');
     generations.set(report.generation, report);
-    const stale =
-      latest &&
-      (report.generation < latest.generation ||
-        (report.generation === latest.generation &&
-          report.runAttempt < latest.runAttempt));
     if (report.status === 'reset') {
       rejected.add(report.revision);
       count = 0;
     }
-    if (stale) continue;
     if (
       report.status === 'clean' &&
       report.runAttempt === 1 &&

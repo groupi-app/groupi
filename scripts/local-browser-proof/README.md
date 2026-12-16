@@ -78,16 +78,19 @@ and manual redaction. Inspect the generated receipt for timings, isolation,
 delivery capture, cleanup, and per-case attempts. Passing receipts expire in
 seven days. Failing and flaky receipts expire in fourteen days.
 
-The default-branch issue writer uses first-attempt receipts from same-repository
-pushes to `test`. Its `workflow_run` and scheduled triggers activate after
-`.github/workflows/browser-flake-issues.yml` and its trusted writer script reach
-the repository default branch. A producer deployed only to `test` can publish
-diagnostics while the writer is awaiting activation. The writer groups recurring failures by case ID, browser, and the
-sanitized failure category (`failed` or `timedOut`). The first flake appears in
-the job summary, which also reports the advisory target below 1%. Two distinct
-runs in seven days open or reopen a single issue. Ten consecutive verified clean
-case results close it. Only conclusive passing receipts count. Cancelled and
-timed-out runs, inconclusive receipts and missing evidence break the clean streak.
+The default-branch reporter uses first-attempt receipts from same-repository
+pushes to `test`. The `workflow_run` and scheduled triggers activate after
+`.github/workflows/browser-flake-issues.yml` and its reporter script reach the
+repository default branch. It summarizes recurring failures by case ID, browser,
+and sanitized failure category (`failed` or `timedOut`) when two distinct runs
+within seven days report the same flake. Individual job summaries include the
+first observed flake and the advisory target below 1%.
+
+Candidate code can produce receipts, so the reporting workflow has read-only
+permissions. Automatic issue creation and state changes require an independent
+protected observation and a separately identified writer. Only conclusive
+passing observations from that protected source can count toward ten
+consecutive clean executions.
 
 The code owner records an explicit approval in
 `.github/browser-exceptions.json` on the default branch before relying on it.

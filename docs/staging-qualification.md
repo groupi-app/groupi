@@ -32,7 +32,9 @@ and `tests` IDs, current `currentRevision`, `operationalSince` and reviewed
 browser exception policy in `exceptions`. Read the active staging head
 independently when evaluating release status. Source `observation.source` is
 the candidate tree ID. Each manifest is the combined report input. Its tree,
-run, attempt and timestamp must agree with the ledger envelope.
+run, attempt and timestamp must agree with the ledger envelope. The protected
+writer must use the same UTC second-precision `observedAt` string in both the
+manifest and envelope.
 
 The combined input includes the immutable source revision and tree, staging
 generation, run and attempt, observation and start times, revision-bound CI
@@ -51,7 +53,7 @@ The reader restores manifest bytes and verifies the checkpoint before
 evaluating results. The evaluator counts ten distinct consecutive first-pass
 staging revisions, pauses for independently confirmed infrastructure failures
 or safely superseded work, and retains adverse observations across reruns.
-Chronologically older results cannot install current readiness. Enforcement
+The evaluator orders observations by generation and then attempt so late arrivals affect only their chronological position. Older results cannot install current readiness. Enforcement
 remains inactive. The count and current readiness are separate from rehearsal
 and authorization.
 

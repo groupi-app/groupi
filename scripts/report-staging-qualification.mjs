@@ -69,11 +69,9 @@ export function renderStagingReport(report, qualification, currentRevision) {
         ? 'matches'
         : 'different or unverified') +
       '.',
-    '- Evidence: ' +
-      report.trust +
-      '. Combined assessment: ' +
-      report.status +
-      '.',
+    report.trust === 'protected'
+      ? '- Evidence: protected. Combined assessment: ' + report.status + '.'
+      : '- Evidence: observational. The qualification assessment is unverified.',
     '- Qualification streak: ' +
       qualification.count +
       '/10. Production enforcement is inactive.',
