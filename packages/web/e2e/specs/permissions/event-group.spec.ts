@@ -8,6 +8,7 @@ import { expect, test as base } from '../../fixtures/base.fixture';
 import type { ConvexSeeder } from '../../helpers/convex-seeder';
 import {
   authenticateFixture,
+  FixtureAuthError,
   fixtureAuthConfig,
 } from '../../helpers/fixture-auth';
 
@@ -51,6 +52,21 @@ const test = base.extend<{
   },
 });
 
+function annotateAuthHttpFailure(status: number) {
+  const category =
+    status === 401 || status === 403
+      ? 'backend-auth'
+      : status === 429
+        ? 'backend-rate-limit'
+        : status >= 500
+          ? 'backend-http-server'
+          : 'backend-http-other';
+  test.info().annotations.push({
+    type: 'suite-error-category',
+    description: category,
+  });
+}
+
 async function createParticipant(
   page: Page,
   origin: string,
@@ -73,33 +89,33 @@ async function createParticipant(
   return {
     page,
     personId: identity.personId as Id<'persons'>,
-    authenticate: (destination: Parameters<typeof authenticateFixture>[4]) =>
-      authenticateFixture(
-        page,
-        origin,
-        { ...identity, email },
-        seeder,
-        destination
-      ),
+    async authenticate(destination: Parameters<typeof authenticateFixture>[4]) {
+      try {
+        await authenticateFixture(
+          page,
+          origin,
+          { ...identity, email },
+          seeder,
+          destination
+        );
+      } catch (error) {
+        if (error instanceof FixtureAuthError) {
+          test.info().annotations.push({
+            type: 'suite-phase',
+            description: `permissions-fixture-auth-${error.stage}`,
+          });
+          if (error.status !== undefined) annotateAuthHttpFailure(error.status);
+        }
+        throw error;
+      }
+    },
     async convexClient(convexUrl: string) {
       const tokenResponse = await page.request.get(
         new URL('/api/auth/convex/token', origin).href,
         { maxRedirects: 0 }
       );
       if (!tokenResponse.ok()) {
-        const status = tokenResponse.status();
-        const category =
-          status === 401 || status === 403
-            ? 'backend-auth'
-            : status === 429
-              ? 'backend-rate-limit'
-              : status >= 500
-                ? 'backend-http-server'
-                : 'backend-http-other';
-        test.info().annotations.push({
-          type: 'suite-error-category',
-          description: category,
-        });
+        annotateAuthHttpFailure(tokenResponse.status());
         throw new Error('Could not authenticate the fixture Convex client.');
       }
       const { token } = await tokenResponse.json();
@@ -209,6 +225,7 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
 
   phase('permissions-attendee-group-auth');
   await attendee.authenticate('/events');
+  phase('permissions-attendee-group-ready');
   await expect(
     attendee.page
       .getByRole('main')

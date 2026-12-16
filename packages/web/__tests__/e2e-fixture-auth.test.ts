@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Page } from '@playwright/test';
-import { authenticateFixture } from '../e2e/helpers/fixture-auth';
+import {
+  authenticateFixture,
+  FixtureAuthError,
+} from '../e2e/helpers/fixture-auth';
 
 const origin = 'http://127.0.0.1:3000';
 const identity = { email: 'fixture@test.groupi.gg', userId: 'fixture-user' };
@@ -11,6 +14,7 @@ afterEach(() => vi.unstubAllEnvs());
 function authBoundary({
   fastStatus = 200,
   redirect = '/events',
+  verificationStatus = 302,
   landed = origin + '/events',
   userId = identity.userId,
   destinationOK = true,
@@ -34,14 +38,20 @@ function authBoundary({
             session: { id: 'fixture-session', userId },
           }),
         }
-      : { status: () => 302, headers: () => ({ location: redirect }) }
+      : {
+          status: () => verificationStatus,
+          headers: () => ({ location: redirect }),
+        }
   );
   const post = vi.fn(async () => ({
     status: () => fastStatus,
     ok: () => fastStatus === 200,
     json: async () => ({ magicLinkUrl: link }),
   }));
-  const goto = vi.fn(async () => ({ ok: () => destinationOK }));
+  const goto = vi.fn(async () => ({
+    ok: () => destinationOK,
+    status: () => (destinationOK ? 200 : 500),
+  }));
   const page = { request: { get, post }, goto, url: () => landed };
   return {
     post,
@@ -158,8 +168,8 @@ test('verification failures keep credential-bearing URLs out of diagnostics', as
       'GET http://127.0.0.1:3000/api/auth/magic-link/verify?token=mock-secret'
     )
   );
-  await expect(auth.login()).rejects.toEqual(
-    new Error('Authenticated E2E setup failed while verifying the fixture link')
+  await expect(auth.login()).rejects.toStrictEqual(
+    new FixtureAuthError('verify')
   );
 });
 
@@ -213,4 +223,15 @@ test('rejects an HTTP error at the intended destination', async () => {
   await expect(auth.login()).rejects.toThrow(
     'loading the intended destination'
   );
+});
+
+test('reports the stage and status of a rate-limited verification without retrying it', async () => {
+  const auth = authBoundary({ verificationStatus: 429 });
+
+  await expect(auth.login()).rejects.toMatchObject({
+    stage: 'callback',
+    status: 429,
+  });
+  expect(auth.get).toHaveBeenCalledTimes(1);
+  expect(auth.goto).not.toHaveBeenCalled();
 });
