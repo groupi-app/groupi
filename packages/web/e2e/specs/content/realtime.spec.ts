@@ -154,8 +154,16 @@ test('a second session sees an incoming vote without refresh', async ({
     }
   );
   const route = `${eventUrl}/polls/${toolId}`;
-  await owner.page.goto(route);
-  await owner.page.getByRole('button', { name: 'View poll results' }).click();
+  // The fixture opened the member tab last. Activate the observer before
+  // mounting its authenticated Poll query and results subscription.
+  await owner.page.bringToFront();
+  await owner.page.goto(route, { waitUntil: 'domcontentloaded' });
+  await expect(
+    owner.page.getByRole('heading', { name: title, exact: true })
+  ).toBeVisible();
+  await owner.page
+    .getByRole('button', { name: 'View poll results', exact: true })
+    .click();
   const park = owner.page.getByRole('progressbar', {
     name: 'Park: votes on this page',
   });
