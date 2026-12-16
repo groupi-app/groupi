@@ -275,13 +275,13 @@ if [[ "$mode" != proof ]]; then
   suite_playwright() {
     docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true -e GROUPI_HYDRATION_DIAGNOSTIC \
       --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
-      --config "$config" --project "$browser" "$@"
+      --config "$config" --project="$browser" "$@"
   }
   if [[ "$partition" != all ]]; then
     suite_playwright --list >"${PROOF_FULL_INVENTORY:?}" 2>/dev/null 3>&-
   fi
-  suite_playwright --list "${suite_filter[@]}" >"$scratch/expected" 2>/dev/null 3>&-
-  suite_playwright "${suite_filter[@]}" >"$scratch/actual" 2>/dev/null 3>&- &
+  suite_playwright --list -- "${suite_filter[@]}" >"$scratch/expected" 2>/dev/null 3>&-
+  suite_playwright -- "${suite_filter[@]}" >"$scratch/actual" 2>/dev/null 3>&- &
   wait "$!" && suite_code=0 || suite_code=$?
   inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual" 3>&-)
   stage=$(jq -r .status <<<"$inventory")
