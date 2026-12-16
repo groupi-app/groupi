@@ -51,9 +51,26 @@ const phases = [
   'unknown',
 ];
 
+const routes = [
+  'other',
+  ...['event', 'group'].flatMap(scope =>
+    [
+      'feed',
+      'addon',
+      'post',
+      'forms-create',
+      'forms-view',
+      'lists-create',
+      'lists-view',
+      'polls-create',
+      'polls-view',
+    ].map(page => `${scope}-${page}`)
+  ),
+];
+
 export function validFailureDiagnostic(entry, cases) {
-  if (!Array.isArray(entry) || entry.length !== 5) return false;
-  const [caseId, retry, category, phase, line] = entry;
+  if (!Array.isArray(entry) || ![5, 6].includes(entry.length)) return false;
+  const [caseId, retry, category, phase, line, route] = entry;
   return (
     typeof caseId === 'string' &&
     /^[a-f0-9]{64}$/.test(caseId) &&
@@ -65,7 +82,9 @@ export function validFailureDiagnostic(entry, cases) {
     phases.includes(phase) &&
     Number.isInteger(line) &&
     line >= 1 &&
-    line <= 100_000
+    line <= 100_000 &&
+    (entry.length === 5 ||
+      (category.startsWith('page-') && routes.includes(route)))
   );
 }
 

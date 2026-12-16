@@ -53,11 +53,19 @@ test('preserves streamed attempts after Playwright exits before its final report
       inventory,
       `GROUPI_SUITE_INVENTORY ${JSON.stringify([first, second])}\n`
     );
-    const safeFailure = [first, 0, 'assertion', 'account-switch', 123];
+    const safeFailure = [
+      first,
+      0,
+      'page-hydration-html',
+      'shared-form',
+      123,
+      'event-forms-view',
+    ];
     writeFileSync(
       output,
       [
         `GROUPI_SUITE_CASE ${JSON.stringify([first, 0, 'failed'])}`,
+        `GROUPI_SUITE_FAILURE ${JSON.stringify(safeFailure.slice(0, -1).concat('/event/private-id'))}`,
         `GROUPI_SUITE_FAILURE ${JSON.stringify(safeFailure)}`,
         `GROUPI_SUITE_FAILURE ${JSON.stringify([second, 0, 'assertion', 'sensitive message', 3])}`,
       ].join('\n')

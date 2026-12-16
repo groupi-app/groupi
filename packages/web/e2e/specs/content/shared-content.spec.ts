@@ -55,6 +55,19 @@ function pageErrorCategory(error: Error) {
   return 'page-runtime';
 }
 
+function pageErrorRoute(url: string) {
+  const [, parent, , section, leaf] = new URL(url).pathname.split('/');
+  if (parent !== 'event' && parent !== 'groups') return 'other';
+  const scope = parent === 'event' ? 'event' : 'group';
+  if (!section) return `${scope}-feed`;
+  if (section === 'addon') return `${scope}-addon`;
+  if (section === 'new-post' || section === 'post' || section === 'posts')
+    return `${scope}-post`;
+  if (section === 'forms' || section === 'lists' || section === 'polls')
+    return `${scope}-${section}-${leaf === 'new' ? 'create' : 'view'}`;
+  return 'other';
+}
+
 async function openChoice(
   page: Page,
   base: string,
@@ -347,15 +360,20 @@ for (const { narrow, journey } of [
     await page.route('https://vercel.live/_next-live/feedback/**', route =>
       route.abort('blockedbyclient')
     );
-    let firstPageError: { category: string; phase: string } | undefined;
-    const recordPageError = (error: Error) => {
-      manifest.pageErrorCount++;
-      firstPageError ??= {
-        category: pageErrorCategory(error),
-        phase: currentPhase,
-      };
+    let firstPageError:
+      | { category: string; phase: string; route: string }
+      | undefined;
+    const watchPageErrors = (observedPage: Page) => {
+      observedPage.on('pageerror', error => {
+        manifest.pageErrorCount++;
+        firstPageError ??= {
+          category: pageErrorCategory(error),
+          phase: currentPhase,
+          route: pageErrorRoute(observedPage.url()),
+        };
+      });
     };
-    page.on('pageerror', recordPageError);
+    watchPageErrors(page);
     await page.setViewportSize(
       narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 }
     );
@@ -455,7 +473,7 @@ for (const { narrow, journey } of [
       if (journey === 'Group navigation') {
         phase('shared-group-navigation');
         const member = await authenticatedContext.newPage();
-        member.on('pageerror', recordPageError);
+        watchPageErrors(member);
         await member.setViewportSize(page.viewportSize()!);
         const memberToken = await member.request.get(
           new URL('/api/auth/convex/token', baseURL).href
@@ -528,10 +546,13 @@ for (const { narrow, journey } of [
       }
       phase(firstPageError?.phase ?? 'shared-page-health');
       if (firstPageError)
-        testInfo.annotations.push({
-          type: 'suite-error-category',
-          description: firstPageError.category,
-        });
+        testInfo.annotations.push(
+          {
+            type: 'suite-error-category',
+            description: firstPageError.category,
+          },
+          { type: 'suite-error-route', description: firstPageError.route }
+        );
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
       // Retire only IDs created by this invocation using normal canonical APIs.

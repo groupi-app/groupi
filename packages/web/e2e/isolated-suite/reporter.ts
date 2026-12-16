@@ -54,10 +54,10 @@ export default class SuiteReporter implements Reporter {
         ?.description;
     const phase = annotation('suite-phase') ?? 'unknown';
     category = annotation('suite-error-category') ?? category;
-    console.log(
-      'GROUPI_SUITE_FAILURE ' +
-        JSON.stringify([id, result.retry, category, phase, line])
-    );
+    const route = annotation('suite-error-route');
+    const details = [id, result.retry, category, phase, line];
+    if (route) details.push(route);
+    console.log('GROUPI_SUITE_FAILURE ' + JSON.stringify(details));
   }
 
   onEnd() {

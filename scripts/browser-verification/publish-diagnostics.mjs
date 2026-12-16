@@ -82,8 +82,8 @@ if (safe) {
       `- Preparation: ${receipt.preparationSeconds}s. Startup: ${receipt.startupSeconds}s. Elapsed: ${receipt.elapsedSeconds}s.`,
       `- Isolation: ${receipt.isolated}. Delivery capture: ${receipt.captureVerified}. Fixture retired: ${receipt.fixtureRetired}. Stack discarded: ${receipt.discarded}.`,
       ...(receipt.inventory.failures ?? []).map(
-        ([id, retry, category, phase, line]) =>
-          `- Case \`${id}\` attempt ${retry + 1}: ${category} during ${phase} (case source line ${line}).`
+        ([id, retry, category, phase, line, route]) =>
+          `- Case \`${id}\` attempt ${retry + 1}: ${category} during ${phase}${route ? ` on ${route}` : ''} (case source line ${line}).`
       ),
       ...result.findings.map(
         finding =>
