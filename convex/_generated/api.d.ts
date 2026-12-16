@@ -502,6 +502,8 @@ import type * as reports_writes from "../reports/writes.js";
 import type * as settings_mutations from "../settings/mutations.js";
 import type * as settings_queries from "../settings/queries.js";
 import type * as settings_rest from "../settings/rest.js";
+import type * as staging_identity from "../staging/identity.js";
+import type * as staging_source from "../staging/source.js";
 import type * as tests_image_fixtures from "../tests/image_fixtures.js";
 import type * as tests_test_helpers from "../tests/test_helpers.js";
 import type * as themes_contracts from "../themes/contracts.js";
@@ -1014,6 +1016,8 @@ declare const fullApi: ApiFromModules<{
   "settings/mutations": typeof settings_mutations;
   "settings/queries": typeof settings_queries;
   "settings/rest": typeof settings_rest;
+  "staging/identity": typeof staging_identity;
+  "staging/source": typeof staging_source;
   "tests/image_fixtures": typeof tests_image_fixtures;
   "tests/test_helpers": typeof tests_test_helpers;
   "themes/contracts": typeof themes_contracts;
