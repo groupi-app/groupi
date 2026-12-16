@@ -99,6 +99,7 @@ test('metadata writer preserves special characters and includes revision evidenc
           VERCEL_GIT_COMMIT_REF: 'feature/quoted"branch',
           VERCEL_GIT_COMMIT_SHA: sha,
           VERCEL_ENV: 'preview',
+          VERCEL_URL: 'groupi-abc-team.vercel.app',
         },
       }
     );
@@ -108,6 +109,7 @@ test('metadata writer preserves special characters and includes revision evidenc
         'utf8'
       )
     );
+    assert.equal(result.deploymentHost, 'groupi-abc-team.vercel.app');
     assert.equal(result.commit, sha);
     assert.equal(result.environment, 'preview');
     assert.equal(result.branch, 'feature/quoted"branch');

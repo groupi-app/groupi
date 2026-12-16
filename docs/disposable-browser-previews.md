@@ -116,9 +116,21 @@ Use a single dedicated runner with the sandbox setup above. Keep `main`, `test`,
 runner service and independent sweep timer need the private configuration and
 disposable provider credentials. Verify the staging integration's deployment and
 status publisher IDs, set `GROUPI_STAGING_DEPLOYMENT_ACTOR_ID` to their shared
-numeric actor ID, and verify that a successful staging event carries the
-`https://test.groupi.gg` environment URL. Verify the source and cleanup evidence
-on an explicit disposable run before enabling automatic observation.
+numeric actor ID. Verify the source and cleanup evidence on an explicit
+disposable run before enabling automatic observation.
+
+The GitHub trigger accepts a successful non-production status for the staging
+alias or a Groupi Vercel deployment URL. The protected worker reads
+`https://test.groupi.gg/.well-known/e2e-config.json` directly, without redirects.
+It never fetches the URL supplied by the event. The manifest must identify
+the current protected `test` revision, the preview environment and the reviewed
+staging backend. For a generated URL, its origin must exactly match the
+manifest's `deploymentHost` written from Vercel's `VERCEL_URL`. A branch URL,
+another project's preview, or another deployment of the same commit cannot
+substitute for that host. The worker retries alias propagation up to five reads,
+then fails without provisioning if the evidence still differs. The first staging build with this writer must land
+before generated URLs qualify. A skipped web build on a mobile-only commit
+does not produce an observation. Never count an older deployment as that commit.
 
 Dispatch from `main` with a full SHA in protected `test` or `main` history to
 verify a release candidate. For a prospective merge outside those histories,

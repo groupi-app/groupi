@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   admitEvent,
+  resolveEvent,
+  readStagingManifest,
   assessBrowser,
   assessHarnessRun,
   reportStatus,
@@ -29,6 +31,12 @@ const event = {
   name: 'deployment_status',
   payload: staging,
   stagingSha: revision,
+  manifest: {
+    branch: 'test',
+    environment: 'preview',
+    commit: revision,
+    convexUrl: 'https://zany-rooster-824.convex.cloud',
+  },
   deploymentActor: '42',
 };
 test('only the configured publisher and current staging alias are admitted', () => {
@@ -38,6 +46,7 @@ test('only the configured publisher and current staging alias are admitted', () 
     kind: 'staging',
     generation: 12,
   });
+  assert.equal(admitEvent({ ...event, manifest: undefined }), null);
   assert.equal(admitEvent({ ...event, deploymentActor: '1' }), null);
   assert.equal(admitEvent({ ...event, stagingSha: 'b'.repeat(40) }), null);
   assert.equal(
@@ -205,4 +214,129 @@ test('a clean browser run must cover the complete trusted inventory and exit suc
     }).status,
     'product-failure'
   );
+});
+
+test('generated Vercel status must match the deployment behind the staging alias', async () => {
+  const host = 'groupi-2sexhbkmq-theias-stuff.vercel.app';
+  const payload = {
+    deployment: { ...staging.deployment, ref: revision },
+    deployment_status: {
+      ...staging.deployment_status,
+      environment_url: 'https://' + host,
+    },
+  };
+  const manifest = {
+    branch: 'test',
+    environment: 'preview',
+    commit: revision,
+    convexUrl: 'https://zany-rooster-824.convex.cloud',
+    deploymentHost: host,
+  };
+  const evidence = await readStagingManifest(async (url, options) => {
+    assert.equal(url, 'https://test.groupi.gg/.well-known/e2e-config.json');
+    assert.equal(options.redirect, 'error');
+    return Response.json(manifest);
+  });
+  await assert.rejects(
+    readStagingManifest(async () => new Response(null, { status: 404 }))
+  );
+  const input = { ...event, payload, manifest: evidence };
+  assert.equal(admitEvent(input)?.revision, revision);
+  assert.equal(admitEvent({ ...input, stagingSha: 'b'.repeat(40) }), null);
+  assert.equal(admitEvent({ ...input, deploymentActor: '12' }), null);
+  for (const patch of [
+    { branch: 'main' },
+    { environment: 'production' },
+    { commit: 'b'.repeat(40) },
+    { convexUrl: 'https://wrong.convex.cloud' },
+    { deploymentHost: undefined },
+    { deploymentHost: 'groupi-another-theias-stuff.vercel.app' },
+  ])
+    assert.equal(
+      admitEvent({ ...input, manifest: { ...manifest, ...patch } }),
+      null
+    );
+  for (const environment_url of [
+    'https://disposable.vercel.app',
+    'https://' + host + '/path',
+    'https://' + host + '.evil.example',
+    'http://' + host,
+  ]) {
+    assert.equal(
+      admitEvent({
+        ...input,
+        payload: {
+          ...payload,
+          deployment_status: { ...payload.deployment_status, environment_url },
+        },
+      }),
+      null
+    );
+  }
+  for (const patch of [{ production_environment: true }, { ref: 'main' }]) {
+    assert.equal(
+      admitEvent({
+        ...input,
+        payload: {
+          ...payload,
+          deployment: { ...payload.deployment, ...patch },
+        },
+      }),
+      null
+    );
+  }
+  assert.equal(
+    admitEvent({
+      ...input,
+      payload: {
+        ...payload,
+        deployment_status: {
+          ...payload.deployment_status,
+          creator: { id: 77 },
+        },
+      },
+    }),
+    null
+  );
+  assert.equal(admitEvent({ ...input, manifest: undefined }), null);
+  assert.equal(
+    admitEvent({ ...input, manifest: undefined, isRecorded: () => true })
+      ?.revision,
+    revision
+  );
+});
+
+test('staging waits for alias propagation and fails closed on persistent drift', async () => {
+  let calls = 0;
+  const read = async () => {
+    calls++;
+    if (calls === 1) throw new Error('temporary outage');
+    if (calls === 2) return { ...event.manifest, commit: 'b'.repeat(40) };
+    return event.manifest;
+  };
+  const wait = async () => {};
+  assert.equal((await resolveEvent(event, read, wait)).revision, revision);
+  assert.equal(calls, 3);
+  assert.equal(
+    await resolveEvent({ ...event, stagingSha: 'b'.repeat(40) }, read, wait),
+    null
+  );
+  assert.equal(
+    (await resolveEvent({ ...event, isRecorded: () => true }, read, wait))
+      .revision,
+    revision
+  );
+  assert.equal(calls, 3);
+  await assert.rejects(
+    resolveEvent(
+      event,
+      async () => {
+        calls++;
+        return null;
+      },
+      wait
+    ),
+    /alias did not confirm/
+  );
+  assert.equal(calls, 8);
 });

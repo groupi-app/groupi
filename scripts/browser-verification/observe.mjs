@@ -12,7 +12,8 @@ import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import {
-  admitEvent,
+  resolveEvent,
+  eventClaim,
   assessBrowser,
   assessHarnessRun,
   browsers,
@@ -396,7 +397,7 @@ try {
   };
   // Apply the trigger's fixed scope before opening state. An exact durable
   // duplicate can be replayed even when the protected branch has advanced.
-  const claim = admitEvent({ ...event, isRecorded: () => true });
+  const claim = eventClaim(event);
   if (!claim) {
     summary(
       'This event is outside the trusted staging or release candidate scope.'
@@ -430,16 +431,20 @@ try {
       const recorded = db
         .prepare('SELECT kind, revision FROM observations WHERE id = ?')
         .get(claim.id);
-      const admitted = admitEvent({
+      const replay =
+        recorded?.kind === claim.kind && recorded.revision === claim.revision;
+      const stagingSha =
+        !replay && claim.kind === 'staging'
+          ? git(['rev-parse', 'refs/remotes/origin/test'])
+          : undefined;
+      const admitted = await resolveEvent({
         ...event,
-        stagingSha:
-          claim.kind === 'staging'
-            ? git(['rev-parse', 'refs/remotes/origin/test'])
-            : undefined,
+        stagingSha,
         isTrustedRevision:
-          claim.kind === 'candidate' && isTrustedRevision(claim.revision),
-        isRecorded: () =>
-          recorded?.kind === claim.kind && recorded.revision === claim.revision,
+          !replay &&
+          claim.kind === 'candidate' &&
+          isTrustedRevision(claim.revision),
+        isRecorded: () => replay,
       });
       if (admitted) await observe(admitted, config, db);
       else
@@ -452,7 +457,7 @@ try {
   }
 } catch {
   summary(
-    'Observation failed in trusted setup or reporting. Check the runner configuration and durable observation state.'
+    'Observation failed in trusted setup or reporting. Check the staging alias manifest, runner configuration and durable observation state.'
   );
   process.exitCode = 1;
 }

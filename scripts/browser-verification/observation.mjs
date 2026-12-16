@@ -1,18 +1,34 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 
 export const browsers = ['chromium', 'firefox', 'webkit'];
 export const shaPattern = /^[0-9a-f]{40}$/;
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
 
-export function admitEvent({
+const stagingOrigin = 'https://test.groupi.gg';
+const previewOrigin = /^https:\/\/groupi-[a-z0-9-]+\.vercel\.app$/;
+
+// Only the fixed staging alias supplies deployment identity. Never follow or
+// request a URL supplied by a deployment event.
+export async function readStagingManifest(fetcher = fetch) {
+  const response = await fetcher(
+    stagingOrigin + '/.well-known/e2e-config.json',
+    {
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  if (!response.ok) throw new Error('Staging manifest unavailable');
+  return response.json();
+}
+
+export function eventClaim({
   name,
   payload,
-  stagingSha,
   deploymentActor,
   dispatchId,
   ref,
-  isTrustedRevision,
-  isRecorded = () => false,
 }) {
   if (name === 'deployment_status') {
     const { deployment, deployment_status: status } = payload;
@@ -22,19 +38,19 @@ export function admitEvent({
       !['test', 'refs/heads/test', deployment.sha].includes(deployment.ref) ||
       deployment.production_environment !== false ||
       status?.state !== 'success' ||
-      status.environment_url !== 'https://test.groupi.gg' ||
+      (status.environment_url !== stagingOrigin &&
+        !previewOrigin.test(status.environment_url)) ||
       !positiveInteger(deployment.creator?.id) ||
       String(deployment.creator.id) !== deploymentActor ||
       status.creator?.id !== deployment.creator.id
     )
       return null;
-    const claim = {
+    return {
       id: 'staging-' + deployment.id,
       revision: deployment.sha,
       kind: 'staging',
       generation: deployment.id,
     };
-    return deployment.sha === stagingSha || isRecorded(claim) ? claim : null;
   }
   if (
     name !== 'workflow_dispatch' ||
@@ -43,12 +59,54 @@ export function admitEvent({
     !shaPattern.test(payload.inputs?.revision ?? '')
   )
     return null;
-  const claim = {
+  return {
     id: 'candidate-' + dispatchId,
     revision: payload.inputs.revision,
     kind: 'candidate',
   };
-  return isTrustedRevision || isRecorded(claim) ? claim : null;
+}
+
+export function admitEvent(event) {
+  const claim = eventClaim(event);
+  if (!claim || event.isRecorded?.(claim)) return claim;
+  if (claim.kind === 'candidate') return event.isTrustedRevision ? claim : null;
+  const { manifest, stagingSha, payload } = event;
+  const origin = payload.deployment_status.environment_url;
+  if (
+    claim.revision !== stagingSha ||
+    manifest?.commit !== stagingSha ||
+    manifest.branch !== 'test' ||
+    manifest.environment !== 'preview' ||
+    manifest.convexUrl !== 'https://zany-rooster-824.convex.cloud' ||
+    (origin !== stagingOrigin &&
+      origin !== 'https://' + manifest.deploymentHost)
+  )
+    return null;
+  return claim;
+}
+
+// A success status may arrive before the staging alias has moved. No
+// credentials, fixture state or provider resources are acquired while waiting.
+export async function resolveEvent(
+  event,
+  read = readStagingManifest,
+  wait = delay
+) {
+  const claim = eventClaim(event);
+  if (
+    !claim ||
+    claim.kind !== 'staging' ||
+    event.isRecorded?.(claim) ||
+    event.stagingSha !== claim.revision
+  )
+    return admitEvent(event);
+  for (const ms of [0, 2000, 5000, 10000, 15000]) {
+    if (ms) await wait(ms);
+    const manifest = await read().catch(() => null);
+    const admitted = admitEvent({ ...event, manifest });
+    if (admitted) return admitted;
+  }
+  throw new Error('Staging alias did not confirm the current deployment');
 }
 
 const retryStatuses = new Set([
