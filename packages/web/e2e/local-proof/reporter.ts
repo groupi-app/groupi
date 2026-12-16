@@ -6,6 +6,11 @@ import type {
 } from '@playwright/test/reporter';
 
 function failureCategory(message: string) {
+  if (/Event edit missing after observer reload/.test(message))
+    return 'EDIT_NOT_PERSISTED';
+  if (/Event edit persisted without a live observer update/.test(message))
+    return 'EDIT_NOT_LIVE';
+  if (/Event settings access denied/.test(message)) return 'SETTINGS_DENIED';
   if (/strict mode violation/i.test(message)) return 'STRICT_LOCATOR';
   if (/toHaveURL|net::ERR_|navigation failed/i.test(message))
     return 'NAVIGATION';
@@ -25,7 +30,7 @@ export default class ProofReporter implements Reporter {
     const marker = chunk.toString().trim();
     if (
       marker === 'GROUPI_PROOF_READY_FOR_DRILL' ||
-      /^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|INVITE)$/.test(
+      /^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|SYNC_LOGIN|SYNC_SESSION|SYNC_VIEW|SYNC_EDIT|SYNC_SAVE|SYNC_LIVE|SYNC_RELOAD|INVITE)$/.test(
         marker
       )
     ) {
