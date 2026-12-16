@@ -1,0 +1,35 @@
+name: Prospective merge rehearsal
+
+on:
+  workflow_dispatch:
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  offline-policy:
+    if: github.repository == 'groupi-app/groupi' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/merge-queue-rehearsal'
+    environment: prospective-merge-rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node --test scripts/prospective-merge.test.mjs
+
+  hosted-rehearsal:
+    if: github.repository == 'groupi-app/groupi' && github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/merge-queue-rehearsal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Withhold rehearsal admission pending hosted trust
+        run: |
+          echo '::error::Protected queue evidence observer and independent dispatcher are required.'
+          exit 1
