@@ -129,10 +129,11 @@ isolated=true
 
 stage=backend-failure
 phase=backend-start
-# Favor Convex isolates when the browser and web server contend for runner CPU.
+# Favor Convex on the shared runner and limit active isolate threads to avoid
+# oversubscribing CPU during concurrent query invalidation.
 docker run -d --name "$backend" "${sandbox[@]}" --cpu-shares 8192 \
   --tmpfs /convex/data:rw,nosuid,nodev \
-  -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 \
+  -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 -e FUNRUN_ISOLATE_ACTIVE_THREADS=2 \
   -e CONVEX_CLOUD_ORIGIN=http://localhost:3210 -e CONVEX_SITE_ORIGIN=http://localhost:3211 \
   "$backend_image" >/dev/null
 
