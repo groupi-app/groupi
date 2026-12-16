@@ -36,16 +36,24 @@ export default class SuiteReporter implements Reporter {
     else if (message.includes('strict mode violation'))
       category = 'strict-locator';
     else if (message.includes('expect(')) category = 'assertion';
+    else if (message.includes('[CONVEX')) {
+      if (message.includes('VALIDATION_ERROR')) category = 'backend-validation';
+      else if (message.includes('CONFLICT')) category = 'backend-conflict';
+      else if (/UNAUTHENTICATED|FORBIDDEN|UNAUTHORIZED/.test(message))
+        category = 'backend-auth';
+      else category = 'backend-other';
+    }
 
     const location = result.error?.location;
     const line =
       location?.file === test.location.file
         ? location.line
         : test.location.line;
-    const phase =
-      result.annotations
-        .filter(annotation => annotation.type === 'suite-phase')
-        .at(-1)?.description ?? 'unknown';
+    const annotation = (name: string) =>
+      result.annotations.filter(entry => entry.type === name).at(-1)
+        ?.description;
+    const phase = annotation('suite-phase') ?? 'unknown';
+    category = annotation('suite-error-category') ?? category;
     console.log(
       'GROUPI_SUITE_FAILURE ' +
         JSON.stringify([id, result.retry, category, phase, line])
