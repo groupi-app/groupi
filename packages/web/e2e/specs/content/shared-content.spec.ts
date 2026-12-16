@@ -26,7 +26,17 @@ test.use({
 
 function pageErrorCategory(error: Error) {
   const message = error.message;
-  if (/hydration|minified react error #(418|423|425)\b/i.test(message))
+  if (/minified react error #418\b/i.test(message)) {
+    if (/args(?:%5B%5D|\[\])=text(?:[&\s]|$)/i.test(message))
+      return 'page-hydration-text';
+    if (/args(?:%5B%5D|\[\])=HTML(?:[&\s]|$)/i.test(message))
+      return 'page-hydration-html';
+  }
+  if (/minified react error #422\b/i.test(message))
+    return 'page-hydration-boundary';
+  if (/minified react error #423\b/i.test(message))
+    return 'page-hydration-root';
+  if (/hydration|minified react error #(418|421|425)\b/i.test(message))
     return 'page-hydration';
   if (/service worker|serviceworker/i.test(message))
     return 'page-service-worker';
