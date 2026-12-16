@@ -1,6 +1,6 @@
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
-import { randomUUID } from 'node:crypto';
+import { listEntryRequestId } from '@groupi/shared/utils';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
 import type { Id } from '../../../../../convex/_generated/dataModel';
@@ -247,7 +247,7 @@ test('only one session can claim the final Bring List quantity', async ({
     {
       toolId,
       version: 1,
-      requestId: randomUUID(),
+      requestId: listEntryRequestId(),
       text: 'Lantern',
       quantity: 1,
     }

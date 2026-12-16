@@ -104,8 +104,21 @@ test('switches between synthetic accounts and signs out', async ({
   await page.reload();
 
   await profile.click();
-  await page.getByRole('menuitem', { name: 'Sign Out' }).click();
+  const [signOut] = await Promise.all([
+    page.waitForResponse(
+      response =>
+        response.url() === new URL('/api/auth/sign-out', baseURL).href &&
+        response.request().method() === 'POST'
+    ),
+    page.getByRole('menuitem', { name: 'Sign Out' }).click(),
+  ]);
+  expect(signOut.ok()).toBe(true);
   await expect(page).toHaveURL(new URL('/', baseURL).href);
+  const session = await page.request.get(
+    new URL('/api/auth/get-session', baseURL).href
+  );
+  expect(session.ok()).toBe(true);
+  expect((await session.json())?.user ?? null).toBeNull();
   await signInPage.goto();
   await expect(signInPage.emailInput).toBeVisible();
 });
