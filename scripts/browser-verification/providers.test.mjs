@@ -10,6 +10,7 @@ test('provider control planes attest the same revision and confirm removal', asy
   let backend;
   let web;
   let deployKey;
+  let webFixtureKey;
   let environment;
   let backendRevision;
   let retired = false;
@@ -81,6 +82,9 @@ test('provider control planes attest the same revision and confirm removal', asy
             return Response.json(backend ? [backend] : []);
           case 'POST /v13/deployments':
             assert.equal(body.target, undefined);
+            assert.equal(body.env.E2E_TESTING, 'true');
+            assert.equal(body.build.env.E2E_FIXTURE_KEY, undefined);
+            webFixtureKey = body.env.E2E_FIXTURE_KEY;
             assert.equal(body.gitSource.sha, revision);
             assert.equal(body.build.env.NEXT_PUBLIC_CONVEX_URL, backendUrl);
             assert.equal(body.build.env.GROUPI_DISPOSABLE_PREVIEW, 'true');
@@ -180,6 +184,7 @@ test('provider control planes attest the same revision and confirm removal', asy
   });
   const ready = await lifecycle.provision(admitted.runId);
   assert.equal(ready.credentials.fixtureKey, environment.E2E_FIXTURE_KEY);
+  assert.equal(ready.credentials.fixtureKey, webFixtureKey);
   assert.equal(ready.webOrigin, webOrigin);
   assert.equal(ready.backendUrl, backendUrl);
   assert.equal(environment.GROUPI_TEST_DELIVERY_MODE, 'capture');
