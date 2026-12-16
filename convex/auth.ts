@@ -135,17 +135,19 @@ export const authComponent: ReturnType<
 // These become internal.auth.onCreate, internal.auth.onUpdate, internal.auth.onDelete
 // Keep the installed model triggers validated at the Convex boundary.
 export const onCreate = internalMutation({
-  args: v.union(
-    v.object({ model: v.literal('user'), doc: authUserDocument }),
-    v.object({
-      model: v.literal('verification'),
-      doc: authVerificationDocument,
-    })
-  ),
+  args: {
+    model: v.union(v.literal('user'), v.literal('verification')),
+    doc: v.union(authUserDocument, authVerificationDocument),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (args.model === 'user') await initializePersonForUser(ctx, args.doc._id);
-    else await recordFixtureVerification(ctx, args.doc);
+    if (args.model === 'user' && 'email' in args.doc) {
+      await initializePersonForUser(ctx, args.doc._id);
+    } else if (args.model === 'verification' && 'identifier' in args.doc) {
+      await recordFixtureVerification(ctx, args.doc);
+    } else {
+      throw new Error('Better Auth create document does not match its model');
+    }
     return null;
   },
 });
