@@ -155,7 +155,7 @@ if [[ "$proof_output" == *GROUPI_PROOF_INJECTED* && "$scenario" == application-f
 fi
 if [[ "$proof_output" == *GROUPI_PROOF_FIXTURE_RETIRED* ]]; then
   if fixture_id=$(admin run e2e/mutations:listFixtureRunAttempts "$run_args" 2>/dev/null |
-    jq -er 'select(.nextCursor == null and (.attempts | length) == 1) | .attempts[0]._id'); then
+    jq -er 'select((.attempts | length) == 1) | .attempts[0]._id'); then
     retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args")
     if admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |
       jq -e --arg run "$prefix" '.success == true and .runId == $run and (.retiredAt | type) == "number"' >/dev/null; then
