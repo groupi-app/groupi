@@ -13,6 +13,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 function authBoundary({
   fastStatus = 200,
+  fastFailure = '',
   redirect = '/events',
   verificationStatus = 302,
   landed = origin + '/events',
@@ -45,6 +46,7 @@ function authBoundary({
   );
   const post = vi.fn(async () => ({
     status: () => fastStatus,
+    headers: () => ({ 'x-groupi-fixture-login-failure': fastFailure }),
     ok: () => fastStatus === 200,
     json: async () => ({ magicLinkUrl: link }),
   }));
@@ -235,3 +237,19 @@ test('reports the stage and status of a rate-limited verification without retryi
   expect(auth.get).toHaveBeenCalledTimes(1);
   expect(auth.goto).not.toHaveBeenCalled();
 });
+
+test.each([
+  ['backend-fixture-login-mutation', 'backend-fixture-login-mutation'],
+  ['mock-sensitive-header', undefined],
+])(
+  'allows only known fixture login failure categories',
+  async (fastFailure, failure) => {
+    const auth = authBoundary({ fastStatus: 500, fastFailure });
+
+    await expect(auth.login()).rejects.toStrictEqual(
+      new FixtureAuthError('issue', 500, failure)
+    );
+    expect(auth.fallback).not.toHaveBeenCalled();
+    expect(auth.get).not.toHaveBeenCalled();
+  }
+);
