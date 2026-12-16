@@ -12,7 +12,7 @@ cross-platform Maestro smoke tests and store delivery. Run EAS commands from
 | ----------------- | -------------------------- | ----------- | ------------------------------------------- |
 | `ios-simulator`   | None                       | Development | Local simulator development                 |
 | `e2e-test`        | None                       | Preview     | Automated preview Maestro tests             |
-| `preview`         | EAS-managed device signing | Preview     | Physical-device preview testing             |
+| `preview`         | EAS-managed device signing | Staging     | Physical-device preview testing             |
 | `production-test` | None                       | Production  | Non-mutating hosted production smoke tests  |
 | `acceptance`      | EAS-managed device signing | Production  | Installable production acceptance artifacts |
 | `production`      | EAS-managed store signing  | Production  | Store submission                            |
@@ -33,7 +33,7 @@ server/update/native boundary.
 ## One-time Expo and signing setup
 
 The app is linked to
-[`@theiasurette/groupi-mobile`](https://expo.dev/accounts/theiasurette/projects/groupi-mobile)
+[`@groupi-app/groupi-mobile`](https://expo.dev/accounts/groupi-app/projects/groupi-mobile)
 with project ID `15aeaffd-755c-4f24-96b9-dd9f1bc25e6f`. Install EAS CLI and
 sign in to the Groupi Expo owner account. Do not commit access tokens, signing
 keys, provisioning profiles, or store service-account JSON files.
@@ -52,28 +52,30 @@ provisioning profiles, and EAS-managed Android/iOS credentials in the owner
 accounts. Source configuration alone does not establish current signing readiness.
 The dated activation record below describes earlier account verification.
 
-Create EAS `preview` and `production` environment variables for:
+Set these public variables in the corresponding EAS environments.
 
-- `EXPO_PUBLIC_CONVEX_URL`
-- `EXPO_PUBLIC_BETTER_AUTH_URL`
-- `EXPO_PUBLIC_BASE_URL=https://www.groupi.gg`
+| Variable                      | Preview environment (staging)           | Production environment                         |
+| ----------------------------- | --------------------------------------- | ---------------------------------------------- |
+| `EXPO_PUBLIC_BASE_URL`        | `https://test.groupi.gg`                | `https://www.groupi.gg`                        |
+| `EXPO_PUBLIC_BETTER_AUTH_URL` | `https://test.groupi.gg`                | `https://www.groupi.gg`                        |
+| `EXPO_PUBLIC_CONVEX_URL`      | `https://zany-rooster-824.convex.cloud` | `https://trustworthy-warthog-524.convex.cloud` |
 
-Configure the matching Convex deployments with `SITE_URL=https://www.groupi.gg`,
-`PASSKEY_RP_ID=www.groupi.gg`, `PASSKEY_RP_NAME=Groupi`, and
+Configure each Convex deployment's `SITE_URL` to match its web origin. For
+production passkeys, configure `PASSKEY_RP_ID=www.groupi.gg`,
+`PASSKEY_RP_NAME=Groupi`, and
 `PASSKEY_ANDROID_ORIGINS=android:apk-key-hash:w873D1alwFLJfrrUMIICkiPFCLB24Qxk0lZVeigieX8`.
-Authentication rejects missing, insecure, unrelated relying-party
-configuration, and unregistered Android certificate origins instead of
-silently falling back to localhost.
+Authentication requires a valid relying-party configuration and a registered
+Android certificate origin.
 
-The `acceptance`, `production-test`, and `production` build profiles fail during
-app configuration unless all three public URLs are present, use HTTPS, and
-point to the canonical Groupi web/auth host plus a Convex cloud deployment.
-This prevents a signed acceptance or store artifact from accidentally embedding
-local or preview web endpoints. Selecting the correct production Convex
-deployment remains an owner-controlled EAS environment operation.
+The EAS validation jobs resolve Expo app configuration using the same EAS
+environment as the build profile before Android or iOS builds begin.
+The `preview`, `acceptance`, `production-test`, and `production` profiles
+reject missing or mismatched destinations and project IDs during app
+configuration. If a destination changes, update the approved origin in
+`packages/mobile/app.config.ts` and its tests along with the hosted EAS variable.
 
-The build worker provides `EAS_BUILD_PROJECT_ID`; local development may still
-set `EAS_PROJECT_ID` in the ignored `packages/mobile/.env.local` file. Configure
+The build worker provides `EAS_BUILD_PROJECT_ID`. Local development may set
+`EAS_PROJECT_ID` in the ignored `packages/mobile/.env.local` file. Configure
 the matching Convex deployment with this project ID in
 `EXPO_ALLOWED_PROJECT_IDS` and `com.groupi.mobile` in
 `EXPO_ALLOWED_APP_IDS` before physical push testing.
