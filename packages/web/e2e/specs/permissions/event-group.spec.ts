@@ -86,8 +86,22 @@ async function createParticipant(
         new URL('/api/auth/convex/token', origin).href,
         { maxRedirects: 0 }
       );
-      if (!tokenResponse.ok())
+      if (!tokenResponse.ok()) {
+        const status = tokenResponse.status();
+        const category =
+          status === 401 || status === 403
+            ? 'backend-auth'
+            : status === 429
+              ? 'backend-rate-limit'
+              : status >= 500
+                ? 'backend-http-server'
+                : 'backend-http-other';
+        test.info().annotations.push({
+          type: 'suite-error-category',
+          description: category,
+        });
         throw new Error('Could not authenticate the fixture Convex client.');
+      }
       const { token } = await tokenResponse.json();
       if (typeof token !== 'string')
         throw new Error('Fixture Convex token is missing.');
@@ -129,23 +143,12 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings', a
 
   phase('permissions-auth');
   const settings = `/event/${eventId}/settings/details` as const;
-  await Promise.all([
-    owner.authenticate(settings),
-    attendee.authenticate(settings),
-  ]);
-  const organizer = await owner.convexClient(fixtureAuthConfig(baseURL).api);
-
-  phase('permissions-attendee-settings');
-  await expect(
-    attendee.page.getByRole('heading', { name: 'Settings unavailable' })
-  ).toBeVisible();
-  await expect(attendee.page.getByLabel('Title', { exact: true })).toHaveCount(
-    0
-  );
-
-  phase('permissions-owner-save');
+  await owner.authenticate(settings);
   const title = owner.page.getByLabel('Title', { exact: true });
   await expect(title).toHaveValue('Fixture Event');
+  const organizer = await owner.convexClient(fixtureAuthConfig(baseURL).api);
+
+  phase('permissions-owner-save');
   await title.fill('Fixture Event renamed by Organizer');
   await owner.page
     .getByRole('button', { name: 'Save changes', exact: true })
@@ -161,6 +164,15 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings', a
   phase('permissions-owner-reload');
   await owner.page.reload({ waitUntil: 'domcontentloaded' });
   await expect(title).toHaveValue('Fixture Event renamed by Organizer');
+
+  phase('permissions-attendee-settings');
+  await attendee.authenticate(settings);
+  await expect(
+    attendee.page.getByRole('heading', { name: 'Settings unavailable' })
+  ).toBeVisible();
+  await expect(attendee.page.getByLabel('Title', { exact: true })).toHaveCount(
+    0
+  );
 });
 
 test('Organizer can open their private Group and an Attendee cannot', async ({
@@ -172,12 +184,12 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
     testInfo.annotations.push({ type: 'suite-phase', description });
 
   phase('permissions-auth');
-  // Verify both fixture sessions on the established-user landing page before
-  // navigating to the private Group to check access.
-  await Promise.all([
-    owner.authenticate('/events'),
-    attendee.authenticate('/events'),
-  ]);
+  await owner.authenticate('/events');
+  await expect(
+    owner.page
+      .getByRole('main')
+      .getByRole('link', { name: 'New Event', exact: true })
+  ).toBeVisible();
   const { api: convexUrl, origin } = fixtureAuthConfig(baseURL);
   const organizer = await owner.convexClient(convexUrl);
 
@@ -195,13 +207,24 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
     owner.page.getByRole('heading', { name: groupName, exact: true })
   ).toBeVisible();
 
+  phase('permissions-attendee-group-auth');
+  await attendee.authenticate('/events');
+  await expect(
+    attendee.page
+      .getByRole('main')
+      .getByRole('link', { name: 'New Event', exact: true })
+  ).toBeVisible();
+
   phase('permissions-attendee-group-api');
   const attendeeClient = await attendee.convexClient(convexUrl);
-  const [actor, detail] = await Promise.all([
-    attendeeClient.query(api.users.queries.getCurrentUserData, {}),
-    attendeeClient.query(api.groups.queries.getGroup, { groupId }),
-  ]);
+  const actor = await attendeeClient.query(
+    api.users.queries.getCurrentUserData,
+    {}
+  );
   expect(actor?.person?._id).toBe(attendee.personId);
+  const detail = await attendeeClient.query(api.groups.queries.getGroup, {
+    groupId,
+  });
   expect(detail).toBeNull();
 
   phase('permissions-attendee-group-navigation');
