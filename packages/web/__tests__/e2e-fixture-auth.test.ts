@@ -241,7 +241,7 @@ test('reports the stage and status of a rate-limited verification without retryi
 test.each([
   ['backend-fixture-login-mutation', 'backend-fixture-login-mutation'],
   ['mock-sensitive-header', undefined],
-])(
+] as const)(
   'allows only known fixture login failure categories',
   async (fastFailure, failure) => {
     const auth = authBoundary({ fastStatus: 500, fastFailure });
