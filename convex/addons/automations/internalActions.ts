@@ -1,5 +1,6 @@
 'use node';
 
+import { captureDelivery } from '../../deliveryCapture/adapter';
 import { internalAction } from '../../_generated/server';
 import { v } from 'convex/values';
 
@@ -13,8 +14,16 @@ export const sendWebhook = internalAction({
     payload: v.string(), // JSON-stringified body
     headers: v.optional(v.record(v.string(), v.string())),
   },
-  handler: async (_ctx, { url, payload, headers }) => {
+  returns: v.object({ status: v.number(), ok: v.boolean() }),
+  handler: async (ctx, { url, payload, headers }) => {
     try {
+      const captured = await captureDelivery(ctx, {
+        channel: 'webhook',
+        recipient: url,
+        message: payload,
+      });
+      if (captured !== null)
+        return { status: captured ? 200 : 503, ok: captured };
       const response = await fetch(url, {
         method: 'POST',
         headers: {
