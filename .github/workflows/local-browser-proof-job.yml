@@ -1,0 +1,57 @@
+name: Run local browser proof
+
+on:
+  workflow_call:
+    inputs:
+      browser:
+        type: string
+        required: true
+      stage:
+        type: string
+        required: true
+      count:
+        type: number
+        default: 1
+      scenario:
+        type: string
+        default: normal
+      series:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ inputs.stage }} / ${{ inputs.browser }} / ${{ inputs.scenario }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.count == 5 && 65 || (inputs.series && 15 || 45) }}
+    steps:
+      - name: Require the original feasibility series attempt
+        if: inputs.series
+        run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo 'Start a new feasibility series for a new first-attempt record.'
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise immutable source and verify receipts
+        id: exercise
+        env:
+          BROWSER: ${{ inputs.browser }}
+          SCENARIO: ${{ inputs.scenario }}
+          COUNT: ${{ inputs.count }}
+          BUDGET: ${{ inputs.series && '12m' || '40m' }}
+          PROOF_RECEIPT_DIR: ${{ runner.temp }}/groupi-proof
+        run: bash scripts/local-browser-proof/batch.sh "$BROWSER" "$SCENARIO" "$COUNT" "$BUDGET"
+      - name: Retain sanitized proof receipts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: local-proof-${{ inputs.stage }}-${{ inputs.browser }}-${{ inputs.scenario }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/groupi-proof/proof-*.json
+          if-no-files-found: error
+          retention-days: ${{ (steps.exercise.outcome != 'success' || inputs.scenario != 'normal') && 14 || 7 }}

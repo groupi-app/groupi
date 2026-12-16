@@ -2,9 +2,10 @@ name: Local browser feasibility proof
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [test]
     paths:
-      - '.github/workflows/local-browser-proof.yml'
+      - '.github/workflows/local-browser-proof*.yml'
       - 'scripts/local-browser-proof/**'
       - 'packages/web/e2e/local-proof/**'
   workflow_dispatch:
@@ -27,42 +28,103 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: local-browser-proof-${{ github.event.action == 'edited' && format('series-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   proof:
-    name: Local proof / ${{ matrix.browser }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    if: github.event.action != 'edited'
     strategy:
       fail-fast: false
       matrix:
         browser: ${{ fromJSON(inputs.browsers == 'desktop' && '["chromium","firefox","webkit"]' || '["chromium"]') }}
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      scenario: ${{ inputs.scenario || 'normal' }}
+      stage: smoke
+
+  series_opt_in:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'edited' &&
+      github.run_attempt == 1 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.sender.type == 'User' &&
+      github.actor == github.event.pull_request.user.login &&
+      contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association) &&
+      contains(github.event.pull_request.body, '<!-- run-local-browser-feasibility -->')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      approved: ${{ steps.marker.outputs.approved }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Exercise immutable source and verify receipt
-        env:
-          BROWSER: ${{ matrix.browser }}
-          SCENARIO: ${{ inputs.scenario || 'normal' }}
-          PROOF_RECEIPT: ${{ runner.temp }}/groupi-proof.json
+      - name: Check for the new exact marker line
+        id: marker
         run: |
-          result=0
-          timeout --signal=TERM --kill-after=30s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" "$SCENARIO" || result=$?
-          if [[ "$SCENARIO" == normal ]]; then
-            exit "$result"
+          if jq -e -f scripts/local-browser-proof/series-trigger.jq "$GITHUB_EVENT_PATH" >/dev/null; then
+            echo 'approved=true' >> "$GITHUB_OUTPUT"
           fi
-          test "$result" -ne 0
-          jq -e --arg scenario "$SCENARIO" --arg revision "$GITHUB_SHA" '
-            .scenario == $scenario and .status == $scenario and
-            .revision == $revision and .isolated == true and
-            .injected == true and .discarded == true and .releaseEligible == false and
-            (if $scenario == "application-failure" or $scenario == "cancelled" then .fixtureRetired else true end)
-          ' "$PROOF_RECEIPT" >/dev/null
-      - name: Retain sanitized proof receipt
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: local-proof-${{ matrix.browser }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/groupi-proof.json
-          if-no-files-found: error
-          retention-days: ${{ inputs.scenario && inputs.scenario != 'normal' && 14 || 7 }}
+
+  chromium_series:
+    needs: series_opt_in
+    if: needs.series_opt_in.outputs.approved == 'true'
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: chromium
+      stage: chromium-series
+      count: 5
+      series: true
+
+  desktop_1:
+    needs: chromium_series
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      stage: desktop-1
+      series: true
+
+  desktop_2:
+    needs: desktop_1
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      stage: desktop-2
+      series: true
+
+  desktop_3:
+    needs: desktop_2
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      stage: desktop-3
+      series: true
+
+  failure_drills:
+    needs: desktop_3
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [application-failure, backend-failure, cancelled]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: chromium
+      stage: failure-drill
+      scenario: ${{ matrix.scenario }}
+      series: true
