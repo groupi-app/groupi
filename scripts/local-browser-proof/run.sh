@@ -313,12 +313,28 @@ stage=capture-failure
 phase=delivery-proof
 list_args=$(jq -c '. + {paginationOpts:{cursor:null,numItems:20}}' <<< "$run_args")
 capture_started=$SECONDS
-until admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
-  jq -e --arg run "$prefix" '
-    .isDone and ([.page[] | select(.runId == $run and .channel == "email") | .recipient] |
-    index("local-proof@test.groupi.gg") != null and index("local-proof-invite@test.groupi.gg") != null)
-  ' >/dev/null; do
-  ((SECONDS - capture_started < 20)) || exit 1
+while true; do
+  if capture_state=$(admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
+    jq -er --arg run "$prefix" '
+      if .isDone != true then "CAPTURE_PAGE_INCOMPLETE"
+      else [.page[] | select(.runId == $run and .channel == "email") | .recipient] |
+        if index("local-proof@test.groupi.gg") == null then "CAPTURE_SIGN_IN_MISSING"
+        elif index("local-proof-invite@test.groupi.gg") == null then "CAPTURE_EVENT_INVITE_MISSING"
+        else "CAPTURE_COMPLETE"
+        end
+      end
+    '); then
+    [[ "$capture_state" == CAPTURE_COMPLETE ]] && break
+  else
+    capture_state=CAPTURE_QUERY_FAILED
+  fi
+  if ((SECONDS - capture_started >= 20)); then
+    case "$capture_state" in
+      CAPTURE_PAGE_INCOMPLETE|CAPTURE_SIGN_IN_MISSING|CAPTURE_EVENT_INVITE_MISSING|CAPTURE_QUERY_FAILED)
+        echo "$capture_state" ;;
+    esac
+    exit 1
+  fi
   sleep 1
 done
 capture=true
