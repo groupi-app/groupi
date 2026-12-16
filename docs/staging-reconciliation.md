@@ -1,11 +1,12 @@
 # PR #514 reconciliation
 
 Reviewed source is the complete [#514 comparison](https://github.com/groupi-app/groupi/compare/2876879eabb408c45633f1ae6147391aacd57fdf...37992d36eb2b5c33a745509d4abc25806af81b2f), 142 paths.
-Replacement destinations below are planned work under [#501](https://github.com/groupi-app/groupi/issues/501).
-A destination counts as landed only after linking the independently reviewed PR
-and checking its merge on `test`. Local ticket branches currently share the
-`codex/501-integration` base for integration testing, with independent ticket
-branches for review.
+The actual integrated replacement is [PR #531](https://github.com/groupi-app/groupi/pull/531)
+targeting `test`, checked at `9ba60c3512b6893bdf555f9c62aa81d77aacc910`.
+It was open at the checkpoint. Ticket branches are implementation evidence.
+A replacement counts as landed when the independently reviewed PR is
+verified on `test`. The [operations guide](staging-operations.md) records
+the child evidence and remaining acceptance.
 
 | Original issue | Replacement and owner                                                                                                                 | Evidence still required                                                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,7 +29,7 @@ codegen and a real create trigger, even if local tests pass. Preserve the
 staging alias manifest fixes from `37992d36` under #522/#524. Validate both
 build entry points, reject unrelated preview events and replay the recorded
 revision even when the branch advances. Dedicated preview flags and cloud
-provisioning are retirement candidates after #530.
+provisioning are retirement candidates under #530 after replacement proof.
 
 The [reference review](https://github.com/groupi-app/groupi/pull/514#issuecomment-7756477469)
 reported 14 findings resolved on #514, with no formal review or inline comments
@@ -57,7 +58,23 @@ Carry each original changeset verbatim once in its owning product PR
 `clear-username-choices` #504). Check the branch and release history for prior
 landing before adding any duplicate. No changeset is introduced by this inventory.
 
-Keep #514 and its branch as the reference while replacements are reconciled.
+The pinned comparison has 90 paths with identical blobs in #531, 28 with
+different blobs, 23 present in #514 and absent from #531, and one path
+deleted by #514. The three original changesets are identical in #531.
+The comparison establishes source identity. Review the 28 changes against
+their assigned behavior before closure. In particular, check the modified
+auth adapter with the preserved validator test and a hosted create trigger.
+The former observation and promotion workflows map to the isolated suite,
+staging qualification and protected rehearsal. The former cloud lifecycle,
+sandbox, providers and worker map to the local proof and isolated runner,
+pending Linux and recovery proof. The hosted disposable preview guide is
+absent from #531 and remains available on the pinned #514 branch. Legacy
+skip and emergency artifacts map to the current failure-classification and
+protected promotion policy, pending hosted approval and rejection evidence.
+
+[#514](https://github.com/groupi-app/groupi/pull/514) was open and marked
+ready for review at the checkpoint. Keep it and its branch as the reference
+while replacements are reconciled.
 When all rows have linked disposition and relevant evidence, the maintainer
 can mark the PR superseded, remove its closing intent and close it while keeping
 the branch and review history. Keep ordinary developer previews. Under #530,
@@ -69,7 +86,8 @@ revoking keys and removing historical staging rows require owner authorization.
 
 Every path in the pinned comparison is listed below. Group labels refer to
 the replacement owner or retirement decision above. Shared files carry
-multiple owners where required.
+multiple owners where required. Paths without a status have identical blobs
+in the two pinned revisions.
 
 ### #504 approved changeset
 
@@ -85,27 +103,27 @@ multiple owners where required.
 
 ### #512 / #524 / #527 observation and trusted reporting
 
-- `.github/workflows/browser-observation-worker.yml`
-- `.github/workflows/browser-observation.yml`
-- `scripts/browser-verification/observation.mjs`
-- `scripts/browser-verification/observation.test.mjs`
-- `scripts/browser-verification/observe.mjs`
-- `scripts/browser-verification/observe.test.mjs`
+- `.github/workflows/browser-observation-worker.yml` (absent in #531)
+- `.github/workflows/browser-observation.yml` (absent in #531)
+- `scripts/browser-verification/observation.mjs` (absent in #531)
+- `scripts/browser-verification/observation.test.mjs` (absent in #531)
+- `scripts/browser-verification/observe.mjs` (absent in #531)
+- `scripts/browser-verification/observe.test.mjs` (absent in #531)
 
 ### #513 / #529 promotion
 
-- `.github/workflows/browser-promotion-worker.yml`
-- `.github/workflows/browser-promotion.yml`
-- `docs/browser-promotion.md`
-- `scripts/browser-verification/check-promotion.mjs`
-- `scripts/browser-verification/promotion.mjs`
-- `scripts/browser-verification/promotion.test.mjs`
-- `scripts/browser-verification/record-promotion-emergency.mjs`
+- `.github/workflows/browser-promotion-worker.yml` (absent in #531)
+- `.github/workflows/browser-promotion.yml` (absent in #531)
+- `docs/browser-promotion.md` (changed in #531)
+- `scripts/browser-verification/check-promotion.mjs` (absent in #531)
+- `scripts/browser-verification/promotion.mjs` (absent in #531)
+- `scripts/browser-verification/promotion.test.mjs` (absent in #531)
+- `scripts/browser-verification/record-promotion-emergency.mjs` (absent in #531)
 
 ### #505 / #510 / #516 workflow and Playwright configuration
 
-- `.github/workflows/e2e.yml`
-- `packages/web/e2e/playwright.config.ts`
+- `.github/workflows/e2e.yml` (changed in #531)
+- `packages/web/e2e/playwright.config.ts` (changed in #531)
 
 ### #507 Expo configuration and workflows
 
@@ -121,7 +139,7 @@ multiple owners where required.
 
 ### #505 / #508 / #511 shared schema, declarations and scheduled work
 
-- `convex/_generated/api.d.ts`
+- `convex/_generated/api.d.ts` (changed in #531)
 - `convex/crons.ts`
 - `convex/schema.ts`
 
@@ -147,11 +165,11 @@ multiple owners where required.
 - `convex/notifications/actions.ts`
 - `convex/notifications/discordDm.ts`
 - `convex/pushNotifications/actions.ts`
-- `convex/tests/delivery-capture.test.ts`
+- `convex/tests/delivery-capture.test.ts` (changed in #531)
 
 ### #504 / #505 auth and independent create-validator extraction
 
-- `convex/auth.ts`
+- `convex/auth.ts` (changed in #531)
 - `convex/tests/auth-validator.test.ts`
 
 ### #509 historical audit
@@ -159,23 +177,23 @@ multiple owners where required.
 - `convex/e2e/historicalPresence.ts`
 - `convex/e2e/historicalPresenceEvidence.ts`
 - `convex/tests/historical-presence.test.ts`
-- `docs/staging-historical-presence.md`
-- `scripts/browser-verification/historical-presence.mjs`
-- `scripts/browser-verification/historical-presence.test.mjs`
+- `docs/staging-historical-presence.md` (changed in #531)
+- `scripts/browser-verification/historical-presence.mjs` (changed in #531)
+- `scripts/browser-verification/historical-presence.test.mjs` (changed in #531)
 
 ### #505 / #508 fixture authentication and ownership
 
-- `convex/e2e/mutations.ts`
-- `convex/e2e/ownership.ts`
-- `convex/tests/e2e-fixtures.test.ts`
-- `packages/web/__tests__/e2e-auth-fixtures.test.ts`
-- `packages/web/__tests__/e2e-fixture-auth.test.ts`
-- `packages/web/__tests__/e2e-seeder-cleanup.test.ts`
-- `packages/web/app/api/auth/e2e-login/route.ts`
+- `convex/e2e/mutations.ts` (changed in #531)
+- `convex/e2e/ownership.ts` (changed in #531)
+- `convex/tests/e2e-fixtures.test.ts` (changed in #531)
+- `packages/web/__tests__/e2e-auth-fixtures.test.ts` (changed in #531)
+- `packages/web/__tests__/e2e-fixture-auth.test.ts` (changed in #531)
+- `packages/web/__tests__/e2e-seeder-cleanup.test.ts` (changed in #531)
+- `packages/web/app/api/auth/e2e-login/route.ts` (changed in #531)
 - `packages/web/e2e/fixtures/base.fixture.ts`
-- `packages/web/e2e/helpers/auth-helper.ts`
-- `packages/web/e2e/helpers/convex-seeder.ts`
-- `packages/web/e2e/helpers/fixture-auth.ts`
+- `packages/web/e2e/helpers/auth-helper.ts` (deleted in #514, also absent in #531)
+- `packages/web/e2e/helpers/convex-seeder.ts` (changed in #531)
+- `packages/web/e2e/helpers/fixture-auth.ts` (changed in #531)
 
 ### #508 ownership accounting and cascade retirement
 
@@ -189,17 +207,17 @@ multiple owners where required.
 ### #504 usernames
 
 - `convex/tests/usernames.test.ts`
-- `convex/users/mutations.ts`
+- `convex/users/mutations.ts` (changed in #531)
 - `convex/users/profileRest.ts`
 - `convex/users/queries.ts`
 - `convex/users/usernames.ts`
 - `packages/mobile/app/onboarding.tsx`
 - `packages/mobile/src/components/navigation/group-auth-return.test.tsx`
-- `packages/mobile/src/components/settings/username-forms.test.tsx`
+- `packages/mobile/src/components/settings/username-forms.test.tsx` (changed in #531)
 - `packages/mobile/src/components/settings/username-section.test.tsx`
 - `packages/mobile/src/components/settings/username-section.tsx`
 - `packages/shared/src/hooks/index.ts`
-- `packages/shared/src/hooks/useUsernameAvailability.ts`
+- `packages/shared/src/hooks/useUsernameAvailability.ts` (changed in #531)
 - `packages/shared/src/utils/index.ts`
 - `packages/shared/src/utils/username.ts`
 - `packages/web/__tests__/account-settings-forms.test.tsx`
@@ -212,12 +230,12 @@ multiple owners where required.
 
 ### #515 revised documentation
 
-- `docs/adr/0014-isolated-authenticated-browser-verification.md`
-- `docs/staging-reliability-plan.md`
+- `docs/adr/0014-isolated-authenticated-browser-verification.md` (changed in #531)
+- `docs/staging-reliability-plan.md` (changed in #531)
 
 ### #515 readiness guide and historical reference retained
 
-- `docs/disposable-browser-previews.md`
+- `docs/disposable-browser-previews.md` (absent in #531)
 
 ### #508 native fixture retirement
 
@@ -257,27 +275,27 @@ multiple owners where required.
 - `packages/web/e2e/specs/accessibility/a11y.spec.ts`
 - `packages/web/e2e/specs/auth/onboarding.spec.ts`
 - `packages/web/e2e/specs/auth/sign-in.spec.ts`
-- `packages/web/e2e/specs/content/shared-content.spec.ts`
-- `packages/web/e2e/specs/events/create-event.spec.ts`
+- `packages/web/e2e/specs/content/shared-content.spec.ts` (changed in #531)
+- `packages/web/e2e/specs/events/create-event.spec.ts` (changed in #531)
 
 ### #510 / #530 local lifecycle replacement and gated cloud retirement
 
-- `scripts/browser-verification/Sandbox.Dockerfile`
-- `scripts/browser-verification/lifecycle.mjs`
-- `scripts/browser-verification/lifecycle.test.mjs`
-- `scripts/browser-verification/providers.mjs`
-- `scripts/browser-verification/providers.test.mjs`
-- `scripts/browser-verification/sandbox.mjs`
-- `scripts/browser-verification/sandbox.test.mjs`
-- `scripts/browser-verification/worker.mjs`
-- `scripts/browser-verification/worker.sh`
+- `scripts/browser-verification/Sandbox.Dockerfile` (absent in #531)
+- `scripts/browser-verification/lifecycle.mjs` (absent in #531)
+- `scripts/browser-verification/lifecycle.test.mjs` (absent in #531)
+- `scripts/browser-verification/providers.mjs` (absent in #531)
+- `scripts/browser-verification/providers.test.mjs` (absent in #531)
+- `scripts/browser-verification/sandbox.mjs` (absent in #531)
+- `scripts/browser-verification/sandbox.test.mjs` (absent in #531)
+- `scripts/browser-verification/worker.mjs` (absent in #531)
+- `scripts/browser-verification/worker.sh` (absent in #531)
 
 ### #512 / #521 exceptions and diagnostics
 
-- `scripts/browser-verification/approved-skips.json`
+- `scripts/browser-verification/approved-skips.json` (absent in #531)
 
 ### #522 / #524 hosted readiness, build and trigger
 
-- `scripts/vercel-build.sh`
-- `scripts/verification-readiness.test.mjs`
-- `scripts/write-e2e-config.mjs`
+- `scripts/vercel-build.sh` (changed in #531)
+- `scripts/verification-readiness.test.mjs` (changed in #531)
+- `scripts/write-e2e-config.mjs` (changed in #531)
