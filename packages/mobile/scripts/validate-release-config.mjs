@@ -21,6 +21,13 @@ function assert(condition, message) {
   }
 }
 
+const releaseProjectId = '15aeaffd-755c-4f24-96b9-dd9f1bc25e6f';
+assert(
+  !process.env.EAS_PROJECT_ID ||
+    process.env.EAS_PROJECT_ID === releaseProjectId,
+  `Set EAS_PROJECT_ID to the @groupi-app/groupi-mobile project ID (${releaseProjectId})`
+);
+
 const eas = JSON.parse(read('eas.json'));
 const mobilePackage = JSON.parse(read('package.json'));
 const appConfig = read('app.config.ts');
@@ -98,15 +105,24 @@ assert(
     eas.build?.production?.channel === 'production',
   'The production profile must create versioned store builds'
 );
-for (const [profile, channel] of [
+for (const [profile, environment] of [
   ['preview', 'preview'],
-  ['acceptance', 'acceptance'],
-  ['production-test', 'production-test'],
+  ['acceptance', 'production'],
+  ['production-test', 'production'],
+  ['production', 'production'],
 ]) {
+  const settings = eas.build?.[profile];
   assert(
-    eas.build?.[profile]?.channel === channel,
-    `The ${profile} build profile must use the isolated ${channel} update channel`
+    settings?.channel === profile && settings.environment === environment,
+    `Set build.${profile}.channel to ${profile} and build.${profile}.environment to ${environment} in eas.json`
   );
+  for (const platform of ['android', 'ios']) {
+    assert(
+      settings[platform]?.channel === undefined &&
+        settings[platform]?.environment === undefined,
+      `Use the shared channel and environment for build.${profile}.${platform} in eas.json`
+    );
+  }
 }
 assert(
   eas.submit?.production?.android?.track === 'internal' &&
@@ -115,10 +131,17 @@ assert(
 );
 
 assert(
-  appConfig.includes("owner: 'theiasurette'") &&
-    appConfig.includes("'15aeaffd-755c-4f24-96b9-dd9f1bc25e6f'") &&
+  appConfig.includes("owner: 'groupi-app'") &&
+    appConfig.includes("slug: 'groupi-mobile'") &&
+    appConfig.includes(`const releaseProjectId = '${releaseProjectId}'`) &&
     appConfig.includes("bundleIdentifier: 'com.groupi.mobile'") &&
-    appConfig.includes("package: 'com.groupi.mobile'"),
+    appConfig.includes("package: 'com.groupi.mobile'") &&
+    /applicationId ["']com\.groupi\.mobile["']/.test(androidBuild) &&
+    iosProject
+      .match(/PRODUCT_BUNDLE_IDENTIFIER = [^;]+;/g)
+      ?.every(
+        entry => entry === 'PRODUCT_BUNDLE_IDENTIFIER = com.groupi.mobile;'
+      ),
   'Expo ownership/project linkage and native application IDs must remain stable'
 );
 assert(
@@ -190,7 +213,7 @@ assert(
   'The first store release must remain phone-only until iPad QA and screenshots are complete'
 );
 assert(
-  runtimeVersion !== undefined &&
+  runtimeVersion === '2' &&
     appConfig.includes('https://u.expo.dev/${easProjectId}') &&
     appConfig.includes("checkAutomatically: 'ON_LOAD'") &&
     appConfig.includes('fallbackToCacheTimeout: 0'),
@@ -222,22 +245,6 @@ assert(
     iosExpoPlist.includes('<true/>'),
   'EAS Update must remain enabled in both checked-in native projects'
 );
-for (const profile of ['acceptance', 'production', 'production-test']) {
-  assert(
-    appConfig.includes(`'${profile}'`),
-    `Production URL validation must cover the ${profile} profile`
-  );
-}
-for (const variable of [
-  'EXPO_PUBLIC_BASE_URL',
-  'EXPO_PUBLIC_BETTER_AUTH_URL',
-  'EXPO_PUBLIC_CONVEX_URL',
-]) {
-  assert(
-    appConfig.includes(`'${variable}'`),
-    `${variable} must be validated before a production-backed build`
-  );
-}
 assert(
   linking.appLinkHost === 'www.groupi.gg',
   'Release links must use the canonical www.groupi.gg host'

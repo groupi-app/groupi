@@ -1,3 +1,5 @@
+import { deliveryCaptureConfig } from './deliveryCapture/config';
+import { recordDelivery } from './deliveryCapture/model';
 import { Resend } from 'resend';
 import { internalMutation } from './_generated/server';
 import { v } from 'convex/values';
@@ -12,7 +14,17 @@ export const sendMagicLinkEmail = internalMutation({
     email: v.string(),
     url: v.string(),
   },
-  handler: async (_ctx, { email, url }) => {
+  returns: v.null(),
+  handler: async (ctx, { email, url }) => {
+    const config = deliveryCaptureConfig();
+    if (config) {
+      await recordDelivery(ctx, config.runId, {
+        channel: 'email',
+        recipient: email,
+        message: url,
+      });
+      return;
+    }
     const isDevelopment = process.env.NODE_ENV === 'development';
 
     // In development, log magic link URL if debug logging is enabled
@@ -72,9 +84,20 @@ export const sendEmailVerificationEmail = internalMutation({
     email: v.string(),
     token: v.string(),
   },
-  handler: async (_ctx, { email, token }) => {
+  returns: v.null(),
+  handler: async (ctx, { email, token }) => {
     const isDevelopment = process.env.NODE_ENV === 'development';
     const verificationUrl = `${process.env.SITE_URL || 'http://localhost:3000'}/verify-email?token=${token}`;
+
+    const config = deliveryCaptureConfig();
+    if (config) {
+      await recordDelivery(ctx, config.runId, {
+        channel: 'email',
+        recipient: email,
+        message: verificationUrl,
+      });
+      return;
+    }
 
     // In development, log verification URL if debug logging is enabled
     if (isDevelopment && process.env.DEBUG_EMAIL_VERIFICATION === 'true') {
@@ -134,7 +157,17 @@ export const sendNotificationEmail = internalMutation({
     subject: v.string(),
     html: v.string(),
   },
-  handler: async (_ctx, args) => {
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const config = deliveryCaptureConfig();
+    if (config) {
+      await recordDelivery(ctx, config.runId, {
+        channel: 'email',
+        recipient: args.to,
+        message: JSON.stringify(args),
+      });
+      return;
+    }
     if (!resendClient) {
       console.warn(
         'RESEND_API_KEY not configured, cannot send notification email'

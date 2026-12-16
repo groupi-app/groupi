@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   getNavigationHistoryIndex,
@@ -10,9 +10,9 @@ import {
 } from '@/lib/navigation-history';
 
 /** Protect a draft before Next's popstate handler can unmount its page. */
-export function useInviteListNavigationGuard(
+export function useUnsavedEditorNavigation(
   dirty: boolean,
-  requestLeave: (leave: () => void) => void,
+  requestLeave: (leave: () => void, source: 'link' | 'history') => void,
   warnBeforeUnload = dirty
 ) {
   const router = useRouter();
@@ -22,7 +22,7 @@ export function useInviteListNavigationGuard(
   useLayoutEffect(() => {
     requestRef.current = requestLeave;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dirty) {
       allowedLeave.current = false;
       return;
@@ -32,7 +32,35 @@ export function useInviteListNavigationGuard(
     const originalScope = getNavigationHistoryScope();
     let restoring = false;
     let afterRestoration: (() => void) | undefined;
-    let delta: number | undefined;
+    function distanceFromEditor() {
+      const currentState = window.history.state;
+      // The tracker stamps the traversed entry before notifying us. Prefer
+      // that same-document position over Navigation API fields, which can
+      // still expose the previous entry while popstate is being delivered.
+      if (getNavigationHistoryScope(currentState) === originalScope) {
+        const currentIndex = getNavigationHistoryIndex(currentState);
+        if (originalIndex !== undefined && currentIndex !== undefined)
+          return currentIndex - originalIndex;
+      }
+      const currentBrowserIndex = getBrowserHistoryIndex();
+      if (
+        originalBrowserIndex !== undefined &&
+        currentBrowserIndex !== undefined
+      )
+        return currentBrowserIndex - originalBrowserIndex;
+    }
+
+    function requestNavigation(
+      navigate: () => void,
+      source: 'link' | 'history'
+    ) {
+      requestRef.current(() => {
+        if (allowedLeave.current) return;
+        allowedLeave.current = true;
+        navigate();
+      }, source);
+    }
+
     function restored() {
       restoring = false;
       afterRestoration?.();
@@ -66,14 +94,13 @@ export function useInviteListNavigationGuard(
         return;
       event.preventDefault();
       event.stopPropagation();
-      requestRef.current(() => {
-        allowedLeave.current = true;
+      requestNavigation(() => {
         if (destination.origin === window.location.origin)
           router.push(
             destination.pathname + destination.search + destination.hash
           );
         else window.location.assign(destination.href);
-      });
+      }, 'link');
     }
     function unload(event: BeforeUnloadEvent) {
       if (allowedLeave.current || !warnBeforeUnload) return;
@@ -83,49 +110,27 @@ export function useInviteListNavigationGuard(
     function pop(event: PopStateEvent) {
       if (allowedLeave.current) return;
       event.stopImmediatePropagation();
-      // The global tracker can annotate a newly created native fragment entry
-      // during this capture phase; event.state retains its original null value.
-      const currentState = window.history.state;
-      const currentIndex =
-        getNavigationHistoryScope(currentState) === originalScope
-          ? getNavigationHistoryIndex(currentState)
-          : undefined;
+      const distance = distanceFromEditor();
       if (restoring) {
-        const currentBrowserIndex = getBrowserHistoryIndex();
-        const correction =
-          originalBrowserIndex !== undefined &&
-          currentBrowserIndex !== undefined
-            ? originalBrowserIndex - currentBrowserIndex
-            : originalIndex !== undefined && currentIndex !== undefined
-              ? originalIndex - currentIndex
-              : 0;
-        if (correction !== 0) window.history.go(correction);
+        if (distance) window.history.go(-distance);
         else restored();
         return;
       }
-      const targetBrowserIndex = getBrowserHistoryIndex();
-      delta =
-        originalBrowserIndex !== undefined && targetBrowserIndex !== undefined
-          ? targetBrowserIndex - originalBrowserIndex
-          : originalIndex !== undefined && currentIndex !== undefined
-            ? currentIndex - originalIndex
-            : undefined;
-      if (delta === 0) {
+      if (distance === 0) {
         setUntrackedHistory(false);
         return;
       }
-      if (delta === undefined) {
+      if (distance === undefined) {
         // History API cannot reveal the direction or document boundary of an
         // untracked entry. Keep the mounted draft and explain the limitation;
         // never guess, probe, overwrite entries, or silently unmount the editor.
         setUntrackedHistory(true);
         const targetState = event.state;
-        requestRef.current(() => {
-          allowedLeave.current = true;
+        requestNavigation(() => {
           window.dispatchEvent(
             new PopStateEvent('popstate', { state: targetState })
           );
-        });
+        }, 'history');
         return;
       }
       setUntrackedHistory(false);
@@ -133,12 +138,8 @@ export function useInviteListNavigationGuard(
       // Show the decision only after the original entry is restored, so even an
       // immediate Discard cannot unmount the draft during restoration.
       afterRestoration = () =>
-        requestRef.current(() => {
-          if (delta === undefined) return;
-          allowedLeave.current = true;
-          window.history.go(delta);
-        });
-      window.history.go(-delta);
+        requestNavigation(() => window.history.go(distance), 'history');
+      window.history.go(-distance);
     }
     document.addEventListener('click', click, true);
     window.addEventListener('beforeunload', unload);

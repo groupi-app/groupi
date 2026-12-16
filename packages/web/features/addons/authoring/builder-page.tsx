@@ -13,7 +13,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useInviteListNavigationGuard } from '@/hooks/use-invite-list-navigation-guard';
+import { useUnsavedEditorNavigation } from '@/hooks/use-unsaved-editor-navigation';
 import { BuilderProvider, useBuilder } from './builder-context';
 import { BuilderWorkspace } from './builder-workspace';
 import {
@@ -50,17 +50,18 @@ function BuilderPageInner({ templateId, isPublished }: BuilderPageInnerProps) {
   const pending = useRef(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const isSaving = isCreating || isUpdating || operation === 'save';
   const isWorking = isSaving || operation === 'publish';
-  const historyWarning = useInviteListNavigationGuard(
+  const historyWarning = useUnsavedEditorNavigation(
     isDirty || isWorking,
     next => {
       if (pending.current) {
         setNotice('Wait for the current change to finish.');
         return;
       }
-      setLeave(() => next);
+      setLeave(current => current ?? next);
     },
     isDirty
   );
@@ -268,7 +269,14 @@ function BuilderPageInner({ templateId, isPublished }: BuilderPageInnerProps) {
           </div>
         )}
       </div>
-      <fieldset disabled={isWorking} className='mx-auto min-w-0 max-w-7xl'>
+      <fieldset
+        disabled={isWorking}
+        className='mx-auto min-w-0 max-w-7xl'
+        onFocusCapture={event => {
+          if (event.target instanceof HTMLElement)
+            returnFocus.current = event.target;
+        }}
+      >
         <legend className='sr-only'>Add-on editor</legend>
         <BuilderWorkspace />
       </fieldset>
@@ -278,7 +286,15 @@ function BuilderPageInner({ templateId, isPublished }: BuilderPageInnerProps) {
           if (!open) setLeave(null);
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={event => {
+            const target = returnFocus.current;
+            if (target?.isConnected) {
+              event.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
+        >
           <DialogTitle>Leave without saving?</DialogTitle>
           <DialogDescription>
             Your unsaved add-on changes will be discarded.
@@ -292,6 +308,7 @@ function BuilderPageInner({ templateId, isPublished }: BuilderPageInnerProps) {
               onClick={() => {
                 const next = leave;
                 setLeave(null);
+                revert();
                 next?.();
               }}
             >

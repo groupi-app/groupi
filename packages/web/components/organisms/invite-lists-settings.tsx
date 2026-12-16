@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { useInviteListNavigationGuard } from '@/hooks/use-invite-list-navigation-guard';
+import { useUnsavedEditorNavigation } from '@/hooks/use-unsaved-editor-navigation';
 import { QuerySection } from '@/components/molecules/query-section';
 import { ConvexError } from 'convex/values';
 import { SettingsPageTemplate } from '@/components/templates/settings-page-template';
@@ -281,7 +281,7 @@ export function InviteListsSettings() {
     return () => document.removeEventListener('keydown', escape);
   });
 
-  const historyNotice = useInviteListNavigationGuard(dirty, leave =>
+  const historyNotice = useUnsavedEditorNavigation(dirty, leave =>
     requestLeave(leave, true)
   );
 
