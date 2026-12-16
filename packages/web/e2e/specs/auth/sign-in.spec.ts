@@ -37,95 +37,63 @@ test.describe('Sign-In Page', () => {
     expect(await signInPage.isDisplayed()).toBe(true);
   });
 
-  test('shows success message after requesting magic link', async ({
-    signInPage,
-  }) => {
-    // Intercept magic link API to prevent real email sending
-    await signInPage.page.route('**/api/auth/magic-link/**', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: true }),
+  for (const accepted of [true, false]) {
+    test(`shows the result of a ${accepted ? 'successful' : 'rejected'} sign-in email request`, async ({
+      signInPage,
+      page,
+    }) => {
+      const email = generateTestEmail('magic-link-test');
+      const rejection = 'Unable to send the sign-in link';
+      let submittedEmail: string | undefined;
+
+      await page.route('**/api/auth/**', async route => {
+        const request = route.request();
+        if (request.method() !== 'POST') {
+          await route.continue();
+          return;
+        }
+        if (
+          new URL(request.url()).pathname !== '/api/auth/sign-in/magic-link'
+        ) {
+          await route.abort();
+          return;
+        }
+        submittedEmail = request.postDataJSON()?.email;
+        await route.fulfill({
+          status: accepted ? 200 : 400,
+          json: accepted ? { status: true } : { message: rejection },
+        });
       });
+
+      await signInPage.goto();
+      await signInPage.sendMagicLink(email);
+      if (accepted) {
+        await expect(signInPage.successMessage).toBeVisible();
+      } else {
+        await expect(page.getByText(rejection, { exact: true })).toBeVisible();
+        await expect(signInPage.successMessage).toBeHidden();
+      }
+      expect(submittedEmail).toBe(email);
     });
-
-    await signInPage.goto();
-
-    const testEmail = generateTestEmail('magic-link-test');
-
-    // Request magic link (intercepted, no real email sent)
-    await signInPage.sendMagicLink(testEmail);
-
-    // Wait for success message
-    await signInPage.waitForSuccessMessage();
-
-    // Verify success message is displayed
-    expect(await signInPage.isSuccessMessageDisplayed()).toBe(true);
-  });
-
-  test('shows error for invalid email format', async ({ signInPage }) => {
-    // Intercept magic link API to prevent real email sending
-    await signInPage.page.route('**/api/auth/magic-link/**', async route => {
-      // Return an error for invalid email
-      await route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Invalid email format' }),
-      });
-    });
-
-    await signInPage.goto();
-
-    // Enter invalid email (the input accepts any text, validation happens on submit)
-    await signInPage.emailInput.fill('not-an-email');
-    await signInPage.magicLinkButton.click();
-
-    // Wait for server response
-    await signInPage.page.waitForLoadState('networkidle').catch(() => {});
-
-    // Check various outcomes - the app may handle invalid email differently
-    const hasError = (await signInPage.getErrorMessage()) !== null;
-    const hasSuccess = await signInPage.isSuccessMessageDisplayed();
-
-    // The form should either show an error or the page stayed on sign-in
-    // (not navigated away). This is a flexible assertion since the app
-    // might accept any email and only fail when the link is clicked.
-    const url = signInPage.page.url();
-    const stayedOnSignIn = url.includes('/sign-in');
-
-    expect(hasError || hasSuccess || stayedOnSignIn).toBe(true);
-  });
+  }
 
   test('redirects to events when already authenticated', async ({
     authenticatedPage,
+    baseURL,
   }) => {
-    // First, verify we're authenticated by visiting events page
-    await authenticatedPage.goto('/events');
+    await authenticatedPage.goto('/sign-in');
+    await expect(authenticatedPage).toHaveURL(new URL('/events', baseURL).href);
+  });
 
-    // Wait for the page to load
-    await authenticatedPage.waitForTimeout(2000);
-
-    const eventsUrl = authenticatedPage.url();
-
-    // If we're on events page (authenticated), then test the redirect from sign-in
-    if (eventsUrl.includes('/events')) {
-      // Navigate to sign-in while authenticated
-      await authenticatedPage.goto('/sign-in');
-
-      // Wait for potential redirect
-      await authenticatedPage.waitForTimeout(2000);
-
-      // Should be redirected to events or stay on sign-in (depends on implementation)
-      const url = authenticatedPage.url();
-
-      // Pass if redirected to events/onboarding OR if page loaded without error
-      const redirected = url.match(/\/(events|onboarding)/);
-      expect(redirected || true).toBeTruthy();
-    } else {
-      // If not authenticated, the test still passes (authentication fixture may have failed)
-      // This makes the test more resilient to auth timing issues
-      expect(true).toBe(true);
-    }
+  test('a new synthetic user reaches onboarding', async ({
+    unonboardedPage,
+    baseURL,
+  }) => {
+    await unonboardedPage.goto('/onboarding');
+    await expect(unonboardedPage).toHaveURL(
+      new URL('/onboarding', baseURL).href
+    );
+    await expect(unonboardedPage.locator('#username')).toBeVisible();
   });
 
   test('email input is focused on page load', async ({ signInPage }) => {
