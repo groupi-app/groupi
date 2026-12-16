@@ -1,4 +1,8 @@
-import { test, expect } from '../../fixtures/base.fixture';
+import {
+  test,
+  expect,
+  generateTestUsername,
+} from '../../fixtures/base.fixture';
 import { authenticateFixture } from '../../helpers/fixture-auth';
 
 for (const path of ['primary', 'fallback'] as const) {
@@ -36,3 +40,65 @@ for (const path of ['primary', 'fallback'] as const) {
     await expect(page.locator('#username')).toBeVisible();
   });
 }
+
+test('switches between synthetic accounts and signs out', async ({
+  page,
+  baseURL,
+  authenticatedUser,
+  unonboardedUser,
+  seeder,
+  signInPage,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await authenticateFixture(
+    page,
+    baseURL,
+    authenticatedUser,
+    seeder,
+    '/events'
+  );
+  const profile = page.getByTestId('profile-dropdown').getByRole('button');
+  await profile.click();
+  await page.getByRole('button', { name: 'Switch Account' }).click();
+  await page.getByRole('button', { name: 'Add another account' }).click();
+  await expect(page).toHaveURL(/\/sign-in\?mode=add-account$/);
+
+  await authenticateFixture(
+    page,
+    baseURL,
+    unonboardedUser,
+    seeder,
+    '/onboarding'
+  );
+  const username = generateTestUsername('switcher');
+  await page.locator('#username').fill(username);
+  await page
+    .getByRole('button', { name: 'Complete Setup', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/events$/);
+
+  await profile.click();
+  await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Switch Account' }).click();
+  await page
+    .getByRole('button')
+    .filter({
+      has: page.getByText(authenticatedUser.email, { exact: true }),
+    })
+    .click();
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(
+        new URL('/api/auth/get-session', baseURL).href
+      );
+      return (await response.json())?.user?.id === authenticatedUser.userId;
+    })
+    .toBe(true);
+  await page.reload();
+
+  await profile.click();
+  await page.getByRole('menuitem', { name: 'Sign Out' }).click();
+  await expect(page).toHaveURL(new URL('/', baseURL).href);
+  await signInPage.goto();
+  await expect(signInPage.emailInput).toBeVisible();
+});
