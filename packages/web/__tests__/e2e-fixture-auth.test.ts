@@ -13,6 +13,7 @@ function authBoundary({
   redirect = '/events',
   landed = origin + '/events',
   userId = identity.userId,
+  destinationOK = true,
 } = {}) {
   vi.stubEnv('E2E_TESTING', 'true');
   vi.stubEnv('E2E_BASE_URL', origin);
@@ -40,7 +41,7 @@ function authBoundary({
     ok: () => fastStatus === 200,
     json: async () => ({ magicLinkUrl: link }),
   }));
-  const goto = vi.fn();
+  const goto = vi.fn(async () => ({ ok: () => destinationOK }));
   const page = { request: { get, post }, goto, url: () => landed };
   return {
     post,
@@ -63,7 +64,7 @@ function authBoundary({
   };
 }
 
-test('fallback verifies against the trusted preview with the intended callback', async () => {
+test('fallback verifies against the trusted loopback origin with the intended callback', async () => {
   const auth = authBoundary({ fastStatus: 404 });
   await auth.login();
   expect(auth.fallback).toHaveBeenCalledWith(identity.email);
@@ -205,4 +206,11 @@ test('explicit fallback mode verifies successfully without the primary endpoint'
   await auth.login(origin, 'fallback');
   expect(auth.post).not.toHaveBeenCalled();
   expect(auth.fallback).toHaveBeenCalledWith(identity.email);
+});
+
+test('rejects an HTTP error at the intended destination', async () => {
+  const auth = authBoundary({ destinationOK: false });
+  await expect(auth.login()).rejects.toThrow(
+    'loading the intended destination'
+  );
 });

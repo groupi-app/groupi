@@ -89,11 +89,12 @@ export async function authenticateFixture(
     }
 
     stage = 'loading the intended destination';
-    await page.goto(target.href, {
+    const destinationResponse = await page.goto(target.href, {
       waitUntil: 'domcontentloaded',
       timeout: 10000,
     });
-    if (page.url() !== target.href) throw new Error();
+    if (!destinationResponse?.ok() || page.url() !== target.href)
+      throw new Error();
 
     stage = 'checking the fixture session identity';
     const response = await page.request.get(
