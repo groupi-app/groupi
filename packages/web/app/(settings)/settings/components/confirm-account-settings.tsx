@@ -7,23 +7,18 @@ import { useFormContext } from 'react-hook-form';
 import { Icons } from '@/components/icons';
 import { AccountForm } from './account-form-provider';
 import { cn } from '@/lib/utils';
-import { useAccountFormSubmit } from './account-form';
+import { useAccountUsername } from './account-form';
 
 export function ConfirmAccountSettings({
   shouldFlash,
 }: {
   shouldFlash?: boolean;
 }) {
-  const { formState, reset, handleSubmit } = useFormContext<AccountForm>();
-  const onSubmitHandler = useAccountFormSubmit();
+  const { formState, reset } = useFormContext<AccountForm>();
+  const { canSubmit } = useAccountUsername();
 
   // Only show if the form has been modified
   if (!formState.isDirty) return null;
-
-  const handleSaveClick = () => {
-    // Use handleSubmit from react-hook-form with the onSubmit handler
-    handleSubmit(onSubmitHandler)();
-  };
 
   return (
     <Fragment>
@@ -38,10 +33,11 @@ export function ConfirmAccountSettings({
             <span>You have unsaved changes!</span>
             <div className='flex items-center gap-3 w-full md:w-max'>
               <Button
-                type='button'
+                type='submit'
                 className='grow'
-                onClick={handleSaveClick}
-                disabled={!formState.isValid}
+                disabled={
+                  !formState.isValid || !canSubmit || formState.isSubmitting
+                }
                 isLoading={formState.isSubmitting}
                 icon={<Icons.save className='size-4' />}
               >

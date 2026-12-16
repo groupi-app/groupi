@@ -1,3 +1,4 @@
+import { claimableUsername } from './usernames';
 import { purgePost } from '../posts/writes';
 import { purgeReply } from '../replies/writes';
 import { retireDiscordIdentity } from '../groupDiscord/identity';
@@ -108,6 +109,13 @@ export const updateUserProfile = mutation({
     // Build user updates for Better Auth
     const userUpdates: Record<string, unknown> = {};
     if (args.name !== undefined) userUpdates.name = args.name;
+    if (args.username !== undefined) {
+      userUpdates.username = await claimableUsername(
+        ctx,
+        args.username,
+        person.userId
+      );
+    }
 
     // Storage avatars share REST ownership and lifecycle checks. Never swallow
     // failures: the mutation must leave the previous avatar intact.
@@ -147,6 +155,7 @@ export const updateUserProfile = mutation({
           headers,
         });
       } catch (error) {
+        if (args.username !== undefined) throw error;
         console.error('Failed to update user via Better Auth:', error);
         // Continue to update person record even if user update fails
       }
@@ -345,43 +354,13 @@ export const completeOnboarding = mutation({
       throw new Error('Failed to create person record');
     }
 
-    // Validate username
-    const trimmedUsername = username.trim().toLowerCase();
-
-    if (trimmedUsername.length < 3 || trimmedUsername.length > 50) {
-      throw new Error('Username must be between 3 and 50 characters');
-    }
-
-    if (!/^[a-zA-Z0-9_-]+$/.test(trimmedUsername)) {
-      throw new Error(
-        'Username can only contain letters, numbers, underscores, and dashes'
-      );
-    }
-
-    // Use Better Auth API to update username
-    // Note: Username uniqueness check should be done by Better Auth
+    const normalized = await claimableUsername(ctx, username, userId);
     const { auth, headers } = await authComponent.getAuth(createAuth, ctx);
-
-    const userUpdates: Record<string, string> = {};
-    userUpdates.username = trimmedUsername;
-    if (displayName !== undefined) {
-      userUpdates.name = displayName;
-    }
-
-    try {
-      await auth.api.updateUser({
-        body: userUpdates,
-        headers,
-      });
-    } catch (error) {
-      // Check if error is due to username already taken
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      if (errorMessage.toLowerCase().includes('username')) {
-        throw new Error('Username is already taken');
-      }
-      throw error;
-    }
+    const body = {
+      username: normalized,
+      ...(displayName !== undefined ? { name: displayName } : {}),
+    };
+    await auth.api.updateUser({ body, headers });
 
     // Update person record if pronouns or bio provided
     const personUpdates: Record<string, string | number> = {};
