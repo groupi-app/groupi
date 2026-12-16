@@ -35,6 +35,9 @@ finish() {
   trap '' INT TERM
   trap - EXIT
   local backend_exit
+  if [[ "$(docker inspect --format '{{.State.OOMKilled}}' "$backend" 2>/dev/null)" == true ]]; then
+    echo 'Local Convex backend was OOM-killed'
+  fi
   backend_exit=$(docker inspect --format '{{.State.ExitCode}}' "$backend" 2>/dev/null) || backend_exit=null
   [[ "$backend_exit" =~ ^[0-9]+$ ]] || backend_exit=null
   for name in "$browser_client" "$client" "$prefix-bundle" "$prefix-admin" "$web" "$backend" "$network"; do

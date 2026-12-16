@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { brotliCompressSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, constants } from 'node:zlib';
+
+const compress = promisify(brotliCompress);
 import { randomBytes } from 'node:crypto';
 
 let endpoint = 'setup';
 let status = 'unavailable';
+let transport = 'pending';
 let startedAt = Date.now();
 process.on('uncaughtException', error => {
   const reason =
@@ -12,6 +16,9 @@ process.on('uncaughtException', error => {
       : error.name === 'TypeError'
         ? 'transport'
         : 'protocol';
+  const cause = error.cause?.code;
+  const knownCodes = ['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'];
+  if (knownCodes.includes(cause)) transport = cause;
   // Endpoint names are supervisor literals. Keep request and response data out
   // of CI logs, including arbitrary error text from Convex or candidate code.
   process.stderr.write(
@@ -21,6 +28,8 @@ process.on('uncaughtException', error => {
       status +
       ', ' +
       reason +
+      '/' +
+      transport +
       ', ' +
       Math.round((Date.now() - startedAt) / 1000) +
       's)\n'
@@ -38,8 +47,31 @@ async function post(
 ) {
   endpoint = path;
   status = 'unavailable';
-  startedAt = Date.now();
+  transport = 'preparing';
   const json = JSON.stringify(data);
+  let body = json;
+  if (compressed) {
+    const beforeCompression = Date.now();
+    // Use the same text Brotli settings as the pinned Convex CLI.
+    body = await compress(json, {
+      params: {
+        [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+        [constants.BROTLI_PARAM_QUALITY]: 4,
+      },
+    });
+    process.stderr.write(
+      endpoint +
+        ' compressed ' +
+        Buffer.byteLength(json) +
+        ' bytes to ' +
+        body.byteLength +
+        ' bytes in ' +
+        (Date.now() - beforeCompression) +
+        'ms\n'
+    );
+  }
+  transport = 'fetch';
+  startedAt = Date.now();
   const response = await fetch('http://127.0.0.1:3210' + path, {
     method: 'POST',
     redirect: 'error',
@@ -47,7 +79,8 @@ async function post(
     headers: {
       Authorization: 'Convex ' + key,
       'Content-Type': 'application/json',
-      'Convex-Client': 'npm-1.43.0',
+      'Convex-Client':
+        path === '/api/function' ? 'npm-1.43.0' : 'npm-cli-1.43.0',
       traceparent:
         '00-' +
         randomBytes(16).toString('hex') +
@@ -56,15 +89,15 @@ async function post(
         '-01',
       ...(compressed ? { 'Content-Encoding': 'br' } : {}),
     },
-    body: compressed ? brotliCompressSync(json) : json,
+    body,
   });
   status = String(response.status);
   if (!response.ok)
     throw new Error(
       path + ' rejected the proof request (' + response.status + ')'
     );
-  const body = await response.text();
-  return body ? JSON.parse(body) : null;
+  const responseBody = await response.text();
+  return responseBody ? JSON.parse(responseBody) : null;
 }
 
 const [operation, name, args] = process.argv.slice(1);
