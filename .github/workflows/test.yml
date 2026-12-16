@@ -378,7 +378,7 @@ jobs:
         run: node --test scripts/vercel-build.test.mjs
 
       - name: Test verification readiness gate
-        run: node --test scripts/verification-readiness.test.mjs
+        run: node --test scripts/verification-readiness.test.mjs scripts/staging-readiness.test.mjs
 
       - name: Test Codex hooks
         run: python3 .codex/hooks/test_format_edited_files.py
