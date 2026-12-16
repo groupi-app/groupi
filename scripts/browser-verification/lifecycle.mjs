@@ -225,14 +225,26 @@ export function openLifecycle({ database, adapter, projects, now = Date.now }) {
         backendUrl: backend.origin,
         credentials: { fixtureKey: credentials.fixtureKey },
       };
-    } catch {
+    } catch (failure) {
       const receipt = await finish(runId);
-      throw new Error(
+      const error = new Error(
         receipt.status === 'confirmed'
           ? 'Preview provisioning failed'
           : 'Preview provisioning and cleanup failed'
       );
+      error.code =
+        failure?.code === 'ISOLATION_UNVERIFIED'
+          ? 'ISOLATION_UNVERIFIED'
+          : 'PROVISION_FAILED';
+      throw error;
     }
+  }
+
+  async function audit(runId) {
+    const run = active(runId);
+    const counts = await adapter.auditDelivery(run);
+    active(runId);
+    return { status: 'verified', runId, counts };
   }
 
   async function finish(runId) {
@@ -317,5 +329,5 @@ export function openLifecycle({ database, adapter, projects, now = Date.now }) {
     return Promise.all(rows.map(({ runId }) => finish(runId)));
   }
 
-  return { admit, provision, finish, sweep, close: () => db.close() };
+  return { admit, provision, audit, finish, sweep, close: () => db.close() };
 }

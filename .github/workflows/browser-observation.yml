@@ -1,0 +1,71 @@
+name: Authenticated Browser Observation
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full SHA in protected test or main history or at the protected verification-candidate tip
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    # The runner group MUST restrict workflow access to this file at refs/heads/main.
+    if: >-
+      github.repository == 'groupi-app/groupi' &&
+      vars.GROUPI_BROWSER_OBSERVATION_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'deployment_status' &&
+        github.event.deployment_status.state == 'success' &&
+        github.event.deployment_status.environment_url == 'https://test.groupi.gg' &&
+        github.event.deployment.production_environment == false))
+    runs-on:
+      group: groupi-browser-observation
+      labels: [self-hosted, linux]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.12.1
+      - name: Prepare report destination
+        id: prepare
+        run: |
+          rm -f -- "$RUNNER_TEMP/groupi-browser-observation.json"
+          node --test scripts/browser-verification/observation.test.mjs
+      - name: Observe disposable browser verification
+        env:
+          GROUPI_STAGING_DEPLOYMENT_ACTOR_ID: ${{ vars.GROUPI_STAGING_DEPLOYMENT_ACTOR_ID }}
+        run: node scripts/browser-verification/observe.mjs "$RUNNER_TEMP/groupi-browser-observation.json"
+      - name: Select sanitized report retention
+        id: report
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          report="$RUNNER_TEMP/groupi-browser-observation.json"
+          if [ -f "$report" ]; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+            if jq -e '.status == "clean"' "$report" >/dev/null; then
+              echo 'retention=7' >> "$GITHUB_OUTPUT"
+            else
+              echo 'retention=14' >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.report.outputs.present == 'true'
+        with:
+          name: browser-observation-${{ github.run_id }}
+          path: ${{ runner.temp }}/groupi-browser-observation.json
+          retention-days: ${{ steps.report.outputs.retention }}
+          if-no-files-found: error
+          overwrite: true

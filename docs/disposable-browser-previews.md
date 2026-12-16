@@ -70,3 +70,45 @@ Local tests exercise the lifecycle and failure paths. Hosted activation requires
 a protected event source, dedicated credentials and projects, the independent
 sweep timer and one observed disposable lifecycle. A test double does not
 establish hosted provisioning or cleanup.
+
+## GitHub observation
+
+Before setting the repository variable `GROUPI_BROWSER_OBSERVATION_ENABLED` to
+`true`, create the `groupi-browser-observation` runner group and restrict access
+to `groupi-app/groupi/.github/workflows/browser-observation.yml@refs/heads/main`.
+Use a single dedicated runner with the worker setup above and preinstalled Linux
+Playwright system dependencies. Keep `main`, `test`, and `verification-candidate` protected. Restrict candidate ref updates to maintainers authorized to approve release source. The
+runner service and independent sweep timer need the private configuration and
+disposable provider credentials. Verify the staging integration's deployment and
+status publisher IDs, set `GROUPI_STAGING_DEPLOYMENT_ACTOR_ID` to their shared
+numeric actor ID, and verify that a successful staging event carries the
+`https://test.groupi.gg` environment URL. Verify the source and cleanup evidence
+on an explicit disposable run before enabling automatic observation.
+
+Dispatch from `main` with a full SHA in protected `test` or `main` history to
+verify a release candidate. For a prospective merge outside those histories,
+a maintainer must review the exact candidate tree, publish its commit at the
+protected `verification-candidate` tip, and dispatch that SHA from `main`.
+Keep that ref at the candidate until admission. Follow the same process for
+automated Changesets updates. When the head or base changes, verify the new
+prospective tree. Candidates leave the staging streak unchanged.
+Automatic observation admits the then-current `test` revision only. Distinct
+stage deliveries for an already qualifying revision cannot increment the streak
+again. Duplicate request IDs are recorded only once across runner restarts. A
+failed or interrupted observation leaves a durable record in
+`observations.sqlite`. An interruption without a verified receipt resets
+qualification conservatively, and the independent sweep still retires the
+resources. Keep the state directory and its SQLite database across runner replacement.
+
+The workflow publishes only the structured JSON report and a GitHub job summary.
+Private Playwright output is discarded when the coordinator exits. The runner's
+temporary filesystem must be private and should be cleaned by the host following
+an abrupt process termination. Keep screenshots, traces and video disabled in
+authenticated tests. The report expires after seven days for a pass or 14 days
+otherwise. The durable ledger retains the outcome and cleanup evidence.
+
+The approved skip registry at `scripts/browser-verification/approved-skips.json`
+starts empty. When a skip is approved, use its reported case `key` and provide
+`reason`, numeric `issue`, ISO `reviewDate`, and `alternative` coverage where
+feasible. The former WebKit email keyboard exception has no standing approval.
+A skip added there without an approved, current exception resets qualification.
