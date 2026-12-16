@@ -1,0 +1,37 @@
+name: Staging rollout
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    name: Rehearse staging rollout with disposable fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node --test scripts/staging-{rollout,readiness,backend-recovery}.test.mjs
+
+  protected-rollout:
+    name: Protected hosted rollout (pending activation)
+    # Enable only with a reviewed provider adapter and independently protected
+    # workflow source. See docs/staging-rollout.md.
+    if: ${{ false }}
+    needs: rehearsal
+    runs-on: ubuntu-24.04
+    environment: staging-rollout
+    concurrency:
+      group: staging-rollout
+      cancel-in-progress: false
+    steps:
+      - run: exit 1
