@@ -24,6 +24,27 @@ test.use({
   isMobile: false,
 });
 
+function pageErrorCategory(error: Error) {
+  const message = error.message;
+  if (/hydration|minified react error #(418|423|425)\b/i.test(message))
+    return 'page-hydration';
+  if (/service worker|serviceworker/i.test(message))
+    return 'page-service-worker';
+  if (/content security policy|violates.* csp/i.test(message))
+    return 'page-content-security-policy';
+  if (
+    /page.*closed|frame.*detached|execution context was destroyed/i.test(
+      message
+    )
+  )
+    return 'page-closed';
+  if (/failed to fetch|load failed|networkerror|websocket/i.test(message))
+    return 'page-network';
+  if (error.name === 'ReferenceError') return 'page-reference';
+  if (error.name === 'TypeError') return 'page-type';
+  return 'page-runtime';
+}
+
 async function openChoice(
   page: Page,
   base: string,
@@ -273,9 +294,12 @@ for (const { narrow, journey } of [
     authenticatedUser: memberIdentity,
   }, testInfo) => {
     test.setTimeout(300_000);
-    const phase = (description: string) =>
+    let currentPhase = 'setup';
+    const phase = (description: string) => {
+      currentPhase = description;
       testInfo.annotations.push({ type: 'suite-phase', description });
-    phase('setup');
+    };
+    phase(currentPhase);
     fixtureAuthConfig(baseURL);
     const convexUrl =
       process.env.CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -313,7 +337,15 @@ for (const { narrow, journey } of [
     await page.route('https://vercel.live/_next-live/feedback/**', route =>
       route.abort('blockedbyclient')
     );
-    page.on('pageerror', () => manifest.pageErrorCount++);
+    let firstPageError: { category: string; phase: string } | undefined;
+    const recordPageError = (error: Error) => {
+      manifest.pageErrorCount++;
+      firstPageError ??= {
+        category: pageErrorCategory(error),
+        phase: currentPhase,
+      };
+    };
+    page.on('pageerror', recordPageError);
     await page.setViewportSize(
       narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 }
     );
@@ -413,7 +445,7 @@ for (const { narrow, journey } of [
       if (journey === 'Group navigation') {
         phase('shared-group-navigation');
         const member = await authenticatedContext.newPage();
-        member.on('pageerror', () => manifest.pageErrorCount++);
+        member.on('pageerror', recordPageError);
         await member.setViewportSize(page.viewportSize()!);
         const memberToken = await member.request.get(
           new URL('/api/auth/convex/token', baseURL).href
@@ -484,7 +516,12 @@ for (const { narrow, journey } of [
           })
         ).toBeVisible();
       }
-      phase('shared-page-health');
+      phase(firstPageError?.phase ?? 'shared-page-health');
+      if (firstPageError)
+        testInfo.annotations.push({
+          type: 'suite-error-category',
+          description: firstPageError.category,
+        });
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
       // Retire only IDs created by this invocation using normal canonical APIs.

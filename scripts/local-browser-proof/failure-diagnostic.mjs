@@ -3,6 +3,18 @@ const categories = [
   'strict-locator',
   'timeout',
   'interrupted',
+  'backend-validation',
+  'backend-conflict',
+  'backend-auth',
+  'backend-other',
+  'page-hydration',
+  'page-service-worker',
+  'page-content-security-policy',
+  'page-closed',
+  'page-network',
+  'page-reference',
+  'page-type',
+  'page-runtime',
   'other',
 ];
 const phases = [
