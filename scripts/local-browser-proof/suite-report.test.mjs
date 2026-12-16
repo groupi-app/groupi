@@ -100,3 +100,22 @@ test('accepts fixed shell recovery categories and excludes unrecognized observat
   attempt[2] = 'page-hydration-html-dom-private-node';
   assert.equal(validFailureDiagnostic(attempt, outcomes), false);
 });
+
+test('accepts only fixed React source sites on hydration failures', () => {
+  const outcomes = { [first]: ['failed'] };
+  const attempt = [
+    first,
+    0,
+    'page-hydration-html-dom-replaced',
+    'shared-post',
+    123,
+    'event-post',
+    'host-element',
+  ];
+  assert.equal(validFailureDiagnostic(attempt, outcomes), true);
+  attempt[6] = 'private source detail';
+  assert.equal(validFailureDiagnostic(attempt, outcomes), false);
+  attempt[6] = 'host-element';
+  attempt[2] = 'page-react-minified';
+  assert.equal(validFailureDiagnostic(attempt, outcomes), false);
+});
