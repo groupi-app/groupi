@@ -380,7 +380,7 @@ export const deliverResponse = internalAction({
           'Groupi could not finish this command. Try it again.'
         );
       }
-      return sendInteractionResponse({
+      return sendInteractionResponse(ctx, {
         appId,
         token,
         updateMessage: job.updateMessage,
@@ -389,7 +389,7 @@ export const deliverResponse = internalAction({
     };
 
     const delivery = inviteDeliveryStatus
-      ? await editInviteDeliveryStatus(appId, token, inviteDeliveryStatus)
+      ? await editInviteDeliveryStatus(ctx, appId, token, inviteDeliveryStatus)
       : await deliver();
     if (delivery !== null && attempt < 4) {
       const retry =

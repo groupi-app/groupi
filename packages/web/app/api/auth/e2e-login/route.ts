@@ -45,10 +45,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { email } = await request.json();
+    const { email, fixtureId } = await request.json();
 
-    if (!email) {
-      return NextResponse.json({ error: 'Email is required' }, { status: 400 });
+    if (
+      typeof email !== 'string' ||
+      typeof fixtureId !== 'string' ||
+      !email ||
+      !fixtureId
+    ) {
+      return NextResponse.json(
+        { error: 'Email and fixture attempt are required' },
+        { status: 400 }
+      );
     }
 
     const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -65,7 +73,7 @@ export async function POST(request: NextRequest) {
     const tokenResult = await client.mutation(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       'e2e/mutations:createMagicLinkToken' as any,
-      { fixtureKey, email }
+      { fixtureKey, email, fixtureId }
     );
 
     if (!tokenResult?.url) {

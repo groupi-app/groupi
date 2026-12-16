@@ -1,3 +1,4 @@
+import { captureDelivery } from '../deliveryCapture/adapter';
 import { SignJWT, jwtVerify } from 'jose';
 import { ConvexError } from 'convex/values';
 import { z } from 'zod';
@@ -315,6 +316,13 @@ export async function respondToActivityLaunch(
   // An explicit callback supplies the instance ID of the launch. The SDK
   // client may load before this hook records the signed interaction's actor.
   try {
+    const captured = await captureDelivery(ctx, {
+      channel: 'discord',
+      recipient: actor.id,
+      message: JSON.stringify({ type: 12 }),
+    });
+    if (captured !== null)
+      return new Response(null, { status: captured ? 202 : 502 });
     const callback = launchResponseSchema.safeParse(
       await discordRequest(
         `/interactions/${interaction.id}/${encodeURIComponent(interaction.token)}/callback?with_response=true`,

@@ -1,3 +1,6 @@
+import { recordFixturePerson } from './e2e/ownership';
+import { deliveryCaptureConfig } from './deliveryCapture/config';
+import { captureDelivery } from './deliveryCapture/adapter';
 import {
   USERNAME_MIN_LENGTH,
   USERNAME_MAX_LENGTH,
@@ -103,6 +106,7 @@ async function initializePersonForUser(ctx: MutationCtx, userId: string) {
   if (existing) return;
   const now = Date.now();
   const personId = await ctx.db.insert('persons', { userId, updatedAt: now });
+  await recordFixturePerson(ctx, userId, personId);
   await ctx.db.insert('personSettings', { personId, updatedAt: now });
 }
 
@@ -261,38 +265,42 @@ const createAuthOptionsInternal = (
     },
 
     // Social providers (matching your current config)
-    socialProviders: {
-      discord: {
-        ...discordOptions,
-        async getUserInfo(token) {
-          const profile = await discordProvider.getUserInfo(token);
-          const state = await getOAuthState();
-          if (!profile || !state?.callbackURL) return profile;
-          const site = new URL(siteUrl);
-          const callback = new URL(state.callbackURL, site);
-          if (callback.origin !== site.origin) return profile;
-          const redirect =
-            callback.pathname === '/onboarding'
-              ? callback.searchParams.get('redirect')
-              : null;
-          const continuation = redirect ? new URL(redirect, site) : callback;
-          if (
-            continuation.origin !== site.origin ||
-            continuation.pathname !== '/discord/connect'
-          )
-            return profile;
-          const proof = continuation.searchParams.get('state');
-          return proof &&
-            (await listLinkDiscordUser(proof)) === String(profile.user.id)
-            ? profile
-            : null;
+    socialProviders: deliveryCaptureConfig()
+      ? {}
+      : {
+          discord: {
+            ...discordOptions,
+            async getUserInfo(token) {
+              const profile = await discordProvider.getUserInfo(token);
+              const state = await getOAuthState();
+              if (!profile || !state?.callbackURL) return profile;
+              const site = new URL(siteUrl);
+              const callback = new URL(state.callbackURL, site);
+              if (callback.origin !== site.origin) return profile;
+              const redirect =
+                callback.pathname === '/onboarding'
+                  ? callback.searchParams.get('redirect')
+                  : null;
+              const continuation = redirect
+                ? new URL(redirect, site)
+                : callback;
+              if (
+                continuation.origin !== site.origin ||
+                continuation.pathname !== '/discord/connect'
+              )
+                return profile;
+              const proof = continuation.searchParams.get('state');
+              return proof &&
+                (await listLinkDiscordUser(proof)) === String(profile.user.id)
+                ? profile
+                : null;
+            },
+          },
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID!,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+          },
         },
-      },
-      google: {
-        clientId: process.env.GOOGLE_CLIENT_ID!,
-        clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-      },
-    },
 
     // Session configuration (matching your current 7-day expiry)
     session: {
@@ -316,6 +324,14 @@ const createAuthOptionsInternal = (
         // Links issued before switching to hashed storage must be requested again.
         storeToken: 'hashed',
         sendMagicLink: async ({ email, url }) => {
+          if (
+            (await captureDelivery(ctx, {
+              channel: 'email',
+              recipient: email,
+              message: url,
+            })) !== null
+          )
+            return;
           if (
             process.env.APP_REVIEW_INBOX_ENABLED === 'true' &&
             email.toLowerCase().startsWith('app-review-') &&
@@ -356,6 +372,14 @@ const createAuthOptionsInternal = (
         expiresIn: 15 * 60, // 15 minutes
         async sendVerificationOTP({ email, otp, type }) {
           if (type !== 'sign-in') return;
+          if (
+            (await captureDelivery(ctx, {
+              channel: 'email',
+              recipient: email,
+              message: otp,
+            })) !== null
+          )
+            return;
 
           if (
             process.env.APP_REVIEW_INBOX_ENABLED === 'true' &&
@@ -1004,6 +1028,7 @@ export async function ensurePersonRecord(ctx: MutationCtx, userId: string) {
       userId: userId,
       updatedAt: now,
     });
+    await recordFixturePerson(ctx, userId, personId);
     person = await ctx.db.get(personId);
 
     // Create default settings
