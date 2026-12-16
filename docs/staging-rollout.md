@@ -98,3 +98,38 @@ Local rehearsal command
 ```sh
 node --test scripts/staging-{rollout,readiness,backend-recovery}.test.mjs
 ```
+
+## Scheduled monitoring
+
+The staging monitor workflow runs its disposable rehearsal every six hours.
+The hosted job is disabled while the protected rollout and monitoring adapters
+are pending. The monitor reads the last trusted expected pair and configuration
+from the rollout ledger. The HTTP probe checks the immutable and aliased web
+identities, backend identity and health, public pages and the safe assertions
+shared with the rollout browser smoke. Monitoring uses no login, browser
+execution or provider mutations. It publishes no qualification credit.
+
+Wire `monitorStaging` to a trusted caller that supplies `probeStaging`, the
+workflow run ID and the following operations.
+
+- `withIdleRollout` acquires a nonblocking lease shared with rollout, recovery
+  and competing monitors, returning no snapshot if a deployment is active or
+  its provider outcome remains uncertain. Hold the lease through publication
+  and issue updates. A skipped check preserves existing health. Use separate
+  GitHub concurrency groups so a monitor cannot displace a queued rollout.
+- `publish` compares the trusted snapshot generation before recording sanitized
+  reasons and the run ID in the staging health ledger. Consumers only use
+  current-generation evidence from the protected writer. A failed publication
+  leaves the latest monitoring attempt unverified.
+- The separate issue writer looks up its open incidents by repository, trusted
+  bot identity and exact reason marker. It creates one actionable issue per
+  reason and closes it with a recovery run link after the complete probe passes.
+  Issue mutations must reconcile ambiguous writes and reuse the same recovery
+  marker on retries. Keep issue-write credentials out of the probe and any
+  candidate checkout. Exempt open incidents from automatic stale closure.
+
+A confirmed gateway outage on the immutable identity or public page can retry
+once. Ambiguous probe failures remain unhealthy without retry. The durable
+ledger, provider lease and trusted issue writer still need owner-approved
+integration and a non-production rehearsal with sanitized outage and recovery
+links before hosted monitoring can be enabled.

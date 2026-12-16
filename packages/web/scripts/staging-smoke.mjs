@@ -20,7 +20,7 @@ async function readJson(fetcher, url) {
   return response.json();
 }
 
-async function verifyConfiguration(pair, expected, fetcher) {
+export async function verifyConfiguration(pair, expected, fetcher) {
   const { alias, web } = pair;
   const policy = expected.smoke;
   if (
