@@ -119,7 +119,19 @@ try {
     case 'provision': {
       if (!isAbsolute(output ?? ''))
         throw new Error('Private output path required');
-      const privateResult = await lifecycle.provision(input);
+      let privateResult;
+      try {
+        privateResult = await lifecycle.provision(input);
+      } catch (error) {
+        result = {
+          status:
+            error.code === 'ISOLATION_UNVERIFIED'
+              ? 'isolation-unverified'
+              : 'provision-failed',
+        };
+        process.exitCode = 1;
+        break;
+      }
       result = { status: privateResult.status, runId: privateResult.runId };
       if (privateResult.status === 'ready') {
         try {
@@ -134,6 +146,9 @@ try {
       }
       break;
     }
+    case 'audit':
+      result = await lifecycle.audit(input);
+      break;
     case 'finish':
       result = await lifecycle.finish(input);
       break;
