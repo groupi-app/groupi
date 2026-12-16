@@ -10,9 +10,12 @@ Each job archives its immutable source, builds a production web bundle and
 creates a fresh SQLite Convex instance. During runtime, Docker gives the
 backend, web and Playwright a shared network namespace with loopback only. No
 ports are published and no credentials or Docker sockets are mounted from the
-runner. The Convex admin key is available to short-lived local provisioning
-and evidence containers. Web and Playwright receive temporary fixture
-credentials. A dedicated Playwright config excludes this feasibility journey
+runner. The reviewed supervisor script runs in a digest-pinned tool image. The
+candidate produces a JSON bundle using a placeholder credential. The supervisor
+supplies the real Convex admin key only for local provisioning and receipt
+checks. Web and Playwright receive temporary fixture credentials. A pull
+request can change the harness itself, so these receipts are insufficient as
+trusted release evidence. A dedicated Playwright config excludes this feasibility journey
 from the regular suite.
 
 Record five successful first-attempt Chromium dispatches before recording
@@ -59,3 +62,34 @@ Verify the contract locally with
 `node --test scripts/local-browser-proof/{receipt,suite-report}.test.mjs`.
 On Linux with Docker, run the suite from a committed source via
 `bash scripts/local-browser-proof/run.sh chromium normal suite`.
+
+### Failure diagnostics and temporary browser exceptions
+
+The browser workflow retains the first receipt and the reporter records each
+attempt as it ends. A recovered test is a flake, including when the job later
+fails a cleanup check. A confirmed Docker runner failure before candidate code
+runs receives one fresh runner. Investigate absent, ambiguous, or incomplete
+evidence before starting another attempt.
+
+CI publishes allowlisted receipt fields and fixed error categories. Test output,
+screenshots, traces, and video are disabled for routine CI. Controlled trace or
+post-auth screenshot collection requires a separate reviewed diagnostic session
+and manual redaction. Inspect the generated receipt for timings, isolation,
+delivery capture, cleanup, and per-case attempts. Passing receipts expire in
+seven days. Failing and flaky receipts expire in fourteen days.
+
+The default-branch issue writer uses first-attempt receipts from same-repository
+pushes to `test`. It groups recurring failures by case ID, browser, and the
+sanitized failure category (`failed` or `timedOut`). The first flake appears in
+the job summary, which also reports the advisory target below 1%. Two distinct
+runs in seven days open or reopen a single issue. Ten consecutive verified clean
+case results close it. Missing evidence breaks the clean streak.
+
+The code owner records an explicit approval in
+`.github/browser-exceptions.json` on the default branch before relying on it.
+Only reviewed product cases in `productCases` qualify. Each exception includes
+`caseId`, `browser`, `issue`, `owner`, `category`, `reason`,
+`alternativeCoverage`, `approvedAt`, and `expiresAt`. Record why alternate
+coverage is infeasible if needed. Expiry can be at most fourteen days from
+approval. Safety cases belong in `safetyCases` and cannot be excepted. Skips
+require an approval even when Playwright reports a successful exit.

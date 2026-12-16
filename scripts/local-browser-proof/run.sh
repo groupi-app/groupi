@@ -57,6 +57,9 @@ finish() {
       if ! admin cleanup-delivery "$prefix" >/dev/null 2>&1; then capture=false; fi
     fi
   fi
+  local backend_exit
+  backend_exit=$(docker inspect --format '{{.State.ExitCode}}' "$backend" 2>/dev/null) || backend_exit=null
+  [[ "$backend_exit" =~ ^[0-9]+$ ]] || backend_exit=null
   for name in "$browser_client" "$client" "$prefix-admin" "$web" "$backend" "$network"; do
     docker rm -fv "$name" >/dev/null 2>&1 || true
   done
@@ -68,13 +71,13 @@ finish() {
     discarded=true
   fi
   jq -n --arg revision "$revision" --arg browser "$browser" --arg scenario "$scenario" \
-    --arg status "$stage" --arg phase "$phase" --arg mode "$mode" --arg attempt "$prefix" \
+    --arg status "$stage" --arg phase "$phase" --argjson backendExitCode "$backend_exit" --arg mode "$mode" --arg attempt "$prefix" \
     --argjson inventory "$inventory" --argjson diagnosticOnly "$diagnostic" \
     --argjson preparationSeconds "$preparation" --argjson elapsedSeconds "$((SECONDS - started))" \
     --argjson injected "$injected" --argjson startupSeconds "$startup" --argjson isolated "$isolated" \
     --argjson captureVerified "$capture" --argjson fixtureRetired "$fixture" \
     --argjson discarded "$discarded" --argjson diskAvailableKiB "$(df -Pk . | awk 'NR==2{print $4}')" \
-    '{ $revision, $browser, $scenario, $status, $phase, $elapsedSeconds, $startupSeconds,
+    '{ $revision, $browser, $scenario, $status, $phase, $backendExitCode, $elapsedSeconds, $startupSeconds,
        $mode, $attempt, $diagnosticOnly, $inventory, $preparationSeconds,
        $isolated, $injected, $captureVerified, $fixtureRetired, $discarded, $diskAvailableKiB,
        releaseEligible: false }' > "$receipt"
@@ -137,13 +140,16 @@ ready() {
 }
 wait_ready() {
   until ready "$1"; do
+    if [[ -n ${2:-} ]]; then
+      [[ "$(docker inspect -f '{{.State.Running}}' "$2" 2>/dev/null)" == true ]] || return 1
+    fi
     ((SECONDS - boot_started < 600)) || return 1
     sleep 2
   done
 }
 
 phase=backend-readiness
-wait_ready http://127.0.0.1:3210/version
+wait_ready http://127.0.0.1:3210/version "$backend"
 
 phase=admin-key
 export CONVEX_SELF_HOSTED_ADMIN_KEY
@@ -176,7 +182,7 @@ admin environment "$prefix" "$expires" >/dev/null 2>&1
 phase=backend-push
 admin push < "$scratch/push.json" >/dev/null 2>&1
 phase=http-readiness
-wait_ready http://localhost:3211/api/v2/health
+wait_ready http://localhost:3211/api/v2/health "$backend"
 phase=capture-readiness
 admin run deliveryCapture/queries:proof "$run_args" 2>/dev/null |
   jq -e --arg run "$prefix" '.runId == $run and (.channels | sort) == ["discord","email","push","webhook"]' >/dev/null
@@ -189,8 +195,8 @@ runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FI
 docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" "$build" \
   pnpm --dir packages/web exec next start --hostname 127.0.0.1 >/dev/null
 phase=web-readiness
-wait_ready http://localhost:3000
-wait_ready http://localhost:3000/api/auth/get-session
+wait_ready http://localhost:3000 "$web"
+wait_ready http://localhost:3000/api/auth/get-session "$web"
 startup=$((SECONDS - boot_started))
 (( startup <= 600 ))
 
@@ -218,6 +224,8 @@ retire_fixtures() {
   for ((page_number=0; page_number<50; page_number++)); do
     page_args=$(jq -c --argjson cursor "$cursor" '. + {$cursor}' <<< "$run_args") || return
     page=$(admin run e2e/mutations:listFixtureRunAttempts "$page_args" 2>/dev/null) || return
+    jq -e '(.nextCursor == null or (.nextCursor | type) == "string") and
+      (.attempts | type == "array" and all(._id | type == "string"))' <<< "$page" >/dev/null || return
     while IFS= read -r fixture_id; do
       retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args") || return
       admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |
