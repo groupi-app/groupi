@@ -23,6 +23,7 @@ const __dirname = path.dirname(__filename);
 import {
   baseThemes,
   sharedTokens,
+  resolveThemePresentation,
   DEFAULT_LIGHT_THEME_ID,
   DEFAULT_DARK_THEME_ID,
 } from '@groupi/shared/design/themes';
@@ -352,7 +353,7 @@ function generateThemeBlock(): string {
 
 // Generate CSS variables for a theme
 function generateThemeVars(theme: BaseTheme, selector: string): string {
-  const tokens = theme.tokens;
+  const { tokens } = resolveThemePresentation(theme);
   const lines: string[] = [];
 
   lines.push(`${selector} {`);
