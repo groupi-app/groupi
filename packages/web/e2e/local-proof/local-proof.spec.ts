@@ -204,7 +204,9 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       console.log('GROUPI_PROOF_OBSERVER_TOKEN_FAILURE_' + failureSeen.TOKEN);
       if (marker.multipleHeaderSockets)
         console.log('GROUPI_PROOF_MULTIPLE_HEADER_SOCKETS');
-      console.log('GROUPI_PROOF_OBSERVER_ERROR_' + observerError());
+      const error = observerError();
+      console.log('GROUPI_PROOF_OBSERVER_ERROR_' + error.category);
+      console.log('GROUPI_PROOF_OBSERVER_SOURCE_' + error.source);
       console.log(
         'GROUPI_PROOF_OBSERVER_TITLE_' +
           (await classifyObserverTitle(

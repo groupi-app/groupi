@@ -30,6 +30,7 @@ const nextConfig = {
   // This reduces duplicate Convex function calls (queries, mutations, heartbeats)
   // StrictMode is useful for catching bugs but causes 2x the function calls
   reactStrictMode: false,
+  productionBrowserSourceMaps: process.env.GROUPI_PROOF_SOURCE_MAPS === '1',
   transpilePackages: ['@groupi/shared'],
   webpack: (config, { isServer }) => {
     if (!isServer) {
