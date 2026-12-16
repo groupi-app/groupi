@@ -9,6 +9,38 @@ function decode(payload: string | Buffer) {
   }
 }
 
+const queryLabels = new Map([
+  ['events/queries:getEventHeader', 'EVENT_HEADER'],
+  ['events/queries:getEventAttendeesData', 'EVENT_ATTENDEES'],
+  ['availability/queries:getEventAvailabilityData', 'EVENT_AVAILABILITY'],
+  ['posts/queries:getEventPostFeed', 'EVENT_POST_FEED'],
+  ['addons/queries:getAddonCompletionStatus', 'ADDON_COMPLETION'],
+  ['addons/queries:getEventAddons', 'EVENT_ADDONS'],
+  ['users/queries:getCurrentUserData', 'CURRENT_USER'],
+]);
+
+function queryFailureReason(message: unknown) {
+  if (typeof message !== 'string') return 'OTHER';
+  if (
+    /Authentication required|Unauthenticated|Not authenticated|not logged in/i.test(
+      message
+    )
+  )
+    return 'AUTH_REQUIRED';
+  if (/permission|access denied|not a member|forbidden/i.test(message))
+    return 'ACCESS_DENIED';
+  if (/Event not found/i.test(message)) return 'EVENT_NOT_FOUND';
+  if (/ArgumentValidationError|does not match validator/i.test(message))
+    return 'ARGUMENT_VALIDATION';
+  if (
+    /Read limit|too many bytes read|too many documents read|too many reads/i.test(
+      message
+    )
+  )
+    return 'READ_LIMIT';
+  return 'OTHER';
+}
+
 /** Observe only the expected local query and synthetic title values, in memory. */
 export function observeEventHeader(
   page: Page,
@@ -22,23 +54,34 @@ export function observeEventHeader(
   let initial = false;
   let firstUpdateAt: number | undefined;
   let headerSockets = 0;
+  const queryFailures = new Set<string>();
 
   page.on('websocket', socket => {
     if (new URL(socket.url()).origin !== 'ws://localhost:3210') return;
     connected = true;
-    const queryIds = new Set<number>();
+    const headerQueryIds = new Set<number>();
+    const queryLabelsById = new Map<number, string>();
     let socketSubscribed = false;
     socket.on('framesent', ({ payload }) => {
       const message = decode(payload);
       if (message?.type !== 'ModifyQuerySet') return;
       for (const item of message.modifications ?? []) {
-        if (item.type === 'Remove') queryIds.delete(item.queryId);
+        if (item.type === 'Remove') {
+          headerQueryIds.delete(item.queryId);
+          queryLabelsById.delete(item.queryId);
+        }
+        if (item.type === 'Add') {
+          queryLabelsById.set(
+            item.queryId,
+            queryLabels.get(item.udfPath) ?? 'OTHER_QUERY'
+          );
+        }
         if (
           item.type === 'Add' &&
           item.udfPath === 'events/queries:getEventHeader' &&
           item.args?.[0]?.eventId === eventId
         ) {
-          queryIds.add(item.queryId);
+          headerQueryIds.add(item.queryId);
           subscribed = true;
           if (!socketSubscribed) {
             socketSubscribed = true;
@@ -52,7 +95,15 @@ export function observeEventHeader(
       if (message?.type === 'AuthError') authError = true;
       if (message?.type !== 'Transition') return;
       for (const item of message.modifications ?? []) {
-        if (item.type !== 'QueryUpdated' || !queryIds.has(item.queryId))
+        if (item.type === 'QueryFailed' && queryFailures.size < 12) {
+          const label = queryLabelsById.get(item.queryId);
+          if (label) {
+            queryFailures.add(
+              label + '_' + queryFailureReason(item.errorMessage)
+            );
+          }
+        }
+        if (item.type !== 'QueryUpdated' || !headerQueryIds.has(item.queryId))
           continue;
         const title = item.value?.event?.title;
         if (title === originalTitle) initial = true;
@@ -76,6 +127,7 @@ export function observeEventHeader(
         : performance.now() - firstUpdateAt;
     return {
       state: socketState(),
+      queryFailures: [...queryFailures],
       authError,
       multipleHeaderSockets: headerSockets > 1,
       age:

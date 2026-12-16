@@ -1,7 +1,10 @@
 import type { Page } from '@playwright/test';
 import { EventEmitter } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
-import { observeObserverErrors } from '../e2e/local-proof/observe-event-header';
+import {
+  observeEventHeader,
+  observeObserverErrors,
+} from '../e2e/local-proof/observe-event-header';
 import { componentLogger } from './logger';
 
 afterEach(() => vi.restoreAllMocks());
@@ -40,3 +43,59 @@ it.each([
     expect(result()).toEqual({ category, source: 'UNRESOLVED' });
   }
 );
+
+it('reports only fixed query and reason labels for failed Convex socket queries', () => {
+  const emitter = new EventEmitter();
+  const result = observeEventHeader(
+    emitter as unknown as Page,
+    'fixture-event',
+    'Original fixture title',
+    'Updated fixture title'
+  );
+  const socket = Object.assign(new EventEmitter(), {
+    url: () => 'ws://localhost:3210/api/sync',
+  });
+  emitter.emit('websocket', socket);
+  socket.emit('framesent', {
+    payload: JSON.stringify({
+      type: 'ModifyQuerySet',
+      modifications: [
+        {
+          type: 'Add',
+          queryId: 1,
+          udfPath: 'events/queries:getEventAttendeesData',
+        },
+        { type: 'Add', queryId: 2, udfPath: 'private/fixture:unknown' },
+        {
+          type: 'Add',
+          queryId: 3,
+          udfPath: 'users/queries:getCurrentUserData',
+        },
+        { type: 'Remove', queryId: 3 },
+      ],
+    }),
+  });
+  socket.emit('framereceived', {
+    payload: JSON.stringify({
+      type: 'Transition',
+      modifications: [
+        {
+          type: 'QueryFailed',
+          queryId: 1,
+          errorMessage: 'Authentication required',
+        },
+        {
+          type: 'QueryFailed',
+          queryId: 2,
+          errorMessage: 'private fixture value',
+        },
+        { type: 'QueryFailed', queryId: 3, errorMessage: 'permission denied' },
+      ],
+    }),
+  });
+
+  expect(result().queryFailures).toEqual([
+    'EVENT_ATTENDEES_AUTH_REQUIRED',
+    'OTHER_QUERY_OTHER',
+  ]);
+});
