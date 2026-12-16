@@ -4,11 +4,26 @@ import { randomBytes } from 'node:crypto';
 
 let endpoint = 'setup';
 let status = 'unavailable';
-process.on('uncaughtException', () => {
+let startedAt = Date.now();
+process.on('uncaughtException', error => {
+  const reason =
+    error.name === 'TimeoutError'
+      ? 'timeout'
+      : error.name === 'TypeError'
+        ? 'transport'
+        : 'protocol';
   // Endpoint names are supervisor literals. Keep request and response data out
   // of CI logs, including arbitrary error text from Convex or candidate code.
   process.stderr.write(
-    'Local Convex admin failed: ' + endpoint + ' (' + status + ')\n'
+    'Local Convex admin failed: ' +
+      endpoint +
+      ' (' +
+      status +
+      ', ' +
+      reason +
+      ', ' +
+      Math.round((Date.now() - startedAt) / 1000) +
+      's)\n'
   );
   process.exitCode = 1;
 });
@@ -16,14 +31,19 @@ process.on('uncaughtException', () => {
 const key = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY;
 if (!key) throw new Error('Local admin authorization is missing');
 
-async function post(path, data, compressed = false) {
+async function post(
+  path,
+  data,
+  { compressed = false, timeoutMs = 30_000 } = {}
+) {
   endpoint = path;
   status = 'unavailable';
+  startedAt = Date.now();
   const json = JSON.stringify(data);
   const response = await fetch('http://127.0.0.1:3210' + path, {
     method: 'POST',
     redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: 'Convex ' + key,
       'Content-Type': 'application/json',
@@ -74,7 +94,7 @@ switch (operation) {
     const startPush = await post(
       '/api/deploy2/start_push',
       { ...bundle, adminKey: key },
-      true
+      { compressed: true, timeoutMs: 180_000 }
     );
     let status;
     do {
@@ -95,7 +115,7 @@ switch (operation) {
         dryRun: false,
         message: null,
       },
-      true
+      { compressed: true, timeoutMs: 180_000 }
     );
     break;
   }
