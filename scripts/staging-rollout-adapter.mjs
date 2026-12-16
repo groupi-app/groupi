@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rmdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { runStagingSmoke } from '../packages/web/scripts/staging-smoke.mjs';
 import { fullRevision } from './staging-rollout-source.mjs';
 
 const repository = 'groupi-app/groupi';
@@ -130,6 +131,8 @@ export function createStagingRolloutAdapter({
   authorizedPush,
   verifyMerge,
   verifyCandidate,
+  smokePolicy,
+  browserTypes,
 }) {
   if (typeof projectId !== 'string' || !/^prj_[a-zA-Z0-9]+$/.test(projectId)) {
     throw new Error('Review the staging project before using the adapter');
@@ -183,6 +186,14 @@ export function createStagingRolloutAdapter({
     cwd,
     projectId,
     currentTest,
+    smokePolicy,
+    smoke: (expected, { fetcher }) =>
+      runStagingSmoke(expected, browserTypes, {
+        fetcher,
+        // The coordinator already proved per-component source compatibility.
+        compatible: (web, backend) =>
+          web === expected.web && backend === expected.backend,
+      }),
     async withExclusiveRollout(action) {
       return ledger.withExclusiveRollout(async () => {
         active = true;

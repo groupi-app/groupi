@@ -59,3 +59,18 @@ test('ten clean executions close a tracked issue and interruptions cannot count'
     []
   );
 });
+
+test('continues a persisted clean streak after earlier artifacts expire', () => {
+  const statefulIssue = {
+    ...issue,
+    progress: { runId: 20, timestamp: now - 8 * day, clean: 9 },
+  };
+  const observation = run(21, 1, {
+    complete: true,
+    safetyVerified: true,
+    cases: { [caseId]: ['passed'] },
+  });
+  assert.deepEqual(flakeActions([observation], [statefulIssue], now), [
+    { action: 'close', number: 55 },
+  ]);
+});

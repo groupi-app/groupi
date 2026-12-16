@@ -27,7 +27,6 @@ jobs:
       BROWSER: ${{ inputs.browser }}
       PROOF_REVISION: ${{ inputs.revision }}
       PROOF_DIAGNOSTIC_ONLY: ${{ inputs.diagnostic-only && 'true' || 'false' }}
-      PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
     steps:
       - name: Download first-job receipt to check retry eligibility
         if: inputs.infrastructure-retry
@@ -75,11 +74,14 @@ jobs:
         if: steps.docker.outcome == 'success'
         id: browser
         continue-on-error: true
+        env:
+          PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
         run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" normal suite >/dev/null 2>&1
       - name: Validate and summarize safe browser diagnostics
         if: ${{ !cancelled() && steps.select.outputs.run == 'true' }}
         id: diagnostics
         env:
+          PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
           EXCEPTION_POLICY: trusted-exception-policy/.github/browser-exceptions.json
           RUN_OUTCOME: ${{ steps.browser.outcome }}
           RUNNER_PROBE: ${{ steps.docker.outcome }}
