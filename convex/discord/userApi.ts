@@ -1,3 +1,4 @@
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
 import { ProviderFailure } from './providerFailure';
 import type { ActionCtx } from '../_generated/server';
 import { authComponent, createAuth } from '../auth';
@@ -8,6 +9,8 @@ export async function fetchDiscordUserApi(
   accountId: string,
   path: '/users/@me' | '/users/@me/guilds'
 ): Promise<Response> {
+  if (deliveryCaptureConfig())
+    throw new Error('Discord OAuth unavailable in isolated runs');
   const { auth, headers } = await authComponent.getAuth(createAuth, ctx);
   // In our Better Auth version, accountId is Discord's user ID. Session headers
   // restrict the lookup to the authenticated user's linked accounts.
@@ -28,6 +31,8 @@ export async function joinDiscordGuild(
   authorize: () => Promise<boolean>,
   verifiedUserId?: string
 ): Promise<Response | null> {
+  if (deliveryCaptureConfig())
+    throw new Error('Discord OAuth unavailable in isolated runs');
   const { auth, headers } = verifiedUserId
     ? { auth: createAuth(ctx), headers: undefined }
     : await authComponent.getAuth(createAuth, ctx);
