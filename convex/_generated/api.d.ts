@@ -224,6 +224,8 @@ import type * as discordInteractions_signature from "../discordInteractions/sign
 import type * as discordInteractions_webhook from "../discordInteractions/webhook.js";
 import type * as discussion_integrations from "../discussion/integrations.js";
 import type * as discussion_rest from "../discussion/rest.js";
+import type * as e2e_historicalPresence from "../e2e/historicalPresence.js";
+import type * as e2e_historicalPresenceEvidence from "../e2e/historicalPresenceEvidence.js";
 import type * as e2e_mutations from "../e2e/mutations.js";
 import type * as email from "../email.js";
 import type * as emails_mutations from "../emails/mutations.js";
@@ -736,6 +738,8 @@ declare const fullApi: ApiFromModules<{
   "discordInteractions/webhook": typeof discordInteractions_webhook;
   "discussion/integrations": typeof discussion_integrations;
   "discussion/rest": typeof discussion_rest;
+  "e2e/historicalPresence": typeof e2e_historicalPresence;
+  "e2e/historicalPresenceEvidence": typeof e2e_historicalPresenceEvidence;
   "e2e/mutations": typeof e2e_mutations;
   email: typeof email;
   "emails/mutations": typeof emails_mutations;
