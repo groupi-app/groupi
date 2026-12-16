@@ -1,3 +1,5 @@
+import { recordFixtureContent } from '../e2e/ownership';
+
 import { requireCreationEligibility } from '../groupEvents/model';
 import {
   groupEventAccessForPerson,
@@ -346,6 +348,8 @@ export async function createEventForPerson(
     permissions: permissions,
     memberCount: 1,
   });
+
+  await recordFixtureContent(ctx, personId, { eventId });
 
   // Create the creator's membership as ORGANIZER
   const membershipId = await ctx.db.insert('memberships', {

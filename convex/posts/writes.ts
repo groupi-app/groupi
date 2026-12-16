@@ -1,3 +1,5 @@
+import { recordFixtureContent } from '../e2e/ownership';
+
 import { setRepliesDisabledForPerson } from './controls';
 import { purgeReply } from '../replies/writes';
 import { hasDiscussionText } from '../../packages/shared/src/utils/discussion-content';
@@ -77,6 +79,8 @@ export async function createPostForPerson(
     ...parent,
     membershipId: membership?.membership?._id,
   });
+
+  await recordFixtureContent(ctx, person._id, { postId });
 
   if (attachments.length > 0) {
     await createAttachmentsForParent(ctx, {
@@ -318,7 +322,7 @@ export async function purgePost(ctx: MutationCtx, postId: Id<'posts'>) {
     await ctx.db.delete(mute._id);
 
   // Delete the post
-  await ctx.db.delete(postId);
+  if (await ctx.db.get(postId)) await ctx.db.delete(postId);
 
   return { success: true };
 }
