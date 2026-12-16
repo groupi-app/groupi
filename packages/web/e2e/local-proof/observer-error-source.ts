@@ -36,12 +36,13 @@ export function observerErrorSource(stack: string | undefined) {
       const map = new SourceMap(JSON.parse(readFileSync(path, 'utf8')));
       const entry = map.findEntry(Number(line) - 1, Number(column) - 1);
       if (!('originalSource' in entry)) continue;
-      const module = modules.find(([, source]) =>
+      const sourceModule = modules.find(([, source]) =>
         entry.originalSource.includes(source)
       );
-      if (!module) continue;
-      if (module[1].startsWith('/node_modules/')) dependency ??= module[0];
-      else return module[0];
+      if (!sourceModule) continue;
+      if (sourceModule[1].startsWith('/node_modules/')) {
+        dependency ??= sourceModule[0];
+      } else return sourceModule[0];
     } catch {
       // Map absence or a frame outside a mapped module leaves it unresolved.
     }

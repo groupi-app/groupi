@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,8 +29,7 @@ export function OnboardingContent() {
   const redirectTo = getSafeInternalRedirect(searchParams.get('redirect'));
   const hostedInteraction = hostedInteractionId(redirectTo);
   const [username, setUsername] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [displayNameInitialized, setDisplayNameInitialized] = useState(false);
+  const [displayNameDraft, setDisplayNameDraft] = useState<string>();
   const [pronouns, setPronouns] = useState('');
   const [bio, setBio] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,13 +41,7 @@ export function OnboardingContent() {
   // Fetch current user to get OAuth name for default display name
   const currentUser = useQuery(api.auth.queries.getCurrentUser, {});
 
-  // Pre-populate display name from OAuth provider's name (Google/Discord)
-  useEffect(() => {
-    if (currentUser?.name && !displayNameInitialized) {
-      setDisplayName(currentUser.name);
-      setDisplayNameInitialized(true);
-    }
-  }, [currentUser, displayNameInitialized]);
+  const displayName = displayNameDraft ?? currentUser?.name ?? '';
 
   // Convex mutations
   const completeOnboarding = useMutation(
@@ -148,7 +141,7 @@ export function OnboardingContent() {
                       id='displayName'
                       type='text'
                       value={displayName}
-                      onChange={e => setDisplayName(e.target.value)}
+                      onChange={e => setDisplayNameDraft(e.target.value)}
                       placeholder='Your display name (optional)'
                       disabled={loading}
                     />
