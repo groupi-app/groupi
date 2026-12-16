@@ -135,10 +135,11 @@ timeout 20 docker run --rm "${sandbox[@]}" --name "$client" \
   "$supervisor_image" node --input-type=module -e "$(<scripts/local-browser-proof/egress.mjs)" >/dev/null 2>&1
 isolated=true
 
+stage=backend-failure
+phase=backend-start
 backend_cpu=()
 browser_cpu=()
 if [[ "$mode" == suite && ( "$browser" == webkit || "$browser" == mobile-safari ) ]]; then
-  phase=cpu-affinity
   affinity_script=$(<scripts/local-browser-proof/cpu-affinity.mjs)
   # Probe inside Docker because its Linux CPU IDs may differ from the client's.
   cpu_sets=$(timeout 10 docker exec "$network" node --input-type=module -e "$affinity_script"'
@@ -165,8 +166,6 @@ if [[ "$mode" == suite && ( "$browser" == webkit || "$browser" == mobile-safari 
   fi
 fi
 
-stage=backend-failure
-phase=backend-start
 # Favor Convex on the shared runner and limit active isolate threads to avoid
 # oversubscribing CPU during concurrent query invalidation.
 docker run -d --name "$backend" "${sandbox[@]}" "${backend_cpu[@]}" --cpu-shares 8192 \
