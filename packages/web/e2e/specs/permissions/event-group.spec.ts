@@ -172,7 +172,12 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
     testInfo.annotations.push({ type: 'suite-phase', description });
 
   phase('permissions-auth');
-  await owner.authenticate('/groups');
+  // Verify both fixture sessions on the established-user landing page before
+  // navigating to the private Group to check access.
+  await Promise.all([
+    owner.authenticate('/events'),
+    attendee.authenticate('/events'),
+  ]);
   const organizer = await owner.convexClient(fixtureAuthConfig(baseURL).api);
 
   phase('permissions-entities');
@@ -190,7 +195,7 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
   ).toBeVisible();
 
   phase('permissions-attendee-group');
-  await attendee.authenticate(group);
+  await attendee.page.goto(group, { waitUntil: 'domcontentloaded' });
   await expect(
     attendee.page.getByRole('alert').filter({ hasText: 'Group unavailable' })
   ).toBeVisible();
