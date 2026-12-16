@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { openLifecycle } from './lifecycle.mjs';
 import { makeProviders } from './providers.mjs';
 
-test('provider control planes attest the same revision and confirm removal', async () => {
+async function setup({ failPreflight = false } = {}) {
   const revision = 'c'.repeat(40);
   const backendUrl = 'https://disposable-123.convex.cloud';
   const webOrigin = 'https://disposable-abc.vercel.app';
@@ -66,7 +66,9 @@ test('provider control planes attest the same revision and confirm removal', asy
               },
             });
           case 'GET /v10/projects/prj_preview/env':
-            return Response.json({ envs: [] });
+            return failPreflight
+              ? new Response(null, { status: 503 })
+              : Response.json({ envs: [] });
           case 'POST /v1/projects/123/create_deployment':
             assert.equal(body.type, 'preview');
             backend = {
@@ -189,14 +191,39 @@ test('provider control planes attest the same revision and confirm removal', asy
       },
     }),
   });
-  const admitted = await lifecycle.admit({
+  const claim = {
     id: 'trusted-claim',
     revision,
     kind: 'candidate',
-  });
+  };
+  return {
+    lifecycle,
+    claim,
+    backendUrl,
+    webOrigin,
+    getEnvironment: () => environment,
+    getWebFixtureKey: () => webFixtureKey,
+    expireBackend: () => {
+      backend = undefined;
+    },
+  };
+}
+
+test('provider control planes attest the same revision and confirm removal', async t => {
+  const {
+    lifecycle,
+    claim,
+    backendUrl,
+    webOrigin,
+    getEnvironment,
+    getWebFixtureKey,
+  } = await setup();
+  t.after(() => lifecycle.close());
+  const admitted = await lifecycle.admit(claim);
   const ready = await lifecycle.provision(admitted.runId);
+  const environment = getEnvironment();
   assert.equal(ready.credentials.fixtureKey, environment.E2E_FIXTURE_KEY);
-  assert.equal(ready.credentials.fixtureKey, webFixtureKey);
+  assert.equal(ready.credentials.fixtureKey, getWebFixtureKey());
   assert.equal(ready.webOrigin, webOrigin);
   assert.equal(ready.backendUrl, backendUrl);
   assert.equal(environment.GROUPI_TEST_DELIVERY_MODE, 'capture');
@@ -207,5 +234,29 @@ test('provider control planes attest the same revision and confirm removal', asy
   });
   assert.equal((await lifecycle.finish(admitted.runId)).status, 'confirmed');
   await assert.rejects(lifecycle.audit(admitted.runId), /Preview lease ended/);
-  lifecycle.close();
+});
+
+test('repeated Vercel preflight failures release the preview slots', async t => {
+  const { lifecycle, claim } = await setup({ failPreflight: true });
+  t.after(() => lifecycle.close());
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { runId } = await lifecycle.admit({
+      ...claim,
+      id: 'preflight-' + attempt,
+    });
+    await assert.rejects(
+      lifecycle.provision(runId),
+      /Preview provisioning failed$/
+    );
+    assert.equal((await lifecycle.finish(runId)).status, 'confirmed');
+  }
+});
+
+test('a provider-expired Convex preview still allows Vercel retirement', async t => {
+  const { lifecycle, claim, expireBackend } = await setup();
+  t.after(() => lifecycle.close());
+  const { runId } = await lifecycle.admit(claim);
+  assert.equal((await lifecycle.provision(runId)).status, 'ready');
+  expireBackend();
+  assert.equal((await lifecycle.finish(runId)).status, 'confirmed');
 });

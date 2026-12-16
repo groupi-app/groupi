@@ -148,6 +148,7 @@ export function openLifecycle({ database, adapter, projects, now = Date.now }) {
     if (!started) return { runId, status: 'queued' };
 
     try {
+      await adapter.preflight?.();
       const run = active(runId);
       db.prepare('UPDATE runs SET backendPending = 1 WHERE runId = ?').run(
         runId
