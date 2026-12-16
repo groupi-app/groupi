@@ -67,8 +67,9 @@ finish() {
 trap finish EXIT
 trap 'stage=cancelled; exit 130' INT TERM
 
-# Only the immutable Git tree enters the build context.
-git archive "$revision" | tar -x -C "$scratch"
+# The scratch directory remains private. Inside it, preserve read access for
+# the unprivileged user in the candidate image.
+(umask 022; git archive "$revision" | tar -x --no-same-permissions -C "$scratch")
 phase=build
 docker build -f "$scratch/scripts/local-browser-proof/Dockerfile" -t "$build" "$scratch" >/dev/null 2>&1
 backend_image=ghcr.io/convex/convex-backend@sha256:3f80ac31cae019a7bf7cd638bf4c2b046e3f0f1038fe673c1e7679c1a43577f7
