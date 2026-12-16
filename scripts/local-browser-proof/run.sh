@@ -148,31 +148,69 @@ wait_ready http://localhost:3000
 wait_ready http://localhost:3000/api/auth/get-session
 startup=$((SECONDS - boot_started))
 
-case "$scenario" in
-  backend-failure) docker stop -t 2 "$backend" >/dev/null; injected=true ;;
-  cancelled) injected=true; kill -TERM "$$" ;;
-esac
-
-proof_code=0
-proof_output=$(runtime "${runtime_env[@]}" -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" \
-  --shm-size 1g "$build" pnpm --dir packages/web exec playwright test \
-  --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
-  awk '$0 == "GROUPI_PROOF_FIXTURE_RETIRED" || $0 == "GROUPI_PROOF_INJECTED"') || proof_code=$?
-if [[ "$proof_output" == *GROUPI_PROOF_INJECTED* && "$scenario" == application-failure ]]; then
-  injected=true
-fi
-if [[ "$proof_output" == *GROUPI_PROOF_FIXTURE_RETIRED* ]]; then
-  if fixture_id=$(admin run e2e/mutations:listFixtureRunAttempts "$run_args" 2>/dev/null |
-    jq -er 'select((.attempts | length) == 1) | .attempts[0]._id'); then
-    retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args")
-    if admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |
-      jq -e --arg run "$prefix" '.success == true and .runId == $run and (.retiredAt | type) == "number"' >/dev/null; then
-      fixture=true
+retire_fixtures() {
+  local cursor=null page page_args fixture_id retire_args page_number total=0
+  for ((page_number=0; page_number<50; page_number++)); do
+    page_args=$(jq -c --argjson cursor "$cursor" '. + {$cursor}' <<< "$run_args") || return
+    page=$(admin run e2e/mutations:listFixtureRunAttempts "$page_args" 2>/dev/null) || return
+    while IFS= read -r fixture_id; do
+      retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args") || return
+      admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |
+        jq -e --arg run "$prefix" '.success == true and .runId == $run and (.retiredAt | type) == "number"' >/dev/null || return
+      total=$((total + 1))
+    done < <(jq -r '.attempts[]._id' <<< "$page")
+    cursor=$(jq -c '.nextCursor' <<< "$page") || return
+    if [[ "$cursor" == null ]]; then
+      ((total > 0))
+      return
     fi
+  done
+  return 1
+}
+
+run_browser() {
+  docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" \
+    -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" --shm-size 1g "$build" \
+    pnpm --dir packages/web exec playwright test \
+    --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
+    awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE)$/ {print; fflush()}'
+}
+
+proof_log="$scratch/proof-markers"
+run_browser > "$proof_log" &
+proof_pid=$!
+if [[ "$scenario" == backend-failure || "$scenario" == cancelled ]]; then
+  drill_started=$SECONDS
+  until grep -qx GROUPI_PROOF_READY_FOR_DRILL "$proof_log"; do
+    kill -0 "$proof_pid" 2>/dev/null && (( SECONDS - drill_started < 120 )) || exit 1
+    sleep 1
+  done
+  admin run e2e/mutations:listFixtureRunAttempts "$run_args" 2>/dev/null |
+    jq -e '(.attempts | length) > 0' >/dev/null
+  if [[ "$scenario" == backend-failure ]]; then
+    docker stop -t 2 "$backend" >/dev/null
+  else
+    docker stop -t 2 "$browser_client" >/dev/null
+    wait "$proof_pid" || true
+    if retire_fixtures; then fixture=true; fi
+    injected=true
+    kill -TERM "$$"
   fi
 fi
+
+proof_code=0
+wait "$proof_pid" || proof_code=$?
+if grep -qx GROUPI_PROOF_INJECTED "$proof_log" && [[ "$scenario" == application-failure ]]; then
+  injected=true
+fi
+if grep -qx GROUPI_PROOF_FIXTURE_RETIRED "$proof_log" && retire_fixtures; then
+  fixture=true
+fi
 if (( proof_code != 0 )); then
-  if ! ready http://localhost:3210/version || ! ready http://localhost:3211/api/v2/health; then
+  if grep -qx GROUPI_PROOF_OBSERVED_BACKEND_OUTAGE "$proof_log" && [[ "$scenario" == backend-failure ]]; then
+    stage=backend-failure
+    injected=true
+  elif ! ready http://localhost:3210/version || ! ready http://localhost:3211/api/v2/health; then
     stage=backend-failure
   fi
   exit 1
@@ -180,8 +218,15 @@ fi
 
 stage=capture-failure
 list_args=$(jq -c '. + {paginationOpts:{cursor:null,numItems:20}}' <<< "$run_args")
-admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
-  jq -e --arg run "$prefix" '.isDone and any(.page[]; .runId == $run and .channel == "email" and .recipient == "local-proof@test.groupi.gg")' >/dev/null
+capture_started=$SECONDS
+until admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
+  jq -e --arg run "$prefix" '
+    .isDone and ([.page[] | select(.runId == $run and .channel == "email") | .recipient] |
+    index("local-proof@test.groupi.gg") != null and index("local-proof-invite@test.groupi.gg") != null)
+  ' >/dev/null; do
+  ((SECONDS - capture_started < 20)) || exit 1
+  sleep 1
+done
 capture=true
 admin run deliveryCapture/mutations:retire "$run_args" 2>/dev/null |
   jq -e '.complete == true' >/dev/null
