@@ -1,0 +1,68 @@
+name: Local browser feasibility proof
+
+on:
+  pull_request:
+    branches: [test]
+    paths:
+      - '.github/workflows/local-browser-proof.yml'
+      - 'scripts/local-browser-proof/**'
+      - 'packages/web/e2e/local-proof/**'
+  workflow_dispatch:
+    inputs:
+      browsers:
+        type: choice
+        options:
+          - chromium
+          - desktop
+        default: chromium
+      scenario:
+        type: choice
+        options:
+          - normal
+          - application-failure
+          - backend-failure
+          - cancelled
+        default: normal
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Local proof / ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(inputs.browsers == 'desktop' && '["chromium","firefox","webkit"]' || '["chromium"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise immutable source and verify receipt
+        env:
+          BROWSER: ${{ matrix.browser }}
+          SCENARIO: ${{ inputs.scenario || 'normal' }}
+          PROOF_RECEIPT: ${{ runner.temp }}/groupi-proof.json
+        run: |
+          result=0
+          timeout --signal=TERM --kill-after=30s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" "$SCENARIO" || result=$?
+          if [[ "$SCENARIO" == normal ]]; then
+            exit "$result"
+          fi
+          test "$result" -ne 0
+          jq -e --arg scenario "$SCENARIO" --arg revision "$GITHUB_SHA" '
+            .scenario == $scenario and .status == $scenario and
+            .revision == $revision and .isolated == true and
+            .injected == true and .discarded == true and .releaseEligible == false and
+            (if $scenario == "application-failure" then .fixtureRetired else true end)
+          ' "$PROOF_RECEIPT" >/dev/null
+      - name: Retain sanitized proof receipt
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: local-proof-${{ matrix.browser }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/groupi-proof.json
+          if-no-files-found: error
+          retention-days: ${{ inputs.scenario && inputs.scenario != 'normal' && 14 || 7 }}
