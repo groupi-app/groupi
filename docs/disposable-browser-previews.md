@@ -135,6 +135,8 @@ failed or interrupted observation leaves a durable record in
 qualification conservatively, and the independent sweep still retires the
 resources. Keep the state directory and its SQLite database across runner replacement.
 
+Start the trusted-harness rollout with a fresh observations ledger. Keep any
+older observation reports for diagnosis outside the qualification history.
 The workflow publishes only the structured JSON report and a GitHub job summary.
 Private Playwright output is discarded when the coordinator exits. The runner's
 temporary filesystem must be private and should be cleaned by the host following

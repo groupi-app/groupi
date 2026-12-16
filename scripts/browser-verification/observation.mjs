@@ -12,14 +12,14 @@ export function admitEvent({
   dispatchId,
   ref,
   isTrustedRevision,
+  isRecorded = () => false,
 }) {
   if (name === 'deployment_status') {
     const { deployment, deployment_status: status } = payload;
     if (
       !positiveInteger(deployment?.id) ||
       !shaPattern.test(deployment.sha) ||
-      deployment.sha !== stagingSha ||
-      !['test', 'refs/heads/test', stagingSha].includes(deployment.ref) ||
+      !['test', 'refs/heads/test', deployment.sha].includes(deployment.ref) ||
       deployment.production_environment !== false ||
       status?.state !== 'success' ||
       status.environment_url !== 'https://test.groupi.gg' ||
@@ -28,26 +28,27 @@ export function admitEvent({
       status.creator?.id !== deployment.creator.id
     )
       return null;
-    return {
+    const claim = {
       id: 'staging-' + deployment.id,
       revision: deployment.sha,
       kind: 'staging',
       generation: deployment.id,
     };
+    return deployment.sha === stagingSha || isRecorded(claim) ? claim : null;
   }
   if (
     name !== 'workflow_dispatch' ||
     ref !== 'refs/heads/main' ||
-    !isTrustedRevision ||
     !/^\d{1,20}$/.test(dispatchId ?? '') ||
     !shaPattern.test(payload.inputs?.revision ?? '')
   )
     return null;
-  return {
+  const claim = {
     id: 'candidate-' + dispatchId,
     revision: payload.inputs.revision,
     kind: 'candidate',
   };
+  return isTrustedRevision || isRecorded(claim) ? claim : null;
 }
 
 const retryStatuses = new Set([

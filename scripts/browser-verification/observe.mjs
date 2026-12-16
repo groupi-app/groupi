@@ -387,15 +387,16 @@ try {
   const payload = JSON.parse(
     readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')
   );
-  const claim = admitEvent({
+  const event = {
     name: process.env.GITHUB_EVENT_NAME,
     payload,
-    stagingSha: git(['rev-parse', 'refs/remotes/origin/test']),
     deploymentActor: process.env.GROUPI_STAGING_DEPLOYMENT_ACTOR_ID,
     dispatchId: process.env.GITHUB_RUN_ID,
     ref: process.env.GITHUB_REF,
-    isTrustedRevision: isTrustedRevision(payload.inputs?.revision),
-  });
+  };
+  // Apply the trigger's fixed scope before opening state. An exact durable
+  // duplicate can be replayed even when the protected branch has advanced.
+  const claim = admitEvent({ ...event, isRecorded: () => true });
   if (!claim) {
     summary(
       'This event is outside the trusted staging or release candidate scope.'
@@ -426,7 +427,25 @@ try {
           runId TEXT, status TEXT, report TEXT
         );
       `);
-      await observe(claim, config, db);
+      const recorded = db
+        .prepare('SELECT kind, revision FROM observations WHERE id = ?')
+        .get(claim.id);
+      const admitted = admitEvent({
+        ...event,
+        stagingSha:
+          claim.kind === 'staging'
+            ? git(['rev-parse', 'refs/remotes/origin/test'])
+            : undefined,
+        isTrustedRevision:
+          claim.kind === 'candidate' && isTrustedRevision(claim.revision),
+        isRecorded: () =>
+          recorded?.kind === claim.kind && recorded.revision === claim.revision,
+      });
+      if (admitted) await observe(admitted, config, db);
+      else
+        summary(
+          'This revision is outside the current trusted staging or release candidate scope.'
+        );
     } finally {
       db.close();
     }

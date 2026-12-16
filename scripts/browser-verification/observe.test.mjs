@@ -20,7 +20,7 @@ test('a duplicate request replays its original receipt and failure status; pendi
   const event = join(directory, 'event.json');
   const config = join(directory, 'config.json');
   const summary = join(directory, 'summary.md');
-  writeFileSync(join(directory, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  writeFileSync(join(directory, 'git'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
   writeFileSync(event, JSON.stringify({ inputs: { revision } }));
   writeFileSync(
     config,
