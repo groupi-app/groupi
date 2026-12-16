@@ -56,3 +56,46 @@ test('shows an honest receipt and missing independent safety evidence separately
   assert.match(report, /receipt expired/);
   assert.doesNotMatch(report, /untrusted \[link\]|assessment: reset/);
 });
+
+test('recognizes a handled Docker failure from the job marker and keeps it advisory', () => {
+  const attempt = {
+    jobConclusion: 'success',
+    jobSteps: [
+      {
+        name: 'Record hosted Docker runner unavailable',
+        conclusion: 'success',
+      },
+    ],
+    receipt: {
+      revision,
+      browser: 'chromium',
+      scenario: 'normal',
+      status: 'runner-unavailable',
+      phase: 'runner-probe',
+      mode: 'suite',
+      attempt: 'groupi-proof-' + '0'.repeat(20),
+      releaseEligible: false,
+      inventory: { status: 'incomplete', expectedCases: [], cases: {} },
+      diagnosticOnly: true,
+      injected: false,
+      isolated: false,
+      captureVerified: false,
+      fixtureRetired: false,
+      discarded: true,
+      elapsedSeconds: 0,
+      startupSeconds: 0,
+      preparationSeconds: 0,
+      diskAvailableKiB: 0,
+    },
+  };
+  const input = {
+    revision,
+    tree: revision,
+    currentRevision: revision,
+    browserRun: { id: 22 },
+    browsers: { chromium: [attempt] },
+  };
+  assert.match(renderAdvisoryReport(input), /runner unavailable/);
+  attempt.jobSteps[0].conclusion = 'skipped';
+  assert.doesNotMatch(renderAdvisoryReport(input), /runner unavailable/);
+});
