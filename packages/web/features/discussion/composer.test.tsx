@@ -26,8 +26,8 @@ vi.mock('next/dynamic', () => ({
       );
     },
 }));
-vi.mock('@/hooks/use-invite-list-navigation-guard', () => ({
-  useInviteListNavigationGuard: () => undefined,
+vi.mock('@/hooks/use-unsaved-editor-navigation', () => ({
+  useUnsavedEditorNavigation: () => undefined,
 }));
 vi.mock('@/hooks/convex/use-file-upload', () => ({
   useAttachments: () => ({

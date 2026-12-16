@@ -54,7 +54,7 @@ export function tokensToCssVars(
   overrides?: ThemeTokenOverrides
 ): Record<string, string> {
   const presentation = resolveThemePresentation(base, overrides);
-  const { tokens } = presentation;
+  const { tokens, nativeSurfaceForegrounds } = presentation;
   const vars: Record<string, string> = {
     '--color-primary': overrides?.brand?.primary ?? tokens.brand.primary,
     '--color-primary-hover': tokens.brand.primaryHover,
@@ -64,17 +64,15 @@ export function tokensToCssVars(
     '--color-accent': tokens.legacy.accent,
     '--color-accent-foreground': tokens.legacy.accentForeground,
     '--color-background': overrides?.background?.page ?? tokens.background.page,
-    '--color-foreground': overrides?.text?.primary ?? tokens.text.primary,
+    '--color-foreground': tokens.text.primary,
     '--color-card': overrides?.background?.surface ?? tokens.background.surface,
-    '--color-card-foreground': overrides?.text?.primary ?? tokens.text.primary,
+    '--color-card-foreground': nativeSurfaceForegrounds.card,
     '--color-popover':
       overrides?.background?.elevated ?? tokens.background.elevated,
-    '--color-popover-foreground':
-      overrides?.text?.primary ?? tokens.text.primary,
+    '--color-popover-foreground': nativeSurfaceForegrounds.popover,
     '--color-muted':
       overrides?.background?.sunken ?? tokens.background.interactive,
-    '--color-muted-foreground':
-      overrides?.text?.muted ?? tokens.text.muted ?? tokens.text.secondary,
+    '--color-muted-foreground': nativeSurfaceForegrounds.muted,
     '--color-bg-surface':
       overrides?.background?.surface ?? tokens.background.surface,
     '--color-bg-elevated':
@@ -94,8 +92,7 @@ export function tokensToCssVars(
     '--color-destructive': overrides?.status?.error ?? tokens.background.error,
     '--color-destructive-foreground':
       tokens.text.onPrimary ?? 'hsl(0, 0%, 100%)',
-    '--color-text-secondary':
-      overrides?.text?.secondary ?? tokens.text.secondary,
+    '--color-text-secondary': tokens.text.secondary,
     '--color-text-tertiary': tokens.text.tertiary,
     '--color-text-success': tokens.text.success,
     '--color-text-warning': tokens.text.warning,

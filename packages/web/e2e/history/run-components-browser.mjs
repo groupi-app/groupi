@@ -11,7 +11,12 @@ const webRoot = fileURLToPath(new URL('../../', import.meta.url));
 const outputRoot = join(webRoot, 'test-results/history');
 await mkdir(outputRoot, { recursive: true });
 const require = createRequire(join(webRoot, 'package.json'));
-const { chromium, expect } = require('@playwright/test');
+const { chromium, firefox, webkit, expect } = require('@playwright/test');
+const browserName = process.env.HISTORY_BROWSER || 'chromium';
+const browserType = { chromium, firefox, webkit }[browserName];
+const nativeHistory = process.argv.includes('--native-history');
+const backOnly = process.argv.includes('--back-only');
+const staleNavigation = process.argv.includes('--stale-navigation');
 const AxeBuilder = require('@axe-core/playwright').default;
 const esbuild = createRequire(require.resolve('vitest/package.json'))(
   'esbuild'
@@ -29,21 +34,23 @@ const bootstrapRegression = process.argv.includes('--bootstrap-regression');
 const unknownDiscard = process.argv.includes('--unknown-discard');
 const headFixture =
   bootstrapHistory || bootstrapGap || bootstrapRegression || unknownDiscard;
-const outputStem = responsive
-  ? 'verification-components-responsive'
-  : unknownDiscard
-    ? 'verification-components-unknown-discard-green'
-    : bootstrapGap
-      ? 'verification-components-bootstrap-gap'
-      : bootstrapRegression
-        ? legacyHistory
-          ? 'verification-components-bootstrap-legacy'
-          : 'verification-components-bootstrap-main'
-        : bootstrapHistory
-          ? 'verification-components-bootstrap'
-          : legacyHistory
-            ? 'verification-components-legacy-history'
-            : 'verification-components-browser';
+const outputStem = backOnly
+  ? `verification-indexed-back-${browserName}-${staleNavigation ? 'stale' : nativeHistory ? 'default' : 'fallback'}`
+  : responsive
+    ? 'verification-components-responsive'
+    : unknownDiscard
+      ? 'verification-components-unknown-discard-green'
+      : bootstrapGap
+        ? 'verification-components-bootstrap-gap'
+        : bootstrapRegression
+          ? legacyHistory
+            ? 'verification-components-bootstrap-legacy'
+            : 'verification-components-bootstrap-main'
+          : bootstrapHistory
+            ? 'verification-components-bootstrap'
+            : legacyHistory
+              ? 'verification-components-legacy-history'
+              : 'verification-components-browser';
 const evidence = {
   fixture: responsive
     ? 'Actual production UnifiedInviteDialog and add-on BuilderPage with application CSS; isolated Convex and Next boundaries'
@@ -118,6 +125,64 @@ if (headFixture) {
     bootstrapHistory || bootstrapGap || unknownDiscard
       ? 'Actual installed Next AppRouter onPopState function extracted from app-router.js and mounted before the active component guard; real location.reload, isolated startTransition and traversal recorder. Full Next routing/store/SSR is not mounted.'
       : 'Production head bootstrap mounted; standard isolated Next router/link boundary retained for these component regressions. Installed Next onPopState is not mounted in this mode.';
+}
+async function inspectIndexedBack(page) {
+  evidence.currentStep = 'Settings indexed browser Back guard';
+  await page.evaluate(() => {
+    history.pushState({ fixture: 'before' }, '', '/before');
+    history.pushState({ fixture: 'settings' }, '', '/settings/invite-lists');
+  });
+  if (staleNavigation) {
+    await page.evaluate(() => {
+      const index = window.navigation?.currentEntry?.index ?? 2;
+      Object.defineProperty(window, 'navigation', {
+        configurable: true,
+        value: { currentEntry: { index } },
+      });
+    });
+  }
+  await page
+    .getByRole('button', { name: 'Create invite list', exact: true })
+    .click();
+  const name = page.getByLabel('List name', { exact: true });
+  await name.fill('Browser Back draft');
+  await name.evaluate(input => input.setSelectionRange(2, 8));
+  const length = await page.evaluate(() => history.length);
+  evidence.navigationAPI = await page.evaluate(() => !!window.navigation);
+  await page.evaluate(() => history.back());
+  await expect(
+    page.getByRole('heading', { name: 'Discard this invite list?' })
+  ).toBeFocused();
+  await expect.poll(() => page.url()).toBe(`${origin}/settings/invite-lists`);
+  await page.getByRole('button', { name: 'Keep Editing', exact: true }).click();
+  await settleFocusWork(page);
+  await expect(page.getByLabel('List name', { exact: true })).toHaveValue(
+    'Browser Back draft'
+  );
+  await expect(page.getByLabel('List name', { exact: true })).toBeFocused();
+  expect(
+    await name.evaluate(input => [input.selectionStart, input.selectionEnd])
+  ).toEqual([2, 8]);
+  await page.evaluate(() => history.back());
+  await expect(
+    page.getByRole('heading', { name: 'Discard this invite list?' })
+  ).toBeFocused();
+  await expect.poll(() => page.url()).toBe(`${origin}/settings/invite-lists`);
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await settleFocusWork(page);
+  await expect.poll(() => page.url()).toBe(`${origin}/before`);
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  await expect(name).toHaveCount(0);
+  await page.evaluate(() => history.forward());
+  await expect.poll(() => page.url()).toBe(`${origin}/settings/invite-lists`);
+  await page
+    .getByRole('button', { name: 'Create invite list', exact: true })
+    .click();
+  await expect(name).toHaveValue('');
+  await expect(name).toBeFocused();
+  evidence.assertions.push(
+    'Actual Settings guard restores indexed Back URL before decision; Keep restores draft/input focus; a second Back+Discard resumes exact /before URL (Next unmount boundary remains mocked)'
+  );
 }
 async function settleFocusWork(page) {
   await page.evaluate(
@@ -1076,7 +1141,7 @@ const html =
   bootstrapHistory || bootstrapGap || unknownDiscard
     ? `<!doctype html><html lang="en"><head><title>Head bootstrap fixture</title><link rel="stylesheet" href="/fixture.css"><script>${bootstrapText}</script><script>window.fixtureBootstrapDefer=true;window.fixtureBootstrapReady=true;window.fixtureHeadPush=history.pushState;window.fixtureHeadReplace=history.replaceState;window.fixtureBubblingClicks=0;document.addEventListener('click',()=>window.fixtureBubblingClicks++);</script></head><body><a href="#profile">Profile early anchor</a><a href="#members">Members early anchor</a><section id="profile"><h2>Profile docs section</h2></section><section id="members"><h2>Members docs section</h2></section><div id="root"></div></body></html>`
     : `<!doctype html><html lang="en"><head><title>Actual Invite List component fixture</title><link rel="stylesheet" href="/fixture.css">${bootstrapRegression ? `<script>${bootstrapText}</script>` : ''}</head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`;
-const browser = await chromium.launch({
+const browser = await browserType.launch({
   channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
   headless: true,
 });
@@ -1105,12 +1170,13 @@ try {
     });
   });
   page = await context.newPage();
-  await page.addInitScript(() =>
-    Object.defineProperty(window, 'navigation', {
-      value: undefined,
-      configurable: true,
-    })
-  );
+  if (!nativeHistory)
+    await page.addInitScript(() =>
+      Object.defineProperty(window, 'navigation', {
+        value: undefined,
+        configurable: true,
+      })
+    );
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => evidence.errors.push(error.message));
   const auditNames = async step => {
@@ -1140,7 +1206,13 @@ try {
     });
     expect(audit.violations).toEqual([]);
   };
-  if (responsive) {
+  if (backOnly) {
+    await page.goto(`${origin}/settings/invite-lists`);
+    await expect(
+      page.getByRole('button', { name: 'Create invite list', exact: true })
+    ).toBeVisible();
+    await inspectIndexedBack(page);
+  } else if (responsive) {
     await inspectResponsive(page);
   } else if (unknownDiscard) {
     await inspectUnknownDiscard(page);
@@ -1186,42 +1258,7 @@ try {
       'Settings create entry focus; dirty Escape same-flow heading focus; Keep restores input focus/draft; Discard restores collection opener focus'
     );
 
-    evidence.currentStep =
-      'Settings indexed browser Back guard without Navigation API';
-    await page.evaluate(() => {
-      history.pushState({ fixture: 'before' }, '', '/before');
-      history.pushState({ fixture: 'settings' }, '', '/settings/invite-lists');
-    });
-    await page
-      .getByRole('button', { name: 'Create invite list', exact: true })
-      .click();
-    await page
-      .getByLabel('List name', { exact: true })
-      .fill('Browser Back draft');
-    await page.evaluate(() => history.back());
-    await expect(
-      page.getByRole('heading', { name: 'Discard this invite list?' })
-    ).toBeFocused();
-    await expect.poll(() => page.url()).toBe(`${origin}/settings/invite-lists`);
-    await page
-      .getByRole('button', { name: 'Keep Editing', exact: true })
-      .click();
-    await settleFocusWork(page);
-    await expect(page.getByLabel('List name', { exact: true })).toHaveValue(
-      'Browser Back draft'
-    );
-    await expect(page.getByLabel('List name', { exact: true })).toBeFocused();
-    await page.evaluate(() => history.back());
-    await expect(
-      page.getByRole('heading', { name: 'Discard this invite list?' })
-    ).toBeFocused();
-    await expect.poll(() => page.url()).toBe(`${origin}/settings/invite-lists`);
-    await page.getByRole('button', { name: 'Discard', exact: true }).click();
-    await settleFocusWork(page);
-    await expect.poll(() => page.url()).toBe(`${origin}/before`);
-    evidence.assertions.push(
-      'Actual Settings guard with Navigation API disabled restores indexed Back URL before decision; Keep restores draft/input focus; a second Back+Discard resumes exact /before URL (Next unmount boundary remains mocked)'
-    );
+    await inspectIndexedBack(page);
 
     await page.evaluate(() => window.componentFixture.mount('invite'));
     await page.getByRole('button', { name: 'Open invitation fixture' }).click();
@@ -1328,6 +1365,51 @@ try {
     }
     evidence.assertions.push(
       'Actual Radix dialog dirty inline Escape/outside/Close stay in one dialog; Keep preserves draft and restores focus; Discard restores parent opener'
+    );
+    for (const [direction, destination] of [
+      ['back', '/before-inline-edit'],
+      ['forward', '/after-inline-edit'],
+    ]) {
+      evidence.currentStep = `Inline history ${direction} reaches ${destination}`;
+      await page.evaluate(
+        ({ direction, destination }) => {
+          if (direction === 'back') {
+            history.pushState({}, '', destination);
+            history.pushState({}, '', '/event/inline-draft');
+          } else {
+            history.pushState({}, '', '/event/inline-draft');
+            history.pushState({}, '', destination);
+            history.back();
+          }
+        },
+        { direction, destination }
+      );
+      await expect
+        .poll(() => page.evaluate(() => location.href))
+        .toBe(`${origin}/event/inline-draft`);
+      await page
+        .getByRole('button', { name: 'Create invite list', exact: true })
+        .click();
+      await page
+        .getByLabel('List name', { exact: true })
+        .fill('Inline navigation draft');
+      await page.evaluate(direction => history[direction](), direction);
+      await expect(
+        page.getByRole('heading', { name: 'Discard this invite list?' })
+      ).toBeFocused();
+      await expect
+        .poll(() => page.evaluate(() => location.href))
+        .toBe(`${origin}/event/inline-draft`);
+      await page.getByRole('button', { name: 'Discard', exact: true }).click();
+      await expect
+        .poll(() => page.evaluate(() => location.href))
+        .toBe(origin + destination);
+      await expect(page.getByLabel('List name', { exact: true })).toHaveCount(
+        0
+      );
+    }
+    evidence.assertions.push(
+      'Inline Back and Forward resume their indexed destination on Discard'
     );
     const createInline = async (name, use) => {
       evidence.currentStep = name;

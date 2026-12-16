@@ -12,7 +12,7 @@ import {
   InviteListSelectedPeople,
 } from './invite-list-people';
 import { useCreateInviteList } from '@/hooks/convex/use-invite-lists';
-import { useInviteListNavigationGuard } from '@/hooks/use-invite-list-navigation-guard';
+import { useUnsavedEditorNavigation } from '@/hooks/use-unsaved-editor-navigation';
 
 type Detail = Awaited<ReturnType<ReturnType<typeof useCreateInviteList>>>;
 type Person = Detail['people'][number];
@@ -39,6 +39,7 @@ export function InlineInviteListEditor({
   const editorRef = useRef<HTMLFieldSetElement>(null);
   const lastEditorFocus = useRef<HTMLElement | null>(null);
   const wasConfirming = useRef(false);
+  const pendingLeave = useRef<(() => void) | undefined>(undefined);
   const requestRef = useRef<() => void>(() => {});
   const dirty = name !== '' || people.length > 0;
   useEffect(() => {
@@ -67,10 +68,11 @@ export function InlineInviteListEditor({
     wasConfirming.current = confirming;
   }, [confirming]);
 
-  function requestLeave(fromHistory = false) {
+  function requestLeave(fromHistory = false, leave?: () => void) {
     if (saving || confirming) return;
     if (!dirty) {
       finish();
+      leave?.();
       return;
     }
     const active = document.activeElement;
@@ -83,6 +85,7 @@ export function InlineInviteListEditor({
           ? previous
           : (nameRef.current?.querySelector('input') ?? null)
         : (active as HTMLElement);
+    pendingLeave.current = leave;
     setConfirming(true);
   }
   useLayoutEffect(() => {
@@ -93,9 +96,9 @@ export function InlineInviteListEditor({
     return () => registerDismiss(undefined);
   }, [registerDismiss]);
   // Browser navigation returns to the prior invitation screen after Discard.
-  const historyNotice = useInviteListNavigationGuard(
+  const historyNotice = useUnsavedEditorNavigation(
     true,
-    () => requestLeave(true),
+    leave => requestLeave(true, leave),
     dirty
   );
 
@@ -147,7 +150,15 @@ export function InlineInviteListEditor({
           </p>
           <div className='flex flex-wrap gap-2'>
             <Button onClick={() => setConfirming(false)}>Keep Editing</Button>
-            <Button variant='destructive' onClick={() => finish()}>
+            <Button
+              variant='destructive'
+              onClick={() => {
+                const leave = pendingLeave.current;
+                pendingLeave.current = undefined;
+                finish();
+                leave?.();
+              }}
+            >
               Discard
             </Button>
           </div>
