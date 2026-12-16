@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BlockNoteEditorProps } from './rich-text-editor';
 import dynamic from 'next/dynamic';
 import { useMutation } from 'convex/react';
@@ -13,7 +13,7 @@ import {
   hasDiscussionText,
 } from '@groupi/shared';
 import { useAttachments } from '@/hooks/convex/use-file-upload';
-import { useInviteListNavigationGuard } from '@/hooks/use-invite-list-navigation-guard';
+import { useUnsavedEditorNavigation } from '@/hooks/use-unsaved-editor-navigation';
 import {
   AttachmentButton,
   AttachmentPreview,
@@ -94,6 +94,7 @@ export function DiscussionComposer({
   const [saved, setSaved] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [error, setError] = useState('');
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const uploads = useAttachments();
   const updateAttachment = useMutation(
@@ -110,8 +111,8 @@ export function DiscussionComposer({
     onDraftChange?.(dirty);
     return () => onDraftChange?.(false);
   }, [dirty, onDraftChange]);
-  const historyWarning = useInviteListNavigationGuard(dirty, callback =>
-    setLeave(() => callback)
+  const historyWarning = useUnsavedEditorNavigation(dirty, callback =>
+    setLeave(current => current ?? callback)
   );
   const attachments = existingAttachments.filter(
     item => !deleted.includes(item._id as Id<'attachments'>)
@@ -182,6 +183,10 @@ export function DiscussionComposer({
     <>
       <form
         className='space-y-4'
+        onFocusCapture={event => {
+          if (event.target instanceof HTMLElement)
+            returnFocus.current = event.target;
+        }}
         onSubmit={event => {
           event.preventDefault();
           void submit();
@@ -333,7 +338,15 @@ export function DiscussionComposer({
           if (!open) setLeave(null);
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={event => {
+            const target = returnFocus.current;
+            if (target?.isConnected) {
+              event.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Unsaved changes</DialogTitle>
             <DialogDescription>
@@ -348,7 +361,11 @@ export function DiscussionComposer({
             <Button
               variant='destructive'
               onClick={() => {
-                setSaved(true);
+                setTitle(initialTitle);
+                setContent(initialContent);
+                setRepliesDisabled(initialRepliesDisabled);
+                setDeleted([]);
+                setEditorVersion(version => version + 1);
                 uploads.clearAll();
                 const callback = leave;
                 setLeave(null);

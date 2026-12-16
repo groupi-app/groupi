@@ -59,14 +59,11 @@ export default defineConfig({
     // Use data-test attribute for getByTestId (default is data-testid)
     testIdAttribute: 'data-test',
 
-    // Collect trace when retrying the failed test
-    trace: 'on-first-retry',
-
-    // Capture screenshot on failure
-    screenshot: 'only-on-failure',
-
-    // Record video on failure
-    video: 'on-first-retry',
+    // Authentication fixtures handle credentials and one-time links.
+    trace: 'off',
+    screenshot: 'off',
+    video: 'off',
+    serviceWorkers: 'block',
 
     // Navigation timeout
     navigationTimeout: 30000,
