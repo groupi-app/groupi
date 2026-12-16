@@ -149,6 +149,18 @@ test('provider control planes attest the same revision and confirm removal', asy
                 expiresAt: Number(environment.GROUPI_TEST_RUN_EXPIRES_AT),
                 channels: ['email', 'push', 'discord', 'webhook'],
               },
+              'deliveryCapture/queries:list': {
+                page: [
+                  {
+                    runId: environment.GROUPI_TEST_RUN_ID,
+                    channel: 'email',
+                    recipient: 'private@example.test',
+                    message: 'verification token',
+                  },
+                ],
+                isDone: true,
+                continueCursor: '',
+              },
               'e2e/mutations:cleanupFixtureRunBatch': {
                 receipts: [],
                 nextCursor: null,
@@ -188,6 +200,12 @@ test('provider control planes attest the same revision and confirm removal', asy
   assert.equal(ready.webOrigin, webOrigin);
   assert.equal(ready.backendUrl, backendUrl);
   assert.equal(environment.GROUPI_TEST_DELIVERY_MODE, 'capture');
+  assert.deepEqual(await lifecycle.audit(admitted.runId), {
+    status: 'verified',
+    runId: admitted.runId,
+    counts: { discord: 0, email: 1, push: 0, webhook: 0 },
+  });
   assert.equal((await lifecycle.finish(admitted.runId)).status, 'confirmed');
+  await assert.rejects(lifecycle.audit(admitted.runId), /Preview lease ended/);
   lifecycle.close();
 });

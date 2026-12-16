@@ -332,11 +332,7 @@ export function makeProviders({
       'disposableVerificationRevision:read',
       {}
     );
-    const isolation = await functionCall(
-      backend,
-      'deliveryCapture/queries:proof',
-      { runId: run.runId }
-    );
+    const isolation = await deliveryProof(backend, run);
     return {
       backend: { ...backend, healthy: health.status === 'ok', sourceRevision },
       web: {
@@ -346,6 +342,62 @@ export function makeProviders({
       },
       isolation,
     };
+  }
+
+  async function deliveryProof(backend, run) {
+    try {
+      const proof = await functionCall(
+        backend,
+        'deliveryCapture/queries:proof',
+        {
+          runId: run.runId,
+        }
+      );
+      requireThat(
+        proof.runId === run.runId &&
+          proof.expiresAt === run.expiresAt &&
+          [...proof.channels].sort().join(',') === 'discord,email,push,webhook',
+        'Delivery capture proof mismatch'
+      );
+      return proof;
+    } catch {
+      const error = new Error('Delivery isolation not established');
+      error.code = 'ISOLATION_UNVERIFIED';
+      throw error;
+    }
+  }
+
+  async function auditDelivery(run) {
+    const backend = await findBackend(run);
+    requireThat(backend?.id === run.backendId, 'Convex ownership changed');
+    await deliveryProof(backend, run);
+    const counts = { discord: 0, email: 0, push: 0, webhook: 0 };
+    let cursor = null;
+    for (let batch = 0; batch < 100; batch++) {
+      const result = await functionCall(
+        backend,
+        'deliveryCapture/queries:list',
+        {
+          runId: run.runId,
+          paginationOpts: { numItems: 100, cursor },
+        }
+      );
+      for (const entry of result.page) {
+        requireThat(
+          entry.runId === run.runId && Object.hasOwn(counts, entry.channel),
+          'Unexpected delivery capture'
+        );
+        counts[entry.channel]++;
+      }
+      if (result.isDone === true) return counts;
+      requireThat(
+        typeof result.continueCursor === 'string' &&
+          result.continueCursor !== cursor,
+        'Incomplete delivery capture inventory'
+      );
+      cursor = result.continueCursor;
+    }
+    throw new Error('Delivery capture inventory limit reached');
   }
 
   async function retireFixtures(run) {
@@ -456,6 +508,7 @@ export function makeProviders({
     acquire,
     prepare,
     inspect,
+    auditDelivery,
     fence: async () => {},
     retireFixtures,
     revoke,
