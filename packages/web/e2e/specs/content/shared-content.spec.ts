@@ -219,6 +219,7 @@ async function verifyGroupLinks(
         .getByRole('heading', { name: title, exact: true })
     ).toBeVisible();
     await member.goto(content[kind]);
+    await expect(member).toHaveURL(url => url.pathname === content[kind]);
     await expect(
       member.getByRole('heading', { name: title, exact: true })
     ).toBeVisible();
