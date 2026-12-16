@@ -1,3 +1,5 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import type { Page } from '@playwright/test';
 
 // React's production 418 formatter marks the mismatch before the generic
@@ -7,34 +9,39 @@ const hydrationFormatter =
 const regions = ['shell', 'header', 'main', 'footer', 'unknown'] as const;
 type Region = (typeof regions)[number];
 
+async function findBreakpoints(directory: string) {
+  const entries = await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  }).catch(() => []);
+  const locations = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+    const file = join(entry.parentPath, entry.name);
+    const source = await readFile(file, 'utf8');
+    const match = hydrationFormatter.exec(source);
+    if (!match) continue;
+    const lines = source.slice(0, match.index).split('\n');
+    locations.push({
+      path: relative(directory, file).split(sep).join('/'),
+      lineNumber: lines.length - 1,
+      columnNumber: lines.at(-1)!.length,
+    });
+  }
+  return locations;
+}
+
+// Scan the isolated build once per worker, without attaching callbacks to browser script parsing.
+let productionBreakpoints: ReturnType<typeof findBreakpoints> | undefined;
+
 export async function observeHydrationRegion(page: Page, origin: string) {
+  const directory = resolve(import.meta.dirname, '../../.next/static/chunks');
+  productionBreakpoints ??= findBreakpoints(directory).catch(() => []);
+  const locations = await productionBreakpoints;
+  if (!locations.length) return undefined;
+
   const session = await page.context().newCDPSession(page);
   let region: Region | undefined;
-  let breakpointInstalled = false;
-
-  session.on('Debugger.scriptParsed', event => {
-    if (
-      breakpointInstalled ||
-      !event.url.startsWith(origin + '/_next/static/chunks/') ||
-      !event.url.endsWith('.js')
-    )
-      return;
-
-    void (async () => {
-      const { scriptSource } = await session.send('Debugger.getScriptSource', {
-        scriptId: event.scriptId,
-      });
-      const match = hydrationFormatter.exec(scriptSource);
-      if (!match || breakpointInstalled) return;
-      breakpointInstalled = true;
-      const lines = scriptSource.slice(0, match.index).split('\n');
-      await session.send('Debugger.setBreakpointByUrl', {
-        url: event.url,
-        lineNumber: lines.length - 1,
-        columnNumber: lines.at(-1)!.length,
-      });
-    })().catch(() => undefined);
-  });
 
   session.on('Debugger.paused', event => {
     void (async () => {
@@ -67,6 +74,13 @@ export async function observeHydrationRegion(page: Page, origin: string) {
   });
 
   await session.send('Debugger.enable');
+  for (const { path, lineNumber, columnNumber } of locations) {
+    await session.send('Debugger.setBreakpointByUrl', {
+      url: new URL('/_next/static/chunks/' + path, origin).href,
+      lineNumber,
+      columnNumber,
+    });
+  }
   return () => {
     const observed = region;
     region = undefined;
