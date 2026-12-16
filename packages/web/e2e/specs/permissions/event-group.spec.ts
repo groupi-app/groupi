@@ -87,10 +87,10 @@ async function createParticipant(
         { maxRedirects: 0 }
       );
       if (!tokenResponse.ok())
-        throw new Error('Could not authenticate the Organizer Convex client.');
+        throw new Error('Could not authenticate the fixture Convex client.');
       const { token } = await tokenResponse.json();
       if (typeof token !== 'string')
-        throw new Error('Organizer Convex token is missing.');
+        throw new Error('Fixture Convex token is missing.');
       const client = new ConvexHttpClient(convexUrl);
       client.setAuth(token);
       return client;
@@ -178,7 +178,8 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
     owner.authenticate('/events'),
     attendee.authenticate('/events'),
   ]);
-  const organizer = await owner.convexClient(fixtureAuthConfig(baseURL).api);
+  const { api: convexUrl, origin } = fixtureAuthConfig(baseURL);
+  const organizer = await owner.convexClient(convexUrl);
 
   phase('permissions-entities');
   await createEventWithAttendee(seeder, owner.personId, attendee.personId);
@@ -194,12 +195,50 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
     owner.page.getByRole('heading', { name: groupName, exact: true })
   ).toBeVisible();
 
+  phase('permissions-attendee-group-api');
+  const attendeeClient = await attendee.convexClient(convexUrl);
+  const [actor, detail] = await Promise.all([
+    attendeeClient.query(api.users.queries.getCurrentUserData, {}),
+    attendeeClient.query(api.groups.queries.getGroup, { groupId }),
+  ]);
+  expect(actor?.person?._id).toBe(attendee.personId);
+  expect(detail).toBeNull();
+
+  phase('permissions-attendee-group-navigation');
+  const response = await attendee.page.goto(group, {
+    waitUntil: 'domcontentloaded',
+  });
+  expect(response?.ok()).toBe(true);
+  await expect(attendee.page).toHaveURL(new URL(group, origin).href);
+
   phase('permissions-attendee-group');
-  await attendee.page.goto(group, { waitUntil: 'domcontentloaded' });
-  await expect(
-    attendee.page.getByRole('alert').filter({ hasText: 'Group unavailable' })
-  ).toBeVisible();
-  await expect(
-    attendee.page.getByRole('heading', { name: groupName, exact: true })
-  ).toHaveCount(0);
+  const content = attendee.page.getByRole('main');
+  const denialTitle = attendee.page.getByRole('heading', {
+    name: 'Group unavailable',
+    exact: true,
+  });
+  const denial = content.getByRole('alert').filter({ has: denialTitle });
+  try {
+    await expect(denial).toBeVisible();
+  } catch (error) {
+    if (attendee.page.url() !== new URL(group, origin).href)
+      phase('permissions-attendee-group-navigation');
+    else if (
+      await content
+        .getByRole('link', { name: 'Sign in or sign up to open Group' })
+        .isVisible()
+    )
+      phase('permissions-attendee-group-signed-out');
+    else if (
+      await content
+        .getByText(/^Loading(?: Group)?…$/)
+        .first()
+        .isVisible()
+    )
+      phase('permissions-attendee-group-loading');
+    throw error;
+  }
+  await expect(attendee.page.getByText(groupName, { exact: true })).toHaveCount(
+    0
+  );
 });
