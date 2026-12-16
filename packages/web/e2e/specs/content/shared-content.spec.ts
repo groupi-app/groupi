@@ -73,14 +73,31 @@ async function openChoice(
   page: Page,
   base: string,
   choice: string,
-  narrow: boolean
+  narrow: boolean,
+  phase: (name: string) => void
 ) {
   await page.goto(base);
   const trigger = page
     .getByRole('button', { name: 'New content', exact: true })
     .and(page.locator(`[aria-haspopup="${narrow ? 'dialog' : 'menu'}"]`));
   await expect(trigger).toBeVisible();
-  await expect(trigger).toBeEnabled();
+  try {
+    await expect(trigger).toBeEnabled();
+  } catch (error) {
+    const expectedTriggerVisible = await trigger.isVisible().catch(() => false);
+    const anyTriggerVisible = await page
+      .getByRole('button', { name: 'New content', exact: true })
+      .isVisible()
+      .catch(() => false);
+    phase(
+      expectedTriggerVisible
+        ? 'shared-chooser-disabled'
+        : anyTriggerVisible
+          ? 'shared-chooser-layout-changed'
+          : 'shared-chooser-disappeared'
+    );
+    throw error;
+  }
   await trigger.click();
   const overlay = narrow
     ? page.getByRole('dialog', { name: 'New content', exact: true })
@@ -108,7 +125,7 @@ async function createContent(
 ) {
   const title = (kind: string) => `Acceptance ${context} ${kind} ${suffix}`;
   phase('shared-post');
-  await openChoice(page, base, 'Post', narrow);
+  await openChoice(page, base, 'Post', narrow, phase);
   await page.getByLabel('Title', { exact: true }).fill(title('Post'));
   const editor = page
     .getByTestId('post-editor-body')
@@ -143,7 +160,7 @@ async function createContent(
   ).toBeVisible();
 
   phase('shared-form');
-  await openChoice(page, base, 'Form', narrow);
+  await openChoice(page, base, 'Form', narrow, phase);
   await page.getByLabel('Form title', { exact: true }).fill(title('Form'));
   await page.getByRole('button', { name: 'Add question', exact: true }).click();
   const question = 'What would you like us to know?';
@@ -172,7 +189,7 @@ async function createContent(
   }
 
   phase('shared-list');
-  await openChoice(page, base, 'List', narrow);
+  await openChoice(page, base, 'List', narrow, phase);
   await page.getByLabel('List title', { exact: true }).fill(title('List'));
   await page.getByRole('button', { name: 'Create list', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/lists/(?!new$)[^/]+$`));
@@ -199,7 +216,7 @@ async function createContent(
   }
 
   phase('shared-poll');
-  await openChoice(page, base, 'Poll', narrow);
+  await openChoice(page, base, 'Poll', narrow, phase);
   await page.getByLabel('Poll title', { exact: true }).fill(title('Poll'));
   await page.getByRole('button', { name: 'Create poll', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/polls/(?!new$)[^/]+$`));
@@ -286,11 +303,25 @@ async function verifyGroupLinks(
     await member.bringToFront();
     await member.goto(`${base}/${collection}`);
     await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
-    await expect(
-      member
-        .getByRole('region', { name: 'Feed', exact: true })
-        .getByRole('heading', { name: title, exact: true })
-    ).toBeVisible();
+    const feed = member.getByRole('region', { name: 'Feed', exact: true });
+    try {
+      await expect(
+        feed.getByRole('heading', { name: title, exact: true })
+      ).toBeVisible();
+    } catch (error) {
+      const visible = (locator: ReturnType<Page['getByRole']>) =>
+        locator.isVisible().catch(() => false);
+      if (!(await visible(feed))) {
+        phase('shared-group-member-feed-absent');
+      } else if (await visible(feed.getByRole('alert'))) {
+        phase('shared-group-member-feed-error');
+      } else if (await visible(feed.getByRole('status'))) {
+        phase('shared-group-member-feed-loading');
+      } else {
+        phase(`shared-group-member-feed-missing-${kind.toLowerCase()}`);
+      }
+      throw error;
+    }
     phase(`shared-group-member-${kind.toLowerCase()}`);
     await member.goto(content[kind]);
     await expect(member).toHaveURL(url => url.pathname === content[kind]);
@@ -534,6 +565,19 @@ for (const { narrow, journey } of [
           { groupId }
         );
         expect(memberGroup?.viewerRole).toBe('MEMBER');
+        phase('shared-group-member-feed-api');
+        const { page: memberFeed } = await memberClient.query(
+          api.contentFeed.queries.list,
+          { groupId, paginationOpts: { numItems: 12, cursor: null } }
+        );
+        for (const [kind, path] of Object.entries(groupContent)) {
+          expect(memberFeed).toContainEqual(
+            expect.objectContaining({
+              id: path.split('/').at(-1),
+              kind: kind.toUpperCase(),
+            })
+          );
+        }
         await verifyGroupLinks(
           page,
           member,
