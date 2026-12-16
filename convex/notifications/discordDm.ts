@@ -1,3 +1,6 @@
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
+import type { ActionCtx } from '../_generated/server';
+import { captureDelivery } from '../deliveryCapture/adapter';
 import {
   classifyEventLifecycle,
   isDateOptionPassed,
@@ -333,6 +336,7 @@ async function classify(response: Response): Promise<ProviderResult> {
 async function openChannel(
   discordUserId: string
 ): Promise<{ id: string } | Exclude<ProviderResult, 'sent'>> {
+  if (deliveryCaptureConfig()) return { id: discordUserId };
   const response = await discordPost('/users/@me/channels', {
     recipient_id: discordUserId,
   });
@@ -361,19 +365,30 @@ function manageButton() {
 }
 
 async function sendMessage(
+  ctx: ActionCtx,
   channelId: string,
   content: string,
   nonce: string,
   actionRow?: DeliveryActionRow
 ) {
-  const response = await discordPost(`/channels/${channelId}/messages`, {
+  const message = {
     content,
     allowed_mentions: { parse: [] },
     flags: 4, // Suppress link previews for private Event URLs.
     components: [...manageButton(), ...(actionRow ? [actionRow] : [])],
     nonce,
     enforce_nonce: true,
+  };
+  const captured = await captureDelivery(ctx, {
+    channel: 'discord',
+    recipient: channelId,
+    message: JSON.stringify(message),
   });
+  if (captured !== null) return captured ? 'sent' : 'failed';
+  const response = await discordPost(
+    `/channels/${channelId}/messages`,
+    message
+  );
   return response ? classify(response) : 'failed';
 }
 
@@ -405,6 +420,7 @@ export const testDelivery = action({
       const channel = await openChannel(discordUserId);
       if (typeof channel === 'object' && 'id' in channel) {
         const result = await sendMessage(
+          ctx,
           channel.id,
           'This is a test message from Groupi. Your selected notifications will arrive here.',
           generation.slice(0, 25)
@@ -676,6 +692,7 @@ export const deliverNotification = internalAction({
     let result: ProviderResult;
     try {
       result = await sendMessage(
+        ctx,
         target.channelId,
         target.content,
         nonce,
