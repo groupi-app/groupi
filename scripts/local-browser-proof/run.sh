@@ -6,7 +6,7 @@ browser=${1:-chromium}
 scenario=${2:-normal}
 mode=${3:-proof}
 case "$mode:$browser" in
-  proof:chromium|proof:firefox|proof:webkit|suite:chromium|suite:firefox|suite:webkit|suite:mobile-chrome|suite:mobile-safari) ;;
+  proof:chromium|proof:firefox|proof:webkit|suite:chromium|suite:firefox|suite:webkit|suite:mobile-chrome|suite:mobile-safari|visual:chromium|visual:mobile-chrome) ;;
   *) exit 64 ;;
 esac
 case "$scenario" in normal|application-failure|backend-failure|cancelled) ;; *) exit 64 ;; esac
@@ -24,6 +24,8 @@ scratch=$(mktemp -d)
 prefix="groupi-proof-$(openssl rand -hex 10)"
 backend="$prefix-backend"
 web="$prefix-web"
+network="$prefix-network"
+browser_client="$prefix-browser"
 build="$prefix-build"
 client="$prefix-client"
 stage=preparation-failure
@@ -33,35 +35,24 @@ startup=0 preparation=0
 inventory='{"status":"incomplete","expectedCases":[],"cases":{}}'
 diagnostic=${PROOF_DIAGNOSTIC_ONLY:-false}
 [[ "$diagnostic" == true || "$diagnostic" == false ]] || exit 64
+if [[ "$mode" == visual ]]; then diagnostic=true; fi
 injected=false
-
-cleanup_suite() {
-  runtime -e E2E_FIXTURE_KEY -e GROUPI_TEST_RUN_ID="$prefix" \
-    "$build" node packages/web/e2e/isolated-suite/cleanup.mjs >/dev/null 2>&1
-}
-
-retire_captures() {
-  local page
-  while true; do
-    page=$(admin run deliveryCapture/mutations:retire "$run_args" 2>/dev/null) || return 1
-    if jq -e '.complete == true' <<<"$page" >/dev/null; then return 0; fi
-    jq -e '.complete == false and .removed > 0' <<<"$page" >/dev/null || return 1
-  done
-}
 
 finish() {
   result=$?
   trap '' INT TERM
   trap - EXIT
-  if [[ "$mode" == suite ]]; then
-    docker rm -fv "$client" >/dev/null 2>&1 || true
+  if [[ "$mode" != proof ]]; then
+    for name in "$browser_client" "$client" "$prefix-admin" "$web"; do
+      docker rm -fv "$name" >/dev/null 2>&1 || true
+    done
     inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual")
     if [[ "$isolated" == true && -n ${run_args:-} ]]; then
-      if cleanup_suite; then fixture=true; fi
-      if ! retire_captures; then capture=false; fi
+      if admin cleanup-fixtures "$prefix" >/dev/null 2>&1; then fixture=true; fi
+      if ! admin cleanup-delivery "$prefix" >/dev/null 2>&1; then capture=false; fi
     fi
   fi
-  for name in "$client" "$web" "$backend"; do
+  for name in "$browser_client" "$client" "$prefix-admin" "$web" "$backend" "$network"; do
     docker rm -fv "$name" >/dev/null 2>&1 || true
   done
   docker image rm "$build" >/dev/null 2>&1 || true
@@ -100,24 +91,35 @@ trap 'stage=cancelled; exit 130' INT TERM
 git archive "$revision" | tar -x -C "$scratch"
 docker build -f "$scratch/scripts/local-browser-proof/Dockerfile" -t "$build" "$scratch" >/dev/null 2>&1
 backend_image=ghcr.io/convex/convex-backend@sha256:3f80ac31cae019a7bf7cd638bf4c2b046e3f0f1038fe673c1e7679c1a43577f7
+supervisor_image=mcr.microsoft.com/playwright:v1.58.0-noble@sha256:35c7d48b4ccaf3aca5018f5f1bf7f50c7da7d61d176c530741f4f2e9ca336c34
 docker pull "$backend_image" >/dev/null
+docker pull "$supervisor_image" >/dev/null
+admin_script=$(<scripts/local-browser-proof/admin.mjs)
 boot_started=$SECONDS
 preparation=$((boot_started - started))
 
+stage=isolation-failure
+docker run -d --name "$network" --label "groupi.proof=$prefix" \
+  --network none --cap-drop ALL --security-opt no-new-privileges --log-driver none \
+  "$supervisor_image" sleep infinity >/dev/null
+sandbox=(--network "container:$network" --cap-drop ALL --security-opt no-new-privileges --label "groupi.proof=$prefix" --log-driver none)
+[[ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$network")" == none ]]
+timeout 20 docker run --rm "${sandbox[@]}" --name "$client" \
+  "$supervisor_image" node --input-type=module -e "$(<scripts/local-browser-proof/egress.mjs)" >/dev/null 2>&1
+isolated=true
+
 stage=backend-failure
-docker run -d --name "$backend" --label "groupi.proof=$prefix" \
-  --network none --cap-drop ALL --security-opt no-new-privileges \
-  --tmpfs /convex/data:rw,nosuid,nodev --log-driver none \
+docker run -d --name "$backend" "${sandbox[@]}" \
+  --tmpfs /convex/data:rw,nosuid,nodev \
   -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 \
   -e CONVEX_CLOUD_ORIGIN=http://localhost:3210 -e CONVEX_SITE_ORIGIN=http://localhost:3211 \
   "$backend_image" >/dev/null
 
-sandbox=(--network "container:$backend" --cap-drop ALL --security-opt no-new-privileges --label "groupi.proof=$prefix" --log-driver none)
 runtime() {
   timeout --kill-after=3s 30s docker run --rm "${sandbox[@]}" --name "$client" "$@"
 }
 ready() {
-  runtime "$build" node -e '
+  runtime "$supervisor_image" node -e '
     fetch(process.argv[1], { redirect: "error", signal: AbortSignal.timeout(2500) })
       .then(r => { if (!r.ok) process.exitCode = 1; })
       .catch(() => { process.exitCode = 1; });
@@ -130,10 +132,7 @@ wait_ready() {
   done
 }
 
-[[ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$backend")" == none ]]
-runtime "$build" node scripts/local-browser-proof/egress.mjs >/dev/null 2>&1
-isolated=true
-wait_ready http://localhost:3210/version
+wait_ready http://127.0.0.1:3210/version
 
 export CONVEX_SELF_HOSTED_ADMIN_KEY
 CONVEX_SELF_HOSTED_ADMIN_KEY=$(docker exec "$backend" ./generate_admin_key.sh)
@@ -143,30 +142,28 @@ E2E_FIXTURE_KEY=$(openssl rand -hex 32)
 run_args=$(jq -cn --arg runId "$prefix" '{ $runId }')
 expires=$(( ($(date +%s) + 3600) * 1000 ))
 admin() {
-  runtime -e CONVEX_SELF_HOSTED_ADMIN_KEY -e CONVEX_SELF_HOSTED_URL=http://localhost:3210 \
-    "$build" pnpm exec convex "$@"
+  local limit=30
+  if [[ "$1" == push ]]; then limit=$((600 - (SECONDS - boot_started))); fi
+  ((limit > 0)) || return 1
+  timeout "$limit" docker run --rm -i "${sandbox[@]}" --name "$prefix-admin" \
+    -e CONVEX_SELF_HOSTED_ADMIN_KEY -e BETTER_AUTH_SECRET -e E2E_FIXTURE_KEY \
+    "$supervisor_image" node --input-type=module -e "$admin_script" -- "$@"
 }
-provision() {
-  local remaining=$((600 - (SECONDS - boot_started)))
-  ((remaining > 0)) || return 1
-  timeout "$remaining" docker run --rm "${sandbox[@]}" --name "$client" -i \
-    -e CONVEX_SELF_HOSTED_ADMIN_KEY -e CONVEX_SELF_HOSTED_URL=http://localhost:3210 \
-    "$build" bash -ec 'pnpm exec convex env set --force --from-file /dev/stdin &&
-       pnpm exec convex deploy --typecheck disable --codegen disable --yes' >/dev/null 2>&1 <<ENV
-SITE_URL=http://localhost:3000
-BETTER_AUTH_SECRET=$BETTER_AUTH_SECRET
-E2E_TESTING=true
-E2E_FIXTURE_KEY=$E2E_FIXTURE_KEY
-GROUPI_TEST_RUN_ID=$prefix
-GROUPI_TEST_RUN_EXPIRES_AT=$expires
-GROUPI_TEST_DELIVERY_MODE=capture
-ENV
-}
-provision
+# Candidate tooling produces data with a placeholder. The supervisor reads it
+# as JSON and substitutes the real key only inside the pinned tool container.
+timeout 300 docker run --rm "${sandbox[@]}" --name "$client" "$build" bash -ec '
+  export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210
+  export CONVEX_SELF_HOSTED_ADMIN_KEY=groupi-bundle-placeholder
+  pnpm exec convex deploy --typecheck disable --codegen disable --yes \
+    --skip-workos-check --push-all-modules --write-push-request /tmp/proof-push >/dev/null
+  cat /tmp/proof-push.json
+' > "$scratch/push.json" 2>/dev/null
+admin environment "$prefix" "$expires" >/dev/null 2>&1
+admin push < "$scratch/push.json" >/dev/null 2>&1
 wait_ready http://localhost:3211/api/v2/health
 admin run deliveryCapture/queries:proof "$run_args" 2>/dev/null |
   jq -e --arg run "$prefix" '.runId == $run and (.channels | sort) == ["discord","email","push","webhook"]' >/dev/null
-if [[ "$mode" == suite ]]; then capture=true; fi
+if [[ "$mode" != proof ]]; then capture=true; fi
 
 stage=application-failure
 runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FIXTURE_KEY \
@@ -183,11 +180,13 @@ case "$scenario" in
   cancelled) injected=true; kill -TERM "$$" ;;
 esac
 
-if [[ "$mode" == suite ]]; then
+if [[ "$mode" != proof ]]; then
+  config=e2e/isolated-suite/playwright.config.ts
+  if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
   suite_playwright() {
-    docker run --rm "${sandbox[@]}" --name "$client" "${runtime_env[@]}" -e CI=true \
+    docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true \
       --shm-size 1g "$build" pnpm --dir packages/web exec playwright test \
-      --config e2e/isolated-suite/playwright.config.ts --project "$browser" "$@"
+      --config "$config" --project "$browser" "$@"
   }
   suite_playwright --list >"$scratch/expected" 2>/dev/null
   suite_code=0
@@ -200,7 +199,7 @@ if [[ "$mode" == suite ]]; then
 fi
 
 proof_code=0
-proof_output=$(docker run --rm "${sandbox[@]}" --name "$client" "${runtime_env[@]}" -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" \
+proof_output=$(docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" \
   --shm-size 1g "$build" pnpm --dir packages/web exec playwright test \
   --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
   awk '$0 == "GROUPI_PROOF_FIXTURE_RETIRED" || $0 == "GROUPI_PROOF_INJECTED"') || proof_code=$?

@@ -22,6 +22,20 @@ function fixtureKeysMatch(provided: string, expected: string): boolean {
   return difference === 0;
 }
 
+// Hosted smoke checks read the same runtime switch as the write handler.
+export function GET() {
+  if (
+    process.env.VERCEL_ENV !== 'preview' ||
+    process.env.VERCEL_GIT_COMMIT_REF !== 'test'
+  ) {
+    return new NextResponse(null, { status: 404 });
+  }
+  return NextResponse.json(
+    { testAuthentication: process.env.E2E_TESTING === 'true' },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
 export async function POST(request: NextRequest) {
   // Guard: Only allow in E2E testing mode
   if (process.env.E2E_TESTING !== 'true') {

@@ -31,3 +31,39 @@ Standard runners are free for public repositories. Artifact storage and cache us
 Run `node --test scripts/trusted-evidence-proof.test.mjs`. The proof models one trusted observation per repository, run and attempt, with independent immutable source, policy and test object IDs and a manifest digest. It verifies a serialized log against an independently supplied terminal digest, accepts identical acknowledgement retries, retains a distinct rerun attempt and rejects tampering, replacement, replay, truncation and missing checkpoints. The harness uses synthetic data and no credentials.
 
 This proof covers local integrity and idempotence. It assumes the manifest, observations and checkpoint originate from independent trusted sources. It does not validate manifest contents, make storage writes, publish status, establish credential isolation or authorize promotion. Restore from a real protected ref after diagnostic expiry, reject untrusted candidates in a release-hooks-disabled merge queue and measure costs and recoverability before counting any result.
+
+## Restore a Git checkpoint locally
+
+From a trusted tooling checkout, run the reader with the evidence Git checkout as
+its working directory. Use the full Git commit ID and terminal ledger digest
+recorded by the trusted observer. Keep this pair outside candidate-controlled
+workflow inputs and artifacts. Use a separate reviewed copy of the reader.
+
+```sh
+node /path/to/reviewed/groupi/scripts/read-trusted-evidence.mjs COMMIT CHECKPOINT
+```
+
+The reader expects `ledger.json` and one `manifests/<sha256>.json` per referenced
+digest in that commit's root tree. It ignores working-tree changes and Git
+replacement objects, disables lazy fetching, and fails if objects are missing,
+invalid or too large. Each blob read is capped at 1 MiB in this prototype. It
+emits records and verified JSON manifests only after the full checkpoint and
+all manifest bytes verify. Run it locally on sanitized manifests. Its output
+includes those manifests.
+
+For [#512](https://github.com/groupi-app/groupi/issues/512), the independent
+observer first builds and validates the combined report, including deployment
+and browser outcomes. This reader can restore the archived report for display
+or revalidation. Count and freshness decisions still belong to #512's policy
+evaluation and must use verified observations. A digest match alone provides no
+assurance about what a manifest claims.
+
+If a writer loses acknowledgement, recover the commit from the governed ref
+and obtain the trusted checkpoint through the independent observer. Verify the
+commit and checkpoint before checking whether the original run attempt is
+already present. Reuse the original observation on retry. If no trusted
+checkpoint is available, fail closed for automatic recovery. The local
+rehearsal covers successful restoration despite a damaged working copy,
+checkpoint mismatch and changed committed manifest bytes. It does not prove
+GitHub ref protection, hosted writer identity, compare-and-swap behavior or
+availability after hosted retention expires.
