@@ -14,20 +14,31 @@ import { ConvexHttpClient } from 'convex/browser';
 export class ConvexSeeder {
   private client: ConvexHttpClient;
   private fixtureKey: string;
-  private readonly runId = process.env.GROUPI_TEST_RUN_ID ?? process.env.GITHUB_RUN_ID ?? randomUUID();
+  private readonly runId =
+    process.env.GROUPI_TEST_RUN_ID ?? process.env.GITHUB_RUN_ID ?? randomUUID();
   private readonly attemptId = randomUUID();
   private fixtureIdPromise?: Promise<Id<'e2eFixtureAttempts'>>;
   private started = false;
 
   getFixtureId(): Promise<Id<'e2eFixtureAttempts'>> {
     this.started = true;
-    this.fixtureIdPromise ??= this.client.mutation(
-      makeFunctionReference<'mutation', { fixtureKey: string; runId: string; attemptId: string }, Id<'e2eFixtureAttempts'>>('e2e/mutations:beginFixtureAttempt'),
-      { fixtureKey: this.fixtureKey, runId: this.runId, attemptId: this.attemptId }
-    ).catch((error: unknown) => {
-      this.fixtureIdPromise = undefined;
-      throw error;
-    });
+    this.fixtureIdPromise ??= this.client
+      .mutation(
+        makeFunctionReference<
+          'mutation',
+          { fixtureKey: string; runId: string; attemptId: string },
+          Id<'e2eFixtureAttempts'>
+        >('e2e/mutations:beginFixtureAttempt'),
+        {
+          fixtureKey: this.fixtureKey,
+          runId: this.runId,
+          attemptId: this.attemptId,
+        }
+      )
+      .catch((error: unknown) => {
+        this.fixtureIdPromise = undefined;
+        throw error;
+      });
     return this.fixtureIdPromise;
   }
 
@@ -50,7 +61,6 @@ export class ConvexSeeder {
 
     this.client = new ConvexHttpClient(convexUrl);
     this.fixtureKey = fixtureKey;
-
   }
 
   /**
@@ -80,7 +90,6 @@ export class ConvexSeeder {
       }
     );
 
-
     return result;
   }
 
@@ -94,9 +103,12 @@ export class ConvexSeeder {
       const result = await this.client.mutation(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         'e2e/mutations:createMagicLinkToken' as any,
-        { fixtureKey: this.fixtureKey, fixtureId: await this.getFixtureId(), email }
+        {
+          fixtureKey: this.fixtureKey,
+          fixtureId: await this.getFixtureId(),
+          email,
+        }
       );
-
 
       return result?.url ?? null;
     } catch {
@@ -131,7 +143,6 @@ export class ConvexSeeder {
       }
     );
 
-
     return result;
   }
 
@@ -149,9 +160,12 @@ export class ConvexSeeder {
     const result = await this.client.mutation(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       'e2e/mutations:seedPost' as any,
-      { fixtureKey: this.fixtureKey, fixtureId: await this.getFixtureId(), ...data }
+      {
+        fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
+        ...data,
+      }
     );
-
 
     return result;
   }
@@ -171,9 +185,12 @@ export class ConvexSeeder {
     const result = await this.client.mutation(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       'e2e/mutations:seedInvite' as any,
-      { fixtureKey: this.fixtureKey, fixtureId: await this.getFixtureId(), ...data }
+      {
+        fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
+        ...data,
+      }
     );
-
 
     return result;
   }
@@ -202,7 +219,6 @@ export class ConvexSeeder {
       }
     );
 
-
     return result;
   }
 
@@ -214,9 +230,16 @@ export class ConvexSeeder {
     try {
       const fixtureId = await this.getFixtureId();
       const receipt = await this.client.mutation(
-        makeFunctionReference<'mutation', { fixtureKey: string; fixtureId: Id<'e2eFixtureAttempts'> }, {
-          success: true; runId: string; attemptId: string; retiredAt: number;
-        }>('e2e/mutations:cleanupFixtureAttempt'),
+        makeFunctionReference<
+          'mutation',
+          { fixtureKey: string; fixtureId: Id<'e2eFixtureAttempts'> },
+          {
+            success: true;
+            runId: string;
+            attemptId: string;
+            retiredAt: number;
+          }
+        >('e2e/mutations:cleanupFixtureAttempt'),
         { fixtureKey: this.fixtureKey, fixtureId }
       );
       if (
@@ -224,7 +247,8 @@ export class ConvexSeeder {
         receipt.runId !== this.runId ||
         receipt.attemptId !== this.attemptId ||
         !Number.isFinite(receipt.retiredAt)
-      ) throw new Error('Fixture retirement was not confirmed');
+      )
+        throw new Error('Fixture retirement was not confirmed');
       return receipt;
     } catch {
       throw new Error('Failed to confirm E2E fixture cleanup');

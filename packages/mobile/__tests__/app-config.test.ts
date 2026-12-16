@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import appConfig from '../app.config';
 import { APP_LINK_PATH_PREFIXES } from '../src/lib/public-urls';
@@ -32,7 +32,10 @@ describe('native app-link configuration', () => {
   });
 
   it('is linked to the production Expo project', () => {
-    expect(appConfig.owner).toBe('theiasurette');
+    expect(appConfig.owner).toBe('groupi-app');
+    expect(appConfig.slug).toBe('groupi-mobile');
+    expect(appConfig.ios.bundleIdentifier).toBe('com.groupi.mobile');
+    expect(appConfig.android.package).toBe('com.groupi.mobile');
     expect(appConfig.extra.eas.projectId).toBe(
       '15aeaffd-755c-4f24-96b9-dd9f1bc25e6f'
     );
@@ -173,5 +176,80 @@ describe('native app-link configuration', () => {
     for (const pathPrefix of APP_LINK_PATH_PREFIXES) {
       expect(manifest).toContain(`android:pathPrefix="${pathPrefix}"`);
     }
+  });
+});
+
+describe('Expo build destinations', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    [
+      'preview',
+      'https://test.groupi.gg',
+      'https://zany-rooster-824.convex.cloud',
+    ],
+    [
+      'production',
+      'https://www.groupi.gg',
+      'https://trustworthy-warthog-524.convex.cloud',
+    ],
+    [
+      'acceptance',
+      'https://www.groupi.gg',
+      'https://trustworthy-warthog-524.convex.cloud',
+    ],
+    [
+      'production-test',
+      'https://www.groupi.gg',
+      'https://trustworthy-warthog-524.convex.cloud',
+    ],
+  ])('resolves %s for the intended project', async (profile, web, convex) => {
+    vi.resetModules();
+    vi.stubEnv('EAS_BUILD_PROFILE', profile);
+    vi.stubEnv('EXPO_PUBLIC_BASE_URL', web);
+    vi.stubEnv('EXPO_PUBLIC_BETTER_AUTH_URL', web);
+    vi.stubEnv('EXPO_PUBLIC_CONVEX_URL', convex);
+
+    await expect(import('../app.config')).resolves.toMatchObject({
+      default: { owner: 'groupi-app' },
+    });
+  });
+
+  it.each([
+    ['preview', 'EXPO_PUBLIC_BASE_URL', undefined],
+    ['preview', 'EXPO_PUBLIC_BETTER_AUTH_URL', 'https://www.groupi.gg'],
+    [
+      'preview',
+      'EXPO_PUBLIC_CONVEX_URL',
+      'https://trustworthy-warthog-524.convex.cloud',
+    ],
+    ['preview', 'EXPO_PUBLIC_BASE_URL', 'https://test.groupi.gg/path'],
+    [
+      'production',
+      'EXPO_PUBLIC_CONVEX_URL',
+      'https://zany-rooster-824.convex.cloud',
+    ],
+    ['production', 'EAS_PROJECT_ID', 'wrong-project'],
+    ['production', 'EAS_BUILD_PROJECT_ID', 'wrong-project'],
+  ])('rejects an invalid %s %s', async (profile, name, value) => {
+    vi.resetModules();
+    const web =
+      profile === 'preview'
+        ? 'https://test.groupi.gg'
+        : 'https://www.groupi.gg';
+    const convex =
+      profile === 'preview'
+        ? 'https://zany-rooster-824.convex.cloud'
+        : 'https://trustworthy-warthog-524.convex.cloud';
+    vi.stubEnv('EAS_BUILD_PROFILE', profile);
+    vi.stubEnv('EXPO_PUBLIC_BASE_URL', web);
+    vi.stubEnv('EXPO_PUBLIC_BETTER_AUTH_URL', web);
+    vi.stubEnv('EXPO_PUBLIC_CONVEX_URL', convex);
+    vi.stubEnv(name, value);
+
+    await expect(import('../app.config')).rejects.toThrow(name);
   });
 });

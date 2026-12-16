@@ -58,22 +58,34 @@ describe('native E2E fixtures', () => {
       api.groups.mutations.createGroup,
       { name: 'Fixture audience' }
     );
-    const selected = await t.mutation(api.e2e.mutations.createMobileFixture, { fixtureKey: FIXTURE_KEY });
+    const selected = await t.mutation(api.e2e.mutations.createMobileFixture, {
+      fixtureKey: FIXTURE_KEY,
+    });
     const retained = await owner.auth.mutation(
       api.events.mutations.createEvent,
       { title: 'Retained Event' }
     );
-    await owner.auth.mutation(api.groupEventAudiences.mutations.shareEventWithGroup, { groupId, eventId: retained.eventId });
+    await owner.auth.mutation(
+      api.groupEventAudiences.mutations.shareEventWithGroup,
+      { groupId, eventId: retained.eventId }
+    );
     // Simulate an existing grant on the fixture-owned Event.
     await t.run(async ctx => {
-      const grant = await ctx.db.query('groupEventAudiences').withIndex('by_eventId', q => q.eq('eventId', retained.eventId)).first();
+      const grant = await ctx.db
+        .query('groupEventAudiences')
+        .withIndex('by_eventId', q => q.eq('eventId', retained.eventId))
+        .first();
       if (!grant) throw new Error('Expected a control grant');
       const { _id, _creationTime, ...data } = grant;
-      await ctx.db.insert('groupEventAudiences', { ...data, eventId: selected.eventId });
+      await ctx.db.insert('groupEventAudiences', {
+        ...data,
+        eventId: selected.eventId,
+      });
     });
     expect(
       await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
-        fixtureKey: FIXTURE_KEY, fixtureId: selected.fixtureId,
+        fixtureKey: FIXTURE_KEY,
+        fixtureId: selected.fixtureId,
       })
     ).toMatchObject({ success: true });
     expect(
@@ -100,19 +112,38 @@ describe('native E2E fixtures', () => {
   it('redeems a web fixture login and cleans up an unused web link', async () => {
     const t = createE2ETestInstance();
     const fixtureId = await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
-      fixtureKey: FIXTURE_KEY, runId: 'web', attemptId: 'email',
+      fixtureKey: FIXTURE_KEY,
+      runId: 'web',
+      attemptId: 'email',
     });
-    const args = { fixtureKey: FIXTURE_KEY, fixtureId, email: 'fixture-sign-in@example.invalid' };
-    await t.mutation(api.e2e.mutations.createTestSession, { ...args, name: 'Fixture', username: 'fixture-sign-in' });
-    const redeemable = await t.mutation(api.e2e.mutations.createMagicLinkToken, args);
+    const args = {
+      fixtureKey: FIXTURE_KEY,
+      fixtureId,
+      email: 'fixture-sign-in@example.invalid',
+    };
+    await t.mutation(api.e2e.mutations.createTestSession, {
+      ...args,
+      name: 'Fixture',
+      username: 'fixture-sign-in',
+    });
+    const redeemable = await t.mutation(
+      api.e2e.mutations.createMagicLinkToken,
+      args
+    );
     const link = new URL(redeemable.url);
     link.searchParams.set('callbackURL', '/events');
     const response = await t.fetch(link.pathname + link.search);
     expect(response.status).toBe(302);
     expect(response.headers.get('set-cookie')).toContain('session_token');
 
-    const unused = await t.mutation(api.e2e.mutations.createMagicLinkToken, args);
-    await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, { fixtureKey: FIXTURE_KEY, fixtureId });
+    const unused = await t.mutation(
+      api.e2e.mutations.createMagicLinkToken,
+      args
+    );
+    await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+      fixtureKey: FIXTURE_KEY,
+      fixtureId,
+    });
     const retiredLink = new URL(unused.url);
     retiredLink.searchParams.set('callbackURL', '/events');
     const retired = await t.fetch(retiredLink.pathname + retiredLink.search);
@@ -177,7 +208,8 @@ describe('native E2E fixtures', () => {
     ).rejects.toThrow('Invalid or expired E2E login code');
 
     await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
-      fixtureKey: FIXTURE_KEY, fixtureId: fixture.fixtureId,
+      fixtureKey: FIXTURE_KEY,
+      fixtureId: fixture.fixtureId,
     });
 
     const deleted = await t.run(async ctx => ({
@@ -209,9 +241,19 @@ describe('native E2E fixtures', () => {
     const t = createE2ETestInstance();
     const roomsToClean = new Set<string>();
     try {
-      const own = await t.mutation(api.e2e.mutations.createMobileFixture, { fixtureKey: FIXTURE_KEY });
-      const other = await t.mutation(api.e2e.mutations.createMobileFixture, { fixtureKey: FIXTURE_KEY });
-      const ids = { own: own.personId, other: other.personId, eventId: own.eventId, postId: own.postId, unlistedPostId: other.postId };
+      const own = await t.mutation(api.e2e.mutations.createMobileFixture, {
+        fixtureKey: FIXTURE_KEY,
+      });
+      const other = await t.mutation(api.e2e.mutations.createMobileFixture, {
+        fixtureKey: FIXTURE_KEY,
+      });
+      const ids = {
+        own: own.personId,
+        other: other.personId,
+        eventId: own.eventId,
+        postId: own.postId,
+        unlistedPostId: other.postId,
+      };
       const heartbeat = (roomId: string, userId: string, sessionId: string) => {
         roomsToClean.add(roomId);
         return t.mutation(components.presence.public.heartbeat, {
@@ -271,8 +313,14 @@ describe('native E2E fixtures', () => {
         await ctx.db.delete(ids.postId);
         await ctx.db.delete(ids.eventId);
         await ctx.db.delete(ids.own);
-        await ctx.db.insert('personPresence', { personId: ids.own, lastSeen: Date.now() });
-        await ctx.db.insert('personPresence', { personId: ids.other, lastSeen: Date.now() });
+        await ctx.db.insert('personPresence', {
+          personId: ids.own,
+          lastSeen: Date.now(),
+        });
+        await ctx.db.insert('personPresence', {
+          personId: ids.other,
+          lastSeen: Date.now(),
+        });
       });
       const list = (roomId: string) =>
         t.query(components.presence.public.listRoom, { roomId });
@@ -293,14 +341,27 @@ describe('native E2E fixtures', () => {
       expect(await registry()).toEqual(registryBefore);
       expect(await list('post:new')).toHaveLength(1);
       expect(await list('event:new')).toHaveLength(1);
-      await expect(t.mutation(api.e2e.mutations.seedPost, {
-        ...args, eventId: other.eventId, authorPersonId: ids.own, title: 'Wrong run', content: 'Wrong run',
-      })).rejects.toThrow('outside this fixture attempt');
-      const receipt = await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, args);
-      expect(await t.run(ctx => ctx.db.query('personPresence').collect())).toMatchObject([{ personId: ids.other }]);
+      await expect(
+        t.mutation(api.e2e.mutations.seedPost, {
+          ...args,
+          eventId: other.eventId,
+          authorPersonId: ids.own,
+          title: 'Wrong run',
+          content: 'Wrong run',
+        })
+      ).rejects.toThrow('outside this fixture attempt');
+      const receipt = await t.mutation(
+        api.e2e.mutations.cleanupFixtureAttempt,
+        args
+      );
+      expect(
+        await t.run(ctx => ctx.db.query('personPresence').collect())
+      ).toMatchObject([{ personId: ids.other }]);
       expect(await list(postRoom)).toEqual([]);
       expect(await list(eventRoom)).toEqual([]);
-      expect(await list(unlistedRoom)).toEqual(retainedBefore.filter(row => row.userId !== ids.own));
+      expect(await list(unlistedRoom)).toEqual(
+        retainedBefore.filter(row => row.userId !== ids.own)
+      );
       expect(await list('app')).toEqual(
         appBefore.filter(row => row.userId === ids.other)
       );
@@ -318,7 +379,9 @@ describe('native E2E fixtures', () => {
         retained: await list(unlistedRoom),
         registry: await registry(),
       };
-      expect(await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, args)).toEqual(receipt);
+      expect(
+        await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, args)
+      ).toEqual(receipt);
       expect({
         app: await list('app'),
         retained: await list(unlistedRoom),
@@ -350,7 +413,9 @@ describe('native E2E fixtures', () => {
         'owned-user-unlisted-room'
       );
       expect(preservedUnlisted.roomToken).toBe(retainedToken.roomToken);
-      expect(preservedUnlisted.sessionToken).not.toBe(retainedToken.sessionToken);
+      expect(preservedUnlisted.sessionToken).not.toBe(
+        retainedToken.sessionToken
+      );
     } finally {
       // Cancel heartbeat leases through the component API before restoring timers.
       // Running the component's timeout job cancels itself, which convex-test
@@ -374,19 +439,26 @@ describe('native E2E fixtures', () => {
     const t = createE2ETestInstance();
     vi.useFakeTimers();
     try {
-      const fixture = await t.mutation(api.e2e.mutations.createMobileFixture, { fixtureKey: FIXTURE_KEY });
-      await expect(t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
-        fixtureKey: 'invalid', fixtureId: fixture.fixtureId,
-      })).rejects.toThrow('unavailable');
+      const fixture = await t.mutation(api.e2e.mutations.createMobileFixture, {
+        fixtureKey: FIXTURE_KEY,
+      });
+      await expect(
+        t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+          fixtureKey: 'invalid',
+          fixtureId: fixture.fixtureId,
+        })
+      ).rejects.toThrow('unavailable');
       vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
       await t.action(internal.e2e.mutations.recoverExpiredFixtures, {});
       expect(await t.run(ctx => ctx.db.get(fixture.personId))).toBeNull();
-      expect(await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
-        fixtureKey: FIXTURE_KEY, fixtureId: fixture.fixtureId,
-      })).toMatchObject({ success: true, retiredAt: Date.now() });
+      expect(
+        await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+          fixtureKey: FIXTURE_KEY,
+          fixtureId: fixture.fixtureId,
+        })
+      ).toMatchObject({ success: true, retiredAt: Date.now() });
     } finally {
       vi.useRealTimers();
     }
   });
-
 });

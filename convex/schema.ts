@@ -919,7 +919,6 @@ export default defineSchema({
     ),
   }).index('by_user_id', ['userId']),
 
-  // New room tokens bind to canonical content access; legacy tokens stay compatible.
   e2eFixtureAttempts: defineTable({
     runId: v.string(),
     attemptId: v.string(),
@@ -944,6 +943,7 @@ export default defineSchema({
     .index('by_userId', ['userId'])
     .index('by_fixtureId', ['fixtureId']),
 
+  // New room tokens bind to canonical content access; legacy tokens stay compatible.
   presenceRoomAccess: defineTable({
     roomToken: v.string(),
     roomId: v.string(),

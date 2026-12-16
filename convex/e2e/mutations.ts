@@ -1,3 +1,6 @@
+import { purgePost } from '../posts/writes';
+import { purgeReply } from '../replies/writes';
+import { getOrComputeMemberCount } from '../lib/memberCount';
 import { cascadeDeleteEventData } from '../lib/cascade';
 import { Presence } from '@convex-dev/presence';
 import { nextParticipationRevision } from '../events/participationRevision';
@@ -5,9 +8,23 @@ import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
 import { deletePersonApplications } from '../eventApplications/cleanup';
 import { v } from 'convex/values';
 import { makeSignature } from 'better-auth/crypto';
-import { action, mutation, query, internalMutation, internalAction, internalQuery, type MutationCtx } from '../_generated/server';
+import {
+  action,
+  mutation,
+  query,
+  internalMutation,
+  internalAction,
+  internalQuery,
+  type MutationCtx,
+} from '../_generated/server';
 import { components, internal } from '../_generated/api';
-import { beginAttempt, requireAttempt, requireOwned, appendResource, fixtureReceipt } from './ownership';
+import {
+  beginAttempt,
+  requireAttempt,
+  requireOwned,
+  appendResource,
+  fixtureReceipt,
+} from './ownership';
 import type { Doc, Id } from '../_generated/dataModel';
 
 /**
@@ -96,7 +113,11 @@ export const createMobileFixture = mutation({
   handler: async (ctx, { fixtureKey }) => {
     assertFixtureAccess(fixtureKey);
 
-    const fixtureId = await beginAttempt(ctx, process.env.GROUPI_TEST_RUN_ID ?? 'native', crypto.randomUUID());
+    const fixtureId = await beginAttempt(
+      ctx,
+      process.env.GROUPI_TEST_RUN_ID ?? 'native',
+      crypto.randomUUID()
+    );
     const now = Date.now();
     const uniqueSuffix = crypto.randomUUID().replaceAll('-', '');
     const email = `mobile-e2e-${uniqueSuffix}@example.invalid`;
@@ -177,27 +198,34 @@ export const createMobileFixture = mutation({
       updatedAt: now,
     });
 
-    const verification = await ctx.runMutation(components.betterAuth.adapter.create, {
-      input: {
-        model: 'verification',
-        data: {
-          identifier: loginCode,
-          value: JSON.stringify({
-            kind: 'mobile-e2e-session',
-            sessionToken,
-            userId,
-            eventId,
-          }),
-          expiresAt: now + 5 * 60 * 1000,
-          createdAt: now,
-          updatedAt: now,
+    const verification = await ctx.runMutation(
+      components.betterAuth.adapter.create,
+      {
+        input: {
+          model: 'verification',
+          data: {
+            identifier: loginCode,
+            value: JSON.stringify({
+              kind: 'mobile-e2e-session',
+              sessionToken,
+              userId,
+              eventId,
+            }),
+            expiresAt: now + 5 * 60 * 1000,
+            createdAt: now,
+            updatedAt: now,
+          },
         },
-      },
-    });
+      }
+    );
 
     await ctx.db.patch(fixtureId, {
-      userIds: [userId], personIds: [personId], eventIds: [eventId],
-      postIds: [postId], membershipIds: [membershipId], verificationIds: [String(verification._id)],
+      userIds: [userId],
+      personIds: [personId],
+      eventIds: [eventId],
+      postIds: [postId],
+      membershipIds: [membershipId],
+      verificationIds: [String(verification._id)],
     });
     await ctx.db.insert('e2eFixtureUsers', { fixtureId, userId });
     return {
@@ -313,7 +341,8 @@ export const redeemMobileFixture = mutation({
  */
 export const createTestSession = mutation({
   args: {
-    fixtureKey: v.string(), fixtureId: v.id('e2eFixtureAttempts'),
+    fixtureKey: v.string(),
+    fixtureId: v.id('e2eFixtureAttempts'),
     email: v.string(),
     name: v.string(),
     username: v.string(),
@@ -328,7 +357,8 @@ export const createTestSession = mutation({
     assertFixtureAccess(args.fixtureKey);
 
     const attempt = await requireAttempt(ctx, args.fixtureId);
-    if (!/@(?:example\.(invalid|com)|test\.groupi\.gg)$/.test(args.email)) throw new Error('Fixture email must use a reserved domain');
+    if (!/@(?:example\.(invalid|com)|test\.groupi\.gg)$/.test(args.email))
+      throw new Error('Fixture email must use a reserved domain');
     const now = Date.now();
 
     // Check if user already exists
@@ -364,8 +394,13 @@ export const createTestSession = mutation({
         }
       );
       userId = userResult._id as string;
-      await ctx.db.insert('e2eFixtureUsers', { fixtureId: attempt._id, userId });
-      await ctx.db.patch(attempt._id, { userIds: appendResource(attempt.userIds, userId) });
+      await ctx.db.insert('e2eFixtureUsers', {
+        fixtureId: attempt._id,
+        userId,
+      });
+      await ctx.db.patch(attempt._id, {
+        userIds: appendResource(attempt.userIds, userId),
+      });
     }
 
     let personId: string | null = null;
@@ -396,7 +431,9 @@ export const createTestSession = mutation({
           updatedAt: now,
         });
       }
-      await ctx.db.patch(attempt._id, { personIds: appendResource(attempt.personIds, personIdRaw) });
+      await ctx.db.patch(attempt._id, {
+        personIds: appendResource(attempt.personIds, personIdRaw),
+      });
       personId = personIdRaw;
     }
 
@@ -433,7 +470,8 @@ export const createTestSession = mutation({
  */
 export const createMagicLinkToken = mutation({
   args: {
-    fixtureKey: v.string(), fixtureId: v.id('e2eFixtureAttempts'),
+    fixtureKey: v.string(),
+    fixtureId: v.id('e2eFixtureAttempts'),
     email: v.string(),
   },
   returns: v.object({ token: v.string(), url: v.string() }),
@@ -451,20 +489,28 @@ export const createMagicLinkToken = mutation({
     const token = createOpaqueToken(MAGIC_LINK_FIXTURE_PREFIX);
 
     // The link carries the original token; Better Auth looks up its hash.
-    const verification = await ctx.runMutation(components.betterAuth.adapter.create, {
-      input: {
-        model: 'verification',
-        data: {
-          identifier: await hashMagicLinkFixtureToken(token),
-          value: JSON.stringify({ email }),
-          expiresAt: now + 15 * 60 * 1000, // 15 minutes
-          createdAt: now,
-          updatedAt: now,
+    const verification = await ctx.runMutation(
+      components.betterAuth.adapter.create,
+      {
+        input: {
+          model: 'verification',
+          data: {
+            identifier: await hashMagicLinkFixtureToken(token),
+            value: JSON.stringify({ email }),
+            expiresAt: now + 15 * 60 * 1000, // 15 minutes
+            createdAt: now,
+            updatedAt: now,
+          },
         },
-      },
-    });
+      }
+    );
 
-    await ctx.db.patch(fixtureId, { verificationIds: appendResource(attempt.verificationIds, String(verification._id)) });
+    await ctx.db.patch(fixtureId, {
+      verificationIds: appendResource(
+        attempt.verificationIds,
+        String(verification._id)
+      ),
+    });
     const baseUrl = process.env.SITE_URL || 'http://localhost:3000';
     return {
       token,
@@ -511,7 +557,8 @@ export const debugVerifications = query({
  */
 export const seedEvent = mutation({
   args: {
-    fixtureKey: v.string(), fixtureId: v.id('e2eFixtureAttempts'),
+    fixtureKey: v.string(),
+    fixtureId: v.id('e2eFixtureAttempts'),
     creatorPersonId: v.string(),
     title: v.string(),
     description: v.optional(v.string()),
@@ -571,7 +618,8 @@ export const seedEvent = mutation({
  */
 export const seedPost = mutation({
   args: {
-    fixtureKey: v.string(), fixtureId: v.id('e2eFixtureAttempts'),
+    fixtureKey: v.string(),
+    fixtureId: v.id('e2eFixtureAttempts'),
     eventId: v.string(),
     authorPersonId: v.string(),
     title: v.string(),
@@ -606,7 +654,9 @@ export const seedPost = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch(attempt._id, { postIds: appendResource(attempt.postIds, postId) });
+    await ctx.db.patch(attempt._id, {
+      postIds: appendResource(attempt.postIds, postId),
+    });
     return {
       postId: postId.toString(),
     };
@@ -618,7 +668,8 @@ export const seedPost = mutation({
  */
 export const seedInvite = mutation({
   args: {
-    fixtureKey: v.string(), fixtureId: v.id('e2eFixtureAttempts'),
+    fixtureKey: v.string(),
+    fixtureId: v.id('e2eFixtureAttempts'),
     eventId: v.string(),
     creatorMembershipId: v.string(),
     name: v.optional(v.string()),
@@ -652,7 +703,9 @@ export const seedInvite = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch(attempt._id, { inviteIds: appendResource(attempt.inviteIds, inviteId) });
+    await ctx.db.patch(attempt._id, {
+      inviteIds: appendResource(attempt.inviteIds, inviteId),
+    });
     return {
       inviteId: inviteId.toString(),
       inviteToken: token,
@@ -665,7 +718,8 @@ export const seedInvite = mutation({
  */
 export const seedMembership = mutation({
   args: {
-    fixtureKey: v.string(), fixtureId: v.id('e2eFixtureAttempts'),
+    fixtureKey: v.string(),
+    fixtureId: v.id('e2eFixtureAttempts'),
     personId: v.string(),
     eventId: v.string(),
     role: v.union(
@@ -726,7 +780,9 @@ export const seedMembership = mutation({
       });
     }
 
-    await ctx.db.patch(attempt._id, { membershipIds: appendResource(attempt.membershipIds, membershipId) });
+    await ctx.db.patch(attempt._id, {
+      membershipIds: appendResource(attempt.membershipIds, membershipId),
+    });
     return {
       membershipId: membershipId.toString(),
     };
@@ -735,7 +791,10 @@ export const seedMembership = mutation({
 
 const fixtureIdArg = { fixtureId: v.id('e2eFixtureAttempts') };
 const receiptValidator = v.object({
-  success: v.literal(true), runId: v.string(), attemptId: v.string(), retiredAt: v.number(),
+  success: v.literal(true),
+  runId: v.string(),
+  attemptId: v.string(),
+  retiredAt: v.number(),
 });
 
 export const beginFixtureAttempt = mutation({
@@ -752,38 +811,73 @@ const fixturePresence = new Presence(components.presence);
 async function removeFixtureRoom(ctx: MutationCtx, roomId: string) {
   // Revoke the backing token before removing its application authorization.
   await fixturePresence.removeRoom(ctx, roomId);
-  const access = await ctx.db.query('presenceRoomAccess')
-    .withIndex('by_roomId', q => q.eq('roomId', roomId)).collect();
+  const access = await ctx.db
+    .query('presenceRoomAccess')
+    .withIndex('by_roomId', q => q.eq('roomId', roomId))
+    .collect();
   for (const row of access) await ctx.db.delete(row._id);
 }
 
-async function retireAuthRecord(ctx: MutationCtx, model: 'user' | 'verification', id: string) {
-  const where = [{ field: '_id', operator: 'eq' as const, value: id }];
-  if (await ctx.runQuery(components.betterAuth.adapter.findOne, { model, where })) {
-    await ctx.runMutation(components.betterAuth.adapter.deleteOne, { input: { model, where } });
-    if (await ctx.runQuery(components.betterAuth.adapter.findOne, { model, where })) {
+async function retireAuthRecord(
+  ctx: MutationCtx,
+  model: 'user' | 'verification',
+  id: string
+) {
+  const where = [{ field: '_id' as const, operator: 'eq' as const, value: id }];
+  if (
+    await ctx.runQuery(components.betterAuth.adapter.findOne, { model, where })
+  ) {
+    await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
+      input: { model, where },
+    });
+    if (
+      await ctx.runQuery(components.betterAuth.adapter.findOne, {
+        model,
+        where,
+      })
+    ) {
       throw new Error('Fixture authentication retirement was incomplete');
     }
   }
 }
 
-async function retireAttempt(ctx: MutationCtx, attempt: Doc<'e2eFixtureAttempts'>) {
-  if (attempt.retiredAt !== undefined) return fixtureReceipt(attempt, attempt.retiredAt);
+async function retireAttempt(
+  ctx: MutationCtx,
+  attempt: Doc<'e2eFixtureAttempts'>
+) {
+  if (attempt.retiredAt !== undefined)
+    return fixtureReceipt(attempt, attempt.retiredAt);
   // The ownership row and the writes below commit together. Any failed
   // postcondition rolls back retirement and leaves the attempt recoverable.
-  for (const id of attempt.verificationIds) await retireAuthRecord(ctx, 'verification', id);
+  for (const id of attempt.verificationIds)
+    await retireAuthRecord(ctx, 'verification', id);
   for (const userId of attempt.userIds) {
     for (const model of ['session', 'account'] as const) {
-      const where = [{ field: 'userId', operator: 'eq' as const, value: userId }];
-      const { page } = await ctx.runQuery(components.betterAuth.adapter.findMany, {
-        model, where, paginationOpts: { cursor: null, numItems: 100 },
-      });
+      const where = [
+        { field: 'userId' as const, operator: 'eq' as const, value: userId },
+      ];
+      const { page } = await ctx.runQuery(
+        components.betterAuth.adapter.findMany,
+        {
+          model,
+          where,
+          paginationOpts: { cursor: null, numItems: 100 },
+        }
+      );
       for (const row of page) {
         await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
-          input: { model, where: [{ field: '_id', operator: 'eq', value: String(row._id) }] },
+          input: {
+            model,
+            where: [{ field: '_id', operator: 'eq', value: String(row._id) }],
+          },
         });
       }
-      if (await ctx.runQuery(components.betterAuth.adapter.findOne, { model, where })) {
+      if (
+        await ctx.runQuery(components.betterAuth.adapter.findOne, {
+          model,
+          where,
+        })
+      ) {
         throw new Error('Fixture credentials remain');
       }
     }
@@ -791,70 +885,158 @@ async function retireAttempt(ctx: MutationCtx, attempt: Doc<'e2eFixtureAttempts'
   }
 
   const postIds = new Set(attempt.postIds);
-  for (const eventId of attempt.eventIds) {
-    for (const post of await ctx.db.query('posts').withIndex('by_event', q => q.eq('eventId', eventId)).collect()) {
+  for (const personId of attempt.personIds) {
+    for (const post of await ctx.db
+      .query('posts')
+      .withIndex('by_author', q => q.eq('authorId', personId))
+      .collect()) {
       postIds.add(post._id);
     }
-    await removeFixtureRoom(ctx, `event:${eventId}`);
-    const reminders = await ctx.db.query('eventReminders')
-      .withIndex('by_event', q => q.eq('eventId', eventId)).collect();
-    for (const row of reminders) await ctx.db.delete(row._id);
-    await cascadeDeleteEventData(ctx, eventId);
+    for (const reply of await ctx.db
+      .query('replies')
+      .withIndex('by_author', q => q.eq('authorId', personId))
+      .collect()) {
+      await purgeReply(ctx, reply._id);
+    }
+  }
+  for (const eventId of attempt.eventIds) {
+    for (const post of await ctx.db
+      .query('posts')
+      .withIndex('by_event', q => q.eq('eventId', eventId))
+      .collect()) {
+      postIds.add(post._id);
+    }
   }
   for (const postId of postIds) {
     await removeFixtureRoom(ctx, `post:${postId}`);
-    for (const row of await ctx.db.query('replies').withIndex('by_post', q => q.eq('postId', postId)).collect()) {
-      await ctx.db.delete(row._id);
-    }
-    if (await ctx.db.get(postId)) await ctx.db.delete(postId);
+    await purgePost(ctx, postId);
+  }
+  for (const eventId of attempt.eventIds) {
+    await removeFixtureRoom(ctx, `event:${eventId}`);
+    const reminders = await ctx.db
+      .query('eventReminders')
+      .withIndex('by_event', q => q.eq('eventId', eventId))
+      .collect();
+    for (const row of reminders) await ctx.db.delete(row._id);
+    const event = await ctx.db.get(eventId);
+    if (event?.imageStorageId) await ctx.storage.delete(event.imageStorageId);
+    await cascadeDeleteEventData(ctx, eventId);
   }
   for (const inviteId of attempt.inviteIds) {
     if (await ctx.db.get(inviteId)) await ctx.db.delete(inviteId);
   }
-  for (const membershipId of attempt.membershipIds) {
-    const rows = await ctx.db.query('availabilities')
-      .withIndex('by_membership', q => q.eq('membershipId', membershipId)).collect();
-    for (const row of rows) await ctx.db.delete(row._id);
-    if (await ctx.db.get(membershipId)) await ctx.db.delete(membershipId);
+  const membershipIds = new Set(attempt.membershipIds);
+  for (const personId of attempt.personIds) {
+    const memberships = await ctx.db
+      .query('memberships')
+      .withIndex('by_person', q => q.eq('personId', personId))
+      .collect();
+    for (const membership of memberships) membershipIds.add(membership._id);
+  }
+  for (const membershipId of membershipIds) {
+    const availability = await ctx.db
+      .query('availabilities')
+      .withIndex('by_membership', q => q.eq('membershipId', membershipId))
+      .collect();
+    const invites = await ctx.db
+      .query('invites')
+      .withIndex('by_creator', q => q.eq('createdById', membershipId))
+      .collect();
+    for (const row of [...availability, ...invites])
+      await ctx.db.delete(row._id);
+    const membership = await ctx.db.get(membershipId);
+    if (membership) {
+      const event = await ctx.db.get(membership.eventId);
+      const priorCount = event
+        ? await getOrComputeMemberCount(ctx, event._id, event)
+        : 0;
+      await ctx.db.delete(membershipId);
+      if (event)
+        await ctx.db.patch(event._id, {
+          memberCount:
+            event.category === 'GROUP'
+              ? await getOrComputeMemberCount(ctx, event._id, event)
+              : Math.max(0, priorCount - 1),
+        });
+    }
   }
   for (const personId of attempt.personIds) {
-    for (const { roomId } of await fixturePresence.listUser(ctx, personId, false, 100)) {
+    for (const { roomId } of await fixturePresence.listUser(
+      ctx,
+      personId,
+      false,
+      100
+    )) {
       await fixturePresence.removeRoomUser(ctx, roomId, personId);
     }
     if ((await fixturePresence.listUser(ctx, personId, false, 1)).length) {
       throw new Error('Fixture room participation remains');
     }
-    for (const row of await ctx.db.query('personPresence').withIndex('by_person', q => q.eq('personId', personId)).collect()) {
+    for (const row of await ctx.db
+      .query('personPresence')
+      .withIndex('by_person', q => q.eq('personId', personId))
+      .collect()) {
       await ctx.db.delete(row._id);
     }
-    const settings = await ctx.db.query('personSettings').withIndex('by_person', q => q.eq('personId', personId)).collect();
+    const settings = await ctx.db
+      .query('personSettings')
+      .withIndex('by_person', q => q.eq('personId', personId))
+      .collect();
     for (const setting of settings) {
-      const methods = await ctx.db.query('notificationMethods').withIndex('by_settings', q => q.eq('settingsId', setting._id)).collect();
+      const methods = await ctx.db
+        .query('notificationMethods')
+        .withIndex('by_settings', q => q.eq('settingsId', setting._id))
+        .collect();
       for (const method of methods) {
-        const notifications = await ctx.db.query('notificationSettings').withIndex('by_method', q => q.eq('methodId', method._id)).collect();
+        const notifications = await ctx.db
+          .query('notificationSettings')
+          .withIndex('by_method', q => q.eq('methodId', method._id))
+          .collect();
         for (const row of notifications) await ctx.db.delete(row._id);
         await ctx.db.delete(method._id);
       }
       await ctx.db.delete(setting._id);
     }
-    const notifications = await ctx.db.query('notifications').withIndex('by_person', q => q.eq('personId', personId)).collect();
+    const notifications = await ctx.db
+      .query('notifications')
+      .withIndex('by_person', q => q.eq('personId', personId))
+      .collect();
     for (const row of notifications) {
-      const deliveries = await ctx.db.query('pushDeliveries').withIndex('by_notification', q => q.eq('notificationId', row._id)).collect();
+      const deliveries = await ctx.db
+        .query('pushDeliveries')
+        .withIndex('by_notification', q => q.eq('notificationId', row._id))
+        .collect();
       for (const delivery of deliveries) await ctx.db.delete(delivery._id);
       await ctx.db.delete(row._id);
     }
     await deletePersonApplications(ctx, personId);
     if (await ctx.db.get(personId)) await ctx.db.delete(personId);
   }
-  for (const id of [...attempt.personIds, ...attempt.eventIds, ...postIds, ...attempt.inviteIds, ...attempt.membershipIds]) {
+  for (const id of [
+    ...attempt.personIds,
+    ...attempt.eventIds,
+    ...postIds,
+    ...attempt.inviteIds,
+    ...membershipIds,
+  ]) {
     if (await ctx.db.get(id)) throw new Error('Fixture data remains');
   }
-  const users = await ctx.db.query('e2eFixtureUsers').withIndex('by_fixtureId', q => q.eq('fixtureId', attempt._id)).collect();
+  const users = await ctx.db
+    .query('e2eFixtureUsers')
+    .withIndex('by_fixtureId', q => q.eq('fixtureId', attempt._id))
+    .collect();
   for (const user of users) await ctx.db.delete(user._id);
   const retiredAt = Date.now();
   await ctx.db.patch(attempt._id, {
-    retiredAt, recoveryAt: undefined,
-    userIds: [], personIds: [], eventIds: [], postIds: [], inviteIds: [], membershipIds: [], verificationIds: [],
+    retiredAt,
+    recoveryAt: undefined,
+    userIds: [],
+    personIds: [],
+    eventIds: [],
+    postIds: [],
+    inviteIds: [],
+    membershipIds: [],
+    verificationIds: [],
   });
   return fixtureReceipt(attempt, retiredAt);
 }
@@ -874,8 +1056,12 @@ export const listExpiredAttempts = internalQuery({
   args: { now: v.number() },
   returns: v.array(v.id('e2eFixtureAttempts')),
   handler: async (ctx, { now }) => {
-    const attempts = await ctx.db.query('e2eFixtureAttempts')
-      .withIndex('by_recoveryAt', q => q.gt('recoveryAt', undefined).lte('recoveryAt', now)).take(10);
+    const attempts = await ctx.db
+      .query('e2eFixtureAttempts')
+      .withIndex('by_recoveryAt', q =>
+        q.gt('recoveryAt', undefined).lte('recoveryAt', now)
+      )
+      .take(10);
     return attempts.map(row => row._id);
   },
 });
@@ -885,7 +1071,8 @@ export const recoverFixtureAttempt = internalMutation({
   returns: v.null(),
   handler: async (ctx, { fixtureId }) => {
     const attempt = await ctx.db.get(fixtureId);
-    if (attempt && attempt.expiresAt <= Date.now()) await retireAttempt(ctx, attempt);
+    if (attempt && attempt.expiresAt <= Date.now())
+      await retireAttempt(ctx, attempt);
     return null;
   },
 });
@@ -896,7 +1083,9 @@ export const deferFixtureRecovery = internalMutation({
   handler: async (ctx, { fixtureId }) => {
     const attempt = await ctx.db.get(fixtureId);
     if (attempt && attempt.retiredAt === undefined) {
-      await ctx.db.patch(fixtureId, { recoveryAt: Date.now() + 30 * 60 * 1000 });
+      await ctx.db.patch(fixtureId, {
+        recoveryAt: Date.now() + 30 * 60 * 1000,
+      });
     }
     return null;
   },
@@ -906,20 +1095,31 @@ export const recoverExpiredFixtures = internalAction({
   args: {},
   returns: v.null(),
   handler: async ctx => {
-    const ids = await ctx.runQuery(internal.e2e.mutations.listExpiredAttempts, { now: Date.now() });
+    const ids = await ctx.runQuery(internal.e2e.mutations.listExpiredAttempts, {
+      now: Date.now(),
+    });
     for (const fixtureId of ids) {
       try {
-        await ctx.runMutation(internal.e2e.mutations.recoverFixtureAttempt, { fixtureId });
+        await ctx.runMutation(internal.e2e.mutations.recoverFixtureAttempt, {
+          fixtureId,
+        });
       } catch {
-        console.error('Fixture recovery incomplete. Retrying at a later interval.');
-        await ctx.runMutation(internal.e2e.mutations.deferFixtureRecovery, { fixtureId });
+        console.error(
+          'Fixture recovery incomplete. Retrying at a later interval.'
+        );
+        await ctx.runMutation(internal.e2e.mutations.deferFixtureRecovery, {
+          fixtureId,
+        });
       }
     }
     return null;
   },
 });
 
-const runCleanupArgs = { runId: v.string(), cursor: v.optional(v.union(v.string(), v.null())) };
+const runCleanupArgs = {
+  runId: v.string(),
+  cursor: v.optional(v.union(v.string(), v.null())),
+};
 const runCleanupResult = v.object({
   receipts: v.array(receiptValidator),
   nextCursor: v.union(v.string(), v.null()),
@@ -929,19 +1129,27 @@ export const cleanupFixtureRunBatch = internalMutation({
   args: runCleanupArgs,
   returns: runCleanupResult,
   handler: async (ctx, { runId, cursor }) => {
-    const attempts = await ctx.db.query('e2eFixtureAttempts')
+    const attempts = await ctx.db
+      .query('e2eFixtureAttempts')
       .withIndex('by_runId_and_attemptId', q => q.eq('runId', runId))
       .paginate({ cursor: cursor ?? null, numItems: 1 });
     const receipts = [];
-    for (const attempt of attempts.page) receipts.push(await retireAttempt(ctx, attempt));
-    return { receipts, nextCursor: attempts.isDone ? null : attempts.continueCursor };
+    for (const attempt of attempts.page)
+      receipts.push(await retireAttempt(ctx, attempt));
+    return {
+      receipts,
+      nextCursor: attempts.isDone ? null : attempts.continueCursor,
+    };
   },
 });
 
 export const cleanupFixtureRun = action({
   args: { fixtureKey: v.string(), ...runCleanupArgs },
   returns: runCleanupResult,
-  handler: async (ctx, { fixtureKey, runId, cursor }): Promise<{
+  handler: async (
+    ctx,
+    { fixtureKey, runId, cursor }
+  ): Promise<{
     receipts: Array<ReturnType<typeof fixtureReceipt>>;
     nextCursor: string | null;
   }> => {
@@ -949,6 +1157,9 @@ export const cleanupFixtureRun = action({
     if (process.env.GROUPI_TEST_RUN_ID !== runId) {
       throw new Error('Fixture run is unavailable');
     }
-    return ctx.runMutation(internal.e2e.mutations.cleanupFixtureRunBatch, { runId, cursor });
+    return ctx.runMutation(internal.e2e.mutations.cleanupFixtureRunBatch, {
+      runId,
+      cursor,
+    });
   },
 });

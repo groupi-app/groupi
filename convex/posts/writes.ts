@@ -322,7 +322,7 @@ export async function purgePost(ctx: MutationCtx, postId: Id<'posts'>) {
     await ctx.db.delete(mute._id);
 
   // Delete the post
-  await ctx.db.delete(postId);
+  if (await ctx.db.get(postId)) await ctx.db.delete(postId);
 
   return { success: true };
 }
