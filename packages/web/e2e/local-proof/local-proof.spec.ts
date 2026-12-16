@@ -56,7 +56,24 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   await creator.goto('/onboarding');
   await onboarding.fillProfile({ username: 'localproof', name: 'Local Proof' });
   await onboarding.continueButton.click();
-  await expect(creator).toHaveURL(new URL('/events', origin).href);
+  try {
+    await expect(creator).toHaveURL(new URL('/events', origin).href);
+  } catch (error) {
+    const current = new URL(creator.url());
+    let view = 'OTHER_ROUTE';
+    if (current.origin === origin && current.pathname === '/sign-in') {
+      view = 'SIGN_IN';
+    } else if (
+      current.origin === origin &&
+      current.pathname === '/onboarding'
+    ) {
+      view = (await onboarding.continueButton.isVisible().catch(() => false))
+        ? 'ONBOARDING_FORM'
+        : 'ONBOARDING_GUARD';
+    }
+    console.log('GROUPI_PROOF_ONBOARDING_VIEW_' + view);
+    throw error;
+  }
 
   const scenario = process.env.GROUPI_LOCAL_PROOF;
   if (scenario === 'backend-failure' || scenario === 'cancelled') {
