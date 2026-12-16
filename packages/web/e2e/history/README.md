@@ -27,3 +27,18 @@ behavior. The deployed E2E navigation spec supplies the first boundary when run
 against an authorized matching preview and its existing E2E authentication setup.
 Original RED/GREEN investigation artifacts remain unchanged outside this checkout;
 maintained tests always require the corrected behavior and exit nonzero on failure.
+
+For the indexed Back regression, run the focused browser case from the repo
+root. Each run checks route, input focus, selection, draft, and reopening after
+Discard at 1200 × 1000.
+
+```sh
+HISTORY_BROWSER=webkit node packages/web/e2e/history/run-components-browser.mjs --back-only --native-history
+HISTORY_BROWSER=webkit node packages/web/e2e/history/run-components-browser.mjs --back-only
+HISTORY_BROWSER=webkit node packages/web/e2e/history/run-components-browser.mjs --back-only --stale-navigation
+HISTORY_BROWSER=chromium node packages/web/e2e/history/run-components-browser.mjs --back-only --native-history
+HISTORY_BROWSER=firefox node packages/web/e2e/history/run-components-browser.mjs --back-only --native-history
+```
+
+The stale case deliberately returns the pre-traversal Navigation API position
+while the browser delivers real History API events.

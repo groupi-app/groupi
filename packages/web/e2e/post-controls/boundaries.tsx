@@ -244,7 +244,7 @@ export const useAttachments = () => ({
   updateFile: () => {},
 });
 export const useFileUpload = () => ({});
-export const useInviteListNavigationGuard = () => {};
+export const useUnsavedEditorNavigation = () => {};
 export const useRouter = () => ({
   push: () => {},
   back: () => {},
