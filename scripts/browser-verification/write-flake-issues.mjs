@@ -71,7 +71,7 @@ function readObservation(run, artifact, browser) {
 function synchronize() {
   const producer = api(`repos/${repo}/actions/workflows/${workflow}`);
   const runs = pages(
-    `repos/${repo}/actions/workflows/${producer.id}/runs?event=push&branch=test&created=%3E%3D${encodeURIComponent(since)}&status=completed&per_page=100`,
+    `repos/${repo}/actions/workflows/${producer.id}/runs?event=push&branch=test&created=%3E%3D${encodeURIComponent(since)}&per_page=100`,
     'workflow_runs'
   );
   const observations = [];
@@ -85,10 +85,13 @@ function synchronize() {
       !/^[a-f0-9]{40}$/.test(run.head_sha)
     )
       continue;
-    const artifacts = pages(
-      `repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`,
-      'artifacts'
-    );
+    const artifacts =
+      run.status === 'completed'
+        ? pages(
+            `repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`,
+            'artifacts'
+          )
+        : [];
     for (const browser of browsers) {
       const matching = artifacts.filter(
         artifact => artifact.name === `isolated-browser-${browser}-1`
@@ -97,6 +100,7 @@ function synchronize() {
         browser,
         runId: run.id,
         timestamp: Date.parse(run.created_at),
+        pending: run.status !== 'completed',
         result: readObservation(
           run,
           matching.length === 1 ? matching[0] : undefined,
@@ -113,9 +117,29 @@ function synchronize() {
       issue.user.login === 'github-actions[bot]' && issue.body?.match(marker);
     if (!match || issue.pull_request) return [];
     const [, browser, caseId, signature] = match;
+    const progress =
+      issue.state === 'open'
+        ? pages(`repos/${repo}/issues/${issue.number}/comments?per_page=100`)
+            .filter(comment => comment.user.login === 'github-actions[bot]')
+            .map(comment =>
+              comment.body?.match(
+                /^<!-- groupi-browser-clean (\d+) (\d+) ([0-9]) -->$/m
+              )
+            )
+            .filter(Boolean)
+            .map(([, runId, timestamp, clean]) => ({
+              runId: Number(runId),
+              timestamp: Number(timestamp),
+              clean: Number(clean),
+            }))
+            .filter(record => record.timestamp > Date.parse(issue.created_at))
+            .at(-1)
+        : undefined;
     return [
       {
         number: issue.number,
+        openedAt: Date.parse(issue.created_at),
+        progress,
         browser,
         caseId,
         signature,
@@ -125,6 +149,18 @@ function synchronize() {
     ];
   });
   for (const action of flakeActions(observations, issues, now)) {
+    if (action.action === 'progress') {
+      gh(
+        'issue',
+        'comment',
+        String(action.number),
+        '--repo',
+        repo,
+        '--body',
+        `<!-- groupi-browser-clean ${action.runId} ${action.timestamp} ${action.clean} -->`
+      );
+      continue;
+    }
     if (action.action === 'close') {
       gh(
         'issue',
@@ -154,7 +190,7 @@ function synchronize() {
         '--repo',
         repo,
         '--comment',
-        evidence
+        [evidence, '', `<!-- groupi-browser-clean 0 ${now} 0 -->`].join('\n')
       );
     } else {
       gh(

@@ -52,20 +52,43 @@ export function flakeActions(observations, issues, now = Date.now()) {
     }
   }
   for (const issue of issues.filter(issue => !issue.closed)) {
-    const recent = ordered
-      .filter(observation => observation.browser === issue.browser)
-      .slice(-10);
-    if (
-      recent.length === 10 &&
-      recent.every(
-        ({ result }) =>
-          result?.complete &&
-          result.safetyVerified &&
-          result.cases?.[issue.caseId]?.length === 1 &&
-          result.cases[issue.caseId][0] === 'passed'
-      )
-    )
-      actions.push({ action: 'close', number: issue.number });
+    let clean = issue.progress?.clean ?? 0;
+    const requiredTimestamp = issue.progress?.timestamp ?? issue.openedAt ?? 0;
+    const requiredId = issue.progress?.runId ?? Number.MAX_SAFE_INTEGER;
+    const pending = ordered.filter(
+      observation =>
+        observation.browser === issue.browser &&
+        (observation.timestamp > requiredTimestamp ||
+          (observation.timestamp === requiredTimestamp &&
+            observation.runId > requiredId))
+    );
+    if (pending.length === 0) continue;
+    if (requiredTimestamp < now - 2 * week) clean = 0;
+    let latest;
+    for (const observation of pending) {
+      if (observation.pending) break;
+      latest = observation;
+      const { result } = observation;
+      const attempts = result?.cases?.[issue.caseId];
+      clean =
+        result?.complete &&
+        result.safetyVerified &&
+        attempts?.length === 1 &&
+        attempts[0] === 'passed'
+          ? clean + 1
+          : 0;
+    }
+    if (!latest) continue;
+    if (clean >= 10) actions.push({ action: 'close', number: issue.number });
+    else if (issue.openedAt && (clean > 0 || issue.progress)) {
+      actions.push({
+        action: 'progress',
+        number: issue.number,
+        clean,
+        timestamp: latest.timestamp,
+        runId: latest.runId,
+      });
+    }
   }
   return actions;
 }
