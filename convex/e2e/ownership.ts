@@ -1,3 +1,4 @@
+import { requireActiveDeliveryCapture } from '../deliveryCapture/model';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
@@ -14,14 +15,10 @@ export async function beginAttempt(
     throw new Error('Invalid fixture run or attempt identity');
   }
   const configuredRun = process.env.GROUPI_TEST_RUN_ID;
-  const deadline = Number(process.env.GROUPI_TEST_RUN_EXPIRES_AT);
   const now = Date.now();
-  if (
-    configuredRun &&
-    (runId !== configuredRun || !Number.isFinite(deadline) || deadline <= now)
-  ) {
-    throw new Error('Fixture run is unavailable');
-  }
+  const capture = configuredRun
+    ? await requireActiveDeliveryCapture(ctx, runId)
+    : null;
   const existing = await ctx.db
     .query('e2eFixtureAttempts')
     .withIndex('by_runId_and_attemptId', q =>
@@ -32,10 +29,7 @@ export async function beginAttempt(
     await requireAttempt(ctx, existing._id);
     return existing._id;
   }
-  const expiresAt = Math.min(
-    now + lifetime,
-    configuredRun ? deadline : Infinity
-  );
+  const expiresAt = Math.min(now + lifetime, capture?.expiresAt ?? Infinity);
   return ctx.db.insert('e2eFixtureAttempts', {
     runId,
     attemptId,
@@ -62,6 +56,9 @@ export async function requireAttempt(
     attempt.expiresAt <= Date.now()
   ) {
     throw new Error('Fixture attempt is unavailable');
+  }
+  if (process.env.GROUPI_TEST_RUN_ID) {
+    await requireActiveDeliveryCapture(ctx, attempt.runId);
   }
   return attempt;
 }

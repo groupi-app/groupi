@@ -53,7 +53,7 @@ const result = await esbuild.build({
         build.onResolve(
           {
             filter:
-              /^@\/(providers\/visibility-provider|context\/global-user-context|lib\/auth-client|hooks\/use-invite-list-navigation-guard)$/,
+              /^@\/(providers\/visibility-provider|context\/global-user-context|lib\/auth-client|hooks\/use-unsaved-editor-navigation)$/,
           },
           () => ({ path: boundary })
         );

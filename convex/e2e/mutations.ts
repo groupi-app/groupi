@@ -1,3 +1,5 @@
+import { isAccountVerification } from '../betterAuth/verificationOwnership';
+import type { PaginationResult } from 'convex/server';
 import { purgePost } from '../posts/writes';
 import { purgeReply } from '../replies/writes';
 import { getOrComputeMemberCount } from '../lib/memberCount';
@@ -11,7 +13,6 @@ import { makeSignature } from 'better-auth/crypto';
 import {
   action,
   mutation,
-  query,
   internalMutation,
   internalAction,
   internalQuery,
@@ -227,7 +228,7 @@ export const createMobileFixture = mutation({
       membershipIds: [membershipId],
       verificationIds: [String(verification._id)],
     });
-    await ctx.db.insert('e2eFixtureUsers', { fixtureId, userId });
+    await ctx.db.insert('e2eFixtureUsers', { fixtureId, userId, email });
     return {
       fixtureId,
       loginCode,
@@ -397,6 +398,7 @@ export const createTestSession = mutation({
       await ctx.db.insert('e2eFixtureUsers', {
         fixtureId: attempt._id,
         userId,
+        email: args.email,
       });
       await ctx.db.patch(attempt._id, {
         userIds: appendResource(attempt.userIds, userId),
@@ -516,39 +518,6 @@ export const createMagicLinkToken = mutation({
       token,
       url: `${baseUrl}/api/auth/magic-link/verify?token=${token}`,
     };
-  },
-});
-
-/**
- * Debug query to inspect verification records.
- */
-export const debugVerifications = query({
-  args: { fixtureKey: v.string() },
-  returns: v.array(
-    v.object({
-      _id: v.string(),
-      _creationTime: v.number(),
-      identifier: v.string(),
-      value: v.string(),
-      expiresAt: v.number(),
-      createdAt: v.number(),
-      updatedAt: v.number(),
-    })
-  ),
-  handler: async (ctx, { fixtureKey }) => {
-    assertFixtureAccess(fixtureKey);
-
-    const result = await ctx.runQuery(components.betterAuth.adapter.findMany, {
-      model: 'verification' as const,
-      where: [],
-      paginationOpts: {
-        cursor: null,
-        numItems: 10,
-      },
-    });
-
-    const verifications: AuthDoc<'verification'>[] = result.page;
-    return verifications;
   },
 });
 
@@ -851,8 +820,39 @@ async function retireAttempt(
   // postcondition rolls back retirement and leaves the attempt recoverable.
   for (const id of attempt.verificationIds)
     await retireAuthRecord(ctx, 'verification', id);
+  const users = await ctx.db
+    .query('e2eFixtureUsers')
+    .withIndex('by_fixtureId', q => q.eq('fixtureId', attempt._id))
+    .collect();
+  if (users.length) {
+    // Auth-created magic links use opaque identifiers. Match only verification
+    // formats bound to the exact account identity recorded during acquisition.
+    let cursor: string | null = null;
+    let isDone = false;
+    while (!isDone) {
+      const page: PaginationResult<AuthDoc<'verification'>> =
+        await ctx.runQuery(components.betterAuth.adapter.findMany, {
+          model: 'verification',
+          paginationOpts: { cursor, numItems: 100 },
+        });
+      for (const verification of page.page) {
+        if (
+          users.some(user =>
+            isAccountVerification(verification, {
+              _id: user.userId,
+              email: user.email,
+            })
+          )
+        ) {
+          await retireAuthRecord(ctx, 'verification', verification._id);
+        }
+      }
+      cursor = page.continueCursor;
+      isDone = page.isDone;
+    }
+  }
   for (const userId of attempt.userIds) {
-    for (const model of ['session', 'account'] as const) {
+    for (const model of ['session', 'account', 'passkey', 'apikey'] as const) {
       const where = [
         { field: 'userId' as const, operator: 'eq' as const, value: userId },
       ];
@@ -1021,10 +1021,6 @@ async function retireAttempt(
   ]) {
     if (await ctx.db.get(id)) throw new Error('Fixture data remains');
   }
-  const users = await ctx.db
-    .query('e2eFixtureUsers')
-    .withIndex('by_fixtureId', q => q.eq('fixtureId', attempt._id))
-    .collect();
   for (const user of users) await ctx.db.delete(user._id);
   const retiredAt = Date.now();
   await ctx.db.patch(attempt._id, {
