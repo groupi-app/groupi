@@ -96,8 +96,8 @@ vi.mock('next/navigation', () => ({
   }),
   useParams: () => ({ groupId: 'group' }),
 }));
-vi.mock('@/hooks/use-invite-list-navigation-guard', () => ({
-  useInviteListNavigationGuard: (dirty: boolean) => {
+vi.mock('@/hooks/use-unsaved-editor-navigation', () => ({
+  useUnsavedEditorNavigation: (dirty: boolean) => {
     state.guard(dirty);
   },
 }));
