@@ -91,9 +91,9 @@ export function observeEventHeader(
 }
 
 export function observeObserverErrors(page: Page) {
-  let category = 'NONE';
-  let source = 'UNRESOLVED';
+  let observation = { category: 'NONE', source: 'UNRESOLVED' };
   function record(message: string, stack?: string) {
+    let category = 'OTHER';
     if (/maximum update depth|Minified React error #185/i.test(message))
       category = 'REACT_DEPTH';
     else if (
@@ -102,9 +102,16 @@ export function observeObserverErrors(page: Page) {
       )
     )
       category = 'TRANSITION';
-    else if (category === 'NONE') category = 'OTHER';
-    const mapped = observerErrorSource(stack);
-    if (mapped !== 'UNRESOLVED') source = mapped;
+    const source = observerErrorSource(stack);
+    if (
+      observation.category === 'NONE' ||
+      (observation.category === 'OTHER' && category !== 'OTHER') ||
+      (observation.category === category &&
+        observation.source === 'UNRESOLVED' &&
+        source !== 'UNRESOLVED')
+    ) {
+      observation = { category, source };
+    }
   }
   page.on('pageerror', error => record(error.message, error.stack));
   page.on('console', async message => {
@@ -123,7 +130,7 @@ export function observeObserverErrors(page: Page) {
       }
     }
   });
-  return () => ({ category, source });
+  return () => observation;
 }
 
 export async function classifyObserverTitle(
