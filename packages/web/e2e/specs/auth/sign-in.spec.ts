@@ -14,15 +14,8 @@ test.describe('Sign-In Page', () => {
   test('displays sign-in options', async ({ signInPage }) => {
     await signInPage.goto();
 
-    // Verify page is displayed
-    expect(await signInPage.isDisplayed()).toBe(true);
-
-    // Check for sign-in options
-    const options = await signInPage.getSignInOptions();
-    expect(options.length).toBeGreaterThan(0);
-
-    // Should have magic link option
-    expect(options).toContain('magic-link');
+    await expect(signInPage.emailInput).toBeVisible();
+    await expect(signInPage.magicLinkButton).toBeVisible();
   });
 
   test('displays social sign-in buttons when configured', async ({
