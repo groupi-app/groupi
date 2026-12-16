@@ -33,6 +33,7 @@ browser_client="$prefix-browser"
 build="$prefix-build"
 client="$prefix-client"
 stage=preparation-failure
+phase=archive
 isolated=false capture=false fixture=false discarded=false
 started=$SECONDS
 startup=0 preparation=0
@@ -67,13 +68,13 @@ finish() {
     discarded=true
   fi
   jq -n --arg revision "$revision" --arg browser "$browser" --arg scenario "$scenario" \
-    --arg status "$stage" --arg mode "$mode" --arg attempt "$prefix" \
+    --arg status "$stage" --arg phase "$phase" --arg mode "$mode" --arg attempt "$prefix" \
     --argjson inventory "$inventory" --argjson diagnosticOnly "$diagnostic" \
     --argjson preparationSeconds "$preparation" --argjson elapsedSeconds "$((SECONDS - started))" \
     --argjson injected "$injected" --argjson startupSeconds "$startup" --argjson isolated "$isolated" \
     --argjson captureVerified "$capture" --argjson fixtureRetired "$fixture" \
     --argjson discarded "$discarded" --argjson diskAvailableKiB "$(df -Pk . | awk 'NR==2{print $4}')" \
-    '{ $revision, $browser, $scenario, $status, $elapsedSeconds, $startupSeconds,
+    '{ $revision, $browser, $scenario, $status, $phase, $elapsedSeconds, $startupSeconds,
        $mode, $attempt, $diagnosticOnly, $inventory, $preparationSeconds,
        $isolated, $injected, $captureVerified, $fixtureRetired, $discarded, $diskAvailableKiB,
        releaseEligible: false }' > "$receipt"
@@ -93,9 +94,11 @@ trap 'stage=cancelled; exit 130' INT TERM
 
 # Only the immutable Git tree enters the build context.
 git archive "$revision" | tar -x -C "$scratch"
+phase=build
 docker build -f "$scratch/scripts/local-browser-proof/Dockerfile" -t "$build" "$scratch" >/dev/null 2>&1
 backend_image=ghcr.io/convex/convex-backend@sha256:3f80ac31cae019a7bf7cd638bf4c2b046e3f0f1038fe673c1e7679c1a43577f7
 supervisor_image=mcr.microsoft.com/playwright:v1.58.0-noble@sha256:35c7d48b4ccaf3aca5018f5f1bf7f50c7da7d61d176c530741f4f2e9ca336c34
+phase=images
 docker pull "$backend_image" >/dev/null
 docker pull "$supervisor_image" >/dev/null
 admin_script=$(<scripts/local-browser-proof/admin.mjs)
@@ -103,16 +106,19 @@ boot_started=$SECONDS
 preparation=$((boot_started - started))
 
 stage=isolation-failure
+phase=namespace
 docker run -d --name "$network" --label "groupi.proof=$prefix" \
   --network none --cap-drop ALL --security-opt no-new-privileges --log-driver none \
   "$supervisor_image" sleep infinity >/dev/null
 sandbox=(--network "container:$network" --cap-drop ALL --security-opt no-new-privileges --label "groupi.proof=$prefix" --log-driver none)
 [[ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$network")" == none ]]
+phase=egress
 timeout 20 docker run --rm "${sandbox[@]}" --name "$client" \
   "$supervisor_image" node --input-type=module -e "$(<scripts/local-browser-proof/egress.mjs)" >/dev/null 2>&1
 isolated=true
 
 stage=backend-failure
+phase=backend-start
 docker run -d --name "$backend" "${sandbox[@]}" \
   --tmpfs /convex/data:rw,nosuid,nodev \
   -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 \
@@ -136,8 +142,10 @@ wait_ready() {
   done
 }
 
+phase=backend-readiness
 wait_ready http://127.0.0.1:3210/version
 
+phase=admin-key
 export CONVEX_SELF_HOSTED_ADMIN_KEY
 CONVEX_SELF_HOSTED_ADMIN_KEY=$(docker exec "$backend" ./generate_admin_key.sh)
 export BETTER_AUTH_SECRET E2E_FIXTURE_KEY
@@ -155,6 +163,7 @@ admin() {
 }
 # Candidate tooling produces data with a placeholder. The supervisor reads it
 # as JSON and substitutes the real key only inside the pinned tool container.
+phase=backend-bundle
 timeout 300 docker run --rm "${sandbox[@]}" --name "$client" "$build" bash -ec '
   export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210
   export CONVEX_SELF_HOSTED_ADMIN_KEY=groupi-bundle-placeholder
@@ -162,18 +171,24 @@ timeout 300 docker run --rm "${sandbox[@]}" --name "$client" "$build" bash -ec '
     --skip-workos-check --push-all-modules --write-push-request /tmp/proof-push >/dev/null
   cat /tmp/proof-push.json
 ' > "$scratch/push.json" 2>/dev/null
+phase=backend-environment
 admin environment "$prefix" "$expires" >/dev/null 2>&1
+phase=backend-push
 admin push < "$scratch/push.json" >/dev/null 2>&1
+phase=http-readiness
 wait_ready http://localhost:3211/api/v2/health
+phase=capture-readiness
 admin run deliveryCapture/queries:proof "$run_args" 2>/dev/null |
   jq -e --arg run "$prefix" '.runId == $run and (.channels | sort) == ["discord","email","push","webhook"]' >/dev/null
 if [[ "$mode" != proof ]]; then capture=true; fi
 
 stage=application-failure
+phase=web-start
 runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FIXTURE_KEY \
   -e BETTER_AUTH_SECRET -e BETTER_AUTH_URL=http://localhost:3000 -e GROUPI_TEST_RUN_ID="$prefix")
 docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" "$build" \
   pnpm --dir packages/web exec next start --hostname 127.0.0.1 >/dev/null
+phase=web-readiness
 wait_ready http://localhost:3000
 wait_ready http://localhost:3000/api/auth/get-session
 startup=$((SECONDS - boot_started))
@@ -226,6 +241,7 @@ run_browser() {
     awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE)$/ {print; fflush()}'
 }
 
+phase=browser
 proof_log="$scratch/proof-markers"
 run_browser > "$proof_log" &
 proof_pid=$!
@@ -267,6 +283,7 @@ if (( proof_code != 0 )); then
 fi
 
 stage=capture-failure
+phase=delivery-proof
 list_args=$(jq -c '. + {paginationOpts:{cursor:null,numItems:20}}' <<< "$run_args")
 capture_started=$SECONDS
 until admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
@@ -280,4 +297,5 @@ done
 capture=true
 admin run deliveryCapture/mutations:retire "$run_args" 2>/dev/null |
   jq -e '.complete == true' >/dev/null
+phase=complete
 stage=passed
