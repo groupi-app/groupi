@@ -89,37 +89,85 @@ test('requires a firsthand body edit that adds one exact marker line', () => {
     new URL('./series-trigger.jq', import.meta.url)
   );
   const marker = '<!-- run-local-browser-feasibility -->';
-  const allows = event =>
-    spawnSync('jq', ['-e', '-f', trigger], {
-      input: JSON.stringify(event),
-      encoding: 'utf8',
-    }).status === 0;
+  const actor = { login: 'owner', id: 12, type: 'User' };
+  const verdict = (event, attempt = '1') =>
+    spawnSync(
+      'jq',
+      [
+        '-er',
+        '--arg',
+        'attempt',
+        attempt,
+        '--arg',
+        'repository',
+        'example/groupi',
+        '--arg',
+        'repository_id',
+        '42',
+        '--arg',
+        'actor',
+        'owner',
+        '--arg',
+        'actor_id',
+        '12',
+        '-f',
+        trigger,
+      ],
+      { input: JSON.stringify(event), encoding: 'utf8' }
+    ).stdout.trim();
   const edit = {
     action: 'edited',
+    sender: actor,
     changes: { body: { from: 'Prior text' } },
-    pull_request: { body: 'New text\n' + marker },
+    pull_request: {
+      body: 'New text\n' + marker,
+      head: { repo: { id: 42 } },
+      user: actor,
+      author_association: 'MEMBER',
+    },
   };
-  assert.equal(allows(edit), true);
+  const withPr = changes => ({
+    ...edit,
+    pull_request: { ...edit.pull_request, ...changes },
+  });
+  assert.equal(verdict(edit), 'APPROVED');
   assert.equal(
-    allows({
-      ...edit,
+    verdict({
+      ...withPr({ body: marker + '\r\n' }),
       changes: { body: { from: null } },
-      pull_request: { body: marker + '\r\n' },
+      sender: { login: actor.login, id: actor.id },
     }),
-    true
+    'APPROVED'
   );
-  assert.equal(allows({ ...edit, action: 'synchronize' }), false);
+  assert.equal(verdict(edit, '2'), 'NOT_FIRST_ATTEMPT');
+  assert.equal(verdict({ ...edit, action: 'synchronize' }), 'NOT_EDITED');
   assert.equal(
-    allows({ ...edit, changes: { title: { from: 'Title' } } }),
-    false
-  );
-  assert.equal(allows({ ...edit, changes: { body: { from: marker } } }), false);
-  assert.equal(
-    allows({ ...edit, pull_request: { body: ' ' + marker } }),
-    false
+    verdict({ ...edit, changes: { title: { from: 'Title' } } }),
+    'BODY_NOT_EDITED'
   );
   assert.equal(
-    allows({ ...edit, pull_request: { body: marker + '\n' + marker } }),
-    false
+    verdict({ ...edit, changes: { body: { from: marker } } }),
+    'MARKER_NOT_NEW'
+  );
+  assert.equal(verdict(withPr({ body: ' ' + marker })), 'MARKER_NOT_EXACT');
+  assert.equal(
+    verdict(withPr({ body: marker + '\n' + marker })),
+    'MARKER_NOT_EXACT'
+  );
+  assert.equal(
+    verdict(withPr({ head: { repo: { id: 99 } } })),
+    'WRONG_REPOSITORY'
+  );
+  assert.equal(
+    verdict(withPr({ author_association: 'CONTRIBUTOR' })),
+    'WRONG_ASSOCIATION'
+  );
+  assert.equal(
+    verdict({ ...edit, sender: { ...actor, type: 'Bot' } }),
+    'WRONG_ACTOR_TYPE'
+  );
+  assert.equal(
+    verdict({ ...edit, sender: { ...actor, id: 99 } }),
+    'WRONG_AUTHOR'
   );
 });
