@@ -51,13 +51,41 @@ if (
       // A missing or malformed report is incomplete evidence.
     }
   };
+  function readInterruptedAttempts(path) {
+    const cases = new Map();
+    try {
+      for (const line of readFileSync(path, 'utf8').split('\n')) {
+        if (!line.startsWith('GROUPI_SUITE_CASE ')) continue;
+        try {
+          const [id, retry, outcome] = JSON.parse(
+            line.slice('GROUPI_SUITE_CASE '.length)
+          );
+          if (
+            typeof id !== 'string' ||
+            !caseId.test(id) ||
+            !outcomes.includes(outcome)
+          )
+            continue;
+          const attempts = cases.get(id) ?? [];
+          if (retry === attempts.length && retry < 3) {
+            attempts.push(outcome);
+            cases.set(id, attempts);
+          }
+        } catch {
+          // A truncated attempt cannot establish a result.
+        }
+      }
+    } catch {
+      // A missing output file contains no attempts.
+    }
+    return Object.fromEntries(cases);
+  }
   const [inventoryPath, runPath] = process.argv.slice(2);
-  console.log(
-    JSON.stringify(
-      accountForSuite(
-        readReport(inventoryPath, 'GROUPI_SUITE_INVENTORY '),
-        readReport(runPath, 'GROUPI_SUITE_ATTEMPTS ')
-      )
-    )
+  const finalized = readReport(runPath, 'GROUPI_SUITE_ATTEMPTS ');
+  const report = accountForSuite(
+    readReport(inventoryPath, 'GROUPI_SUITE_INVENTORY '),
+    finalized ?? readInterruptedAttempts(runPath)
   );
+  if (!finalized) report.status = 'incomplete';
+  console.log(JSON.stringify(report));
 }

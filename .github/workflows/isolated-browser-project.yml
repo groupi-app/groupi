@@ -1,0 +1,99 @@
+name: Run isolated browser project
+
+on:
+  workflow_call:
+    inputs:
+      browser:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      diagnostic-only:
+        required: true
+        type: boolean
+      infrastructure-retry:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER: ${{ inputs.browser }}
+      PROOF_REVISION: ${{ inputs.revision }}
+      PROOF_DIAGNOSTIC_ONLY: ${{ inputs.diagnostic-only && 'true' || 'false' }}
+      PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
+    steps:
+      - name: Download first-job receipt to check retry eligibility
+        if: inputs.infrastructure-retry
+        id: previous
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: isolated-browser-${{ inputs.browser }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/previous-browser
+      - name: Select a first job or confirmed infrastructure retry
+        id: select
+        env:
+          RETRY: ${{ inputs.infrastructure-retry }}
+          PREVIOUS: ${{ runner.temp }}/previous-browser/groupi-browser.json
+        run: |
+          [[ "$PROOF_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BROWSER" =~ ^(chromium|firefox|webkit|mobile-chrome|mobile-safari)$ ]]
+          if [[ "$RETRY" == false ]] || jq -e --arg browser "$BROWSER" --arg revision "$PROOF_REVISION" '
+            .browser == $browser and .revision == $revision and .status == "runner-unavailable" and
+            .phase == "runner-probe" and .isolated == false and .discarded == true and
+            .inventory.expectedCases == [] and .inventory.cases == {}
+          ' "$PREVIOUS" >/dev/null 2>&1; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.select.outputs.run == 'true'
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - name: Read exception policy from the repository default branch
+        if: steps.select.outputs.run == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted-exception-policy
+          sparse-checkout: .github/browser-exceptions.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check hosted Docker runner before executing candidate code
+        if: steps.select.outputs.run == 'true'
+        id: docker
+        continue-on-error: true
+        run: timeout 30s docker info >/dev/null 2>&1
+      - name: Run selected project in a disposable local stack
+        if: steps.docker.outcome == 'success'
+        id: browser
+        continue-on-error: true
+        run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" normal suite >/dev/null 2>&1
+      - name: Validate and summarize safe browser diagnostics
+        if: ${{ !cancelled() && steps.select.outputs.run == 'true' }}
+        id: diagnostics
+        env:
+          EXCEPTION_POLICY: trusted-exception-policy/.github/browser-exceptions.json
+          RUN_OUTCOME: ${{ steps.browser.outcome }}
+          RUNNER_PROBE: ${{ steps.docker.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/safe-browser"
+          node scripts/browser-verification/publish-diagnostics.mjs "$RUNNER_TEMP/safe-browser/groupi-browser.json"
+      - name: Retain candidate receipt
+        if: ${{ always() && steps.diagnostics.outputs.safe == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: isolated-browser-${{ inputs.browser }}-${{ github.run_attempt }}${{ inputs.infrastructure-retry && '-infra-retry' || '' }}
+          path: ${{ runner.temp }}/safe-browser/groupi-browser.json
+          if-no-files-found: error
+          retention-days: ${{ fromJSON(steps.diagnostics.outputs.retention) }}
+      - name: Mark repeated runner failure
+        if: inputs.infrastructure-retry && steps.diagnostics.outputs.status == 'infrastructure'
+        run: exit 1

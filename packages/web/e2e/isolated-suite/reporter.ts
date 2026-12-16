@@ -24,6 +24,9 @@ export default class SuiteReporter implements Reporter {
     const attempts = this.attempts.get(id) ?? [];
     attempts[result.retry] = result.status;
     this.attempts.set(id, attempts);
+    console.log(
+      'GROUPI_SUITE_CASE ' + JSON.stringify([id, result.retry, result.status])
+    );
   }
 
   onEnd() {

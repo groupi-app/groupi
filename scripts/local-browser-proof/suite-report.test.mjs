@@ -1,3 +1,9 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accountForSuite } from './suite-report.mjs';
@@ -36,4 +42,31 @@ test('withholds unsafe diagnostics and preserves failures in incomplete runs', (
   });
   assert.equal(report.status, 'incomplete');
   assert.deepEqual(report.cases, { [first]: ['failed'] });
+});
+
+test('preserves streamed attempts after Playwright exits before its final report', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'suite-report-'));
+  try {
+    const inventory = join(dir, 'expected');
+    const output = join(dir, 'actual');
+    writeFileSync(
+      inventory,
+      `GROUPI_SUITE_INVENTORY ${JSON.stringify([first, second])}\n`
+    );
+    writeFileSync(
+      output,
+      `GROUPI_SUITE_CASE ${JSON.stringify([first, 0, 'failed'])}\n`
+    );
+    const report = JSON.parse(
+      execFileSync(process.execPath, [
+        fileURLToPath(new URL('./suite-report.mjs', import.meta.url)),
+        inventory,
+        output,
+      ])
+    );
+    assert.equal(report.status, 'incomplete');
+    assert.deepEqual(report.cases, { [first]: ['failed'] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
