@@ -160,6 +160,13 @@ export function observeObserverAuth(page: Page, origin: string) {
     TOKEN: 'UNSEEN',
   };
 
+  const failures = { ...health };
+
+  function record(kind: keyof typeof health, result: Health) {
+    health[kind] = result;
+    if (result !== 'OK') failures[kind] = result;
+  }
+
   function requestKind(requestUrl: string) {
     const url = new URL(requestUrl);
     if (url.origin !== origin) return null;
@@ -172,15 +179,24 @@ export function observeObserverAuth(page: Page, origin: string) {
     const kind = requestKind(response.url());
     if (!kind) return;
     const status = response.status();
-    if (response.ok()) health[kind] = 'OK';
-    else if (status >= 500) health[kind] = 'HTTP_5XX';
-    else if (status >= 400) health[kind] = 'HTTP_4XX';
-    else health[kind] = 'OTHER';
+    if (response.ok()) record(kind, 'OK');
+    else if (status >= 500) record(kind, 'HTTP_5XX');
+    else if (status >= 400) record(kind, 'HTTP_4XX');
+    else record(kind, 'OTHER');
   });
   page.on('requestfailed', request => {
     const kind = requestKind(request.url());
-    if (kind) health[kind] = 'NETWORK';
+    if (kind) record(kind, 'NETWORK');
   });
 
-  return () => ({ ...health });
+  return {
+    reset() {
+      health.SESSION =
+        health.TOKEN =
+        failures.SESSION =
+        failures.TOKEN =
+          'UNSEEN';
+    },
+    read: () => ({ latestHttp: { ...health }, failureSeen: { ...failures } }),
+  };
 }
