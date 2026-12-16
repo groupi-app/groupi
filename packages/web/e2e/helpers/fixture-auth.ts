@@ -22,7 +22,12 @@ export async function authenticateFixture(
     createMagicLinkToken: (email: string) => Promise<string | null>;
     getFixtureId: () => Promise<string>;
   },
-  destination: '/events' | '/onboarding',
+  destination:
+    | '/events'
+    | '/onboarding'
+    | '/groups'
+    | `/groups/${string}`
+    | `/event/${string}/settings/details`,
   path: 'auto' | 'primary' | 'fallback' = 'auto'
 ): Promise<void> {
   const { origin, key } = fixtureAuthConfig(baseURL);

@@ -3,7 +3,9 @@ import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
 import type { Id } from '../../../../../convex/_generated/dataModel';
+import type { Page } from '@playwright/test';
 import { expect, test as base } from '../../fixtures/base.fixture';
+import type { ConvexSeeder } from '../../helpers/convex-seeder';
 import {
   authenticateFixture,
   fixtureAuthConfig,
@@ -50,9 +52,9 @@ const test = base.extend<{
 });
 
 async function createParticipant(
-  page: Parameters<typeof authenticateFixture>[0],
+  page: Page,
   origin: string,
-  seeder: Parameters<typeof authenticateFixture>[3],
+  seeder: ConvexSeeder,
   role: 'owner' | 'guest'
 ) {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
@@ -71,7 +73,7 @@ async function createParticipant(
   return {
     page,
     personId: identity.personId as Id<'persons'>,
-    authenticate: (destination: string) =>
+    authenticate: (destination: Parameters<typeof authenticateFixture>[4]) =>
       authenticateFixture(
         page,
         origin,
@@ -97,7 +99,7 @@ async function createParticipant(
 }
 
 async function createEventWithAttendee(
-  seeder: Parameters<typeof authenticateFixture>[3],
+  seeder: ConvexSeeder,
   organizerPersonId: Id<'persons'>,
   attendeePersonId: Id<'persons'>
 ) {
@@ -126,7 +128,7 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings', a
   );
 
   phase('permissions-auth');
-  const settings = `/event/${eventId}/settings/details`;
+  const settings = `/event/${eventId}/settings/details` as const;
   await Promise.all([
     owner.authenticate(settings),
     attendee.authenticate(settings),
@@ -179,7 +181,7 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
   const groupId = await organizer.mutation(api.groups.mutations.createGroup, {
     name: groupName,
   });
-  const group = `/groups/${groupId}`;
+  const group = `/groups/${groupId}` as const;
 
   phase('permissions-owner-group');
   await owner.page.goto(group, { waitUntil: 'domcontentloaded' });
