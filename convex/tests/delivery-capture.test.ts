@@ -234,8 +234,8 @@ it('selects the normal webhook provider when no capture configuration is set', a
 });
 
 it('blocks the direct Discord guild provider in an isolated or expired run', async () => {
-  const outbound = vi.fn<typeof fetch>(
-    async () => Response.json([{ id: 'synthetic-guild', name: 'Synthetic' }])
+  const outbound = vi.fn<typeof fetch>(async () =>
+    Response.json([{ id: 'synthetic-guild', name: 'Synthetic' }])
   );
   vi.stubGlobal('fetch', outbound);
   configure();
