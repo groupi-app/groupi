@@ -222,30 +222,32 @@ startup=$((SECONDS - boot_started))
 (( startup <= 600 ))
 
 classify_backend_logs() {
-  local classifier cursor now labels
+  local classifier labels
   classifier=$(<scripts/local-browser-proof/backend-log-diagnostic.mjs)
-  now=$(date +%s)
-  cursor=$(( (now - 180) * 1000 ))
-  if (( browser_started_ms > cursor )); then cursor=$browser_started_ms; fi
   # Only the pinned supervisor receives the admin key and raw in-memory response.
-  if ! labels=$(timeout -k 1s 7s docker run --rm "${sandbox[@]}" --name "$client" \
+  if ! labels=$(timeout -k 1s 12s docker run --rm "${sandbox[@]}" --name "$client" \
     -e CONVEX_SELF_HOSTED_ADMIN_KEY "$supervisor_image" node --input-type=module \
     -e "$classifier"'
       try {
-        const response = await fetch(
-          "http://127.0.0.1:3210/api/stream_function_logs?cursor=" + process.argv[1],
+        const fetchSince = cursor => fetch(
+          "http://127.0.0.1:3210/api/stream_function_logs?cursor=" + cursor,
           {
             headers: { Authorization: "Convex " + process.env.CONVEX_SELF_HOSTED_ADMIN_KEY },
             redirect: "error",
             signal: AbortSignal.timeout(4500)
           }
         );
-        for (const label of await classifyBackendLogResponse(response))
+        const labels = await classifyRecentBackendLogs({
+          browserStartedMs: Number(process.argv[1]),
+          nowMs: Date.now(),
+          fetchSince,
+        });
+        for (const label of labels)
           process.stdout.write(label + "\n");
       } catch {
         process.exitCode = 1;
       }
-    ' "$cursor" 2>/dev/null); then
+    ' "$browser_started_ms" 2>/dev/null); then
     echo 'GROUPI_PROOF_BACKEND_LOG_UNAVAILABLE'
     return
   fi
