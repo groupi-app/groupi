@@ -17,7 +17,9 @@ for (const legacy of [false, true]) {
     }
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto('/settings/account');
+    await page.bringToFront();
+    await page.goto('/settings/account', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
     const listsLink = page.locator('a[href="/settings/invite-lists"]');
     await expect(listsLink).toBeVisible(); // A sign-in redirect must fail, not skip.
     await listsLink.click();

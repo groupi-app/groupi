@@ -324,13 +324,20 @@ test('a queued list entry appears once after reconnect and survives reload', asy
     }
   );
   const route = `${eventUrl}/lists/${toolId}`;
-  await Promise.all([owner, member].map(({ page }) => page.goto(route)));
-  const editor = member.page.getByLabel('New entry', { exact: true });
-  const entry = 'Paper maps';
-  await editor.fill(entry);
+  // Let the observer render its live entries before activating the writer.
+  await owner.page.bringToFront();
+  await owner.page.goto(route, { waitUntil: 'domcontentloaded' });
   await expect(
     owner.page.getByRole('heading', { name: 'Packing list', exact: true })
   ).toBeVisible();
+  await expect(
+    owner.page.getByText('No entries on this page.', { exact: true })
+  ).toBeVisible();
+  await member.page.bringToFront();
+  await member.page.goto(route, { waitUntil: 'domcontentloaded' });
+  const editor = member.page.getByLabel('New entry', { exact: true });
+  const entry = 'Paper maps';
+  await editor.fill(entry);
   await connection.disconnect();
   await member.page
     .getByRole('button', { name: 'Add entry', exact: true })
@@ -344,6 +351,7 @@ test('a queued list entry appears once after reconnect and survives reload', asy
   expect((await readEntries()).page).toHaveLength(0);
   await connection.reconnect();
   await expect(editor).toHaveValue('');
+  await owner.page.bringToFront();
   await expect(owner.page.getByText(entry, { exact: true })).toHaveCount(1);
   expect((await readEntries()).page.map(row => row.text)).toEqual([entry]);
   await test.step('Verify stored entry after a separate reload', async () => {
