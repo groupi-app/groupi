@@ -411,10 +411,12 @@ for (const { narrow, journey } of [
     let client: ConvexHttpClient | undefined;
     let eventId: Id<'events'> | undefined;
     let groupId: Id<'groups'> | undefined;
-    // Exclude Vercel's injected preview toolbar from the application journey.
-    await page.route('https://vercel.live/_next-live/feedback/**', route =>
-      route.abort('blockedbyclient')
-    );
+    // Routing disables Playwright's HTTP cache. The isolated production app
+    // has no Vercel preview toolbar, so leave its requests unintercepted.
+    if (testInfo.config.metadata.isolatedProductionStack !== true)
+      await page.route('https://vercel.live/_next-live/feedback/**', route =>
+        route.abort('blockedbyclient')
+      );
     let firstPageError:
       | {
           category: string;
