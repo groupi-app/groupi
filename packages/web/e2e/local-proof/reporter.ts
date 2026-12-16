@@ -30,6 +30,16 @@ export default class ProofReporter implements Reporter {
     const marker = chunk.toString().trim();
     if (
       marker === 'GROUPI_PROOF_READY_FOR_DRILL' ||
+      marker === 'GROUPI_PROOF_MULTIPLE_HEADER_SOCKETS' ||
+      /^GROUPI_PROOF_SOCKET_AGE_(UNAVAILABLE|WITHIN_250MS|WITHIN_2S|OVER_2S)$/.test(
+        marker
+      ) ||
+      /^GROUPI_PROOF_OBSERVER_ERROR_(NONE|REACT_DEPTH|TRANSITION|OTHER)$/.test(
+        marker
+      ) ||
+      /^GROUPI_PROOF_OBSERVER_TITLE_(ABSENT|MULTIPLE|ORIGINAL|UPDATED|OTHER|UNAVAILABLE)$/.test(
+        marker
+      ) ||
       /^GROUPI_PROOF_SOCKET_(UPDATED|AUTH_ERROR|INITIAL_ONLY|NO_HEADER_VALUE|NO_HEADER_SUBSCRIPTION|NO_SOCKET)$/.test(
         marker
       ) ||
