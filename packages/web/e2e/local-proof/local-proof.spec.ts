@@ -151,11 +151,6 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       throw new Error('The observer did not establish an independent session');
     }
     const observerError = observeObserverErrors(observer);
-    console.log('GROUPI_PROOF_STEP_SYNC_VIEW');
-    await observer.goto(event, { waitUntil: 'domcontentloaded' });
-    await expect(observer.getByTestId('event-title')).toHaveText(
-      'Local proof Event'
-    );
     console.log('GROUPI_PROOF_STEP_SYNC_EDIT');
     await creator.goto(event + '/settings/details', {
       waitUntil: 'domcontentloaded',
@@ -171,13 +166,20 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     if (await unavailable.isVisible())
       throw new Error('Event settings access denied');
     await settingsTitle.fill('Updated local proof Event');
+    // Establish the observer subscription while foregrounded. Do not introduce
+    // a focus-triggered auth refresh in the measurement window after Save.
+    await observer.bringToFront();
+    console.log('GROUPI_PROOF_STEP_SYNC_VIEW');
+    await observer.goto(event, { waitUntil: 'domcontentloaded' });
+    await expect(observer.getByTestId('event-title')).toHaveText(
+      'Local proof Event'
+    );
     console.log('GROUPI_PROOF_STEP_SYNC_SAVE');
     await creator
       .getByRole('button', { name: 'Save changes', exact: true })
       .click();
     await expect(creator.getByLabel('Event settings changes')).toBeHidden();
     console.log('GROUPI_PROOF_STEP_SYNC_LIVE');
-    await observer.bringToFront();
     try {
       await expect(observer.getByTestId('event-title')).toHaveText(
         'Updated local proof Event',
