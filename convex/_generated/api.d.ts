@@ -225,6 +225,7 @@ import type * as discordInteractions_webhook from "../discordInteractions/webhoo
 import type * as discussion_integrations from "../discussion/integrations.js";
 import type * as discussion_rest from "../discussion/rest.js";
 import type * as e2e_mutations from "../e2e/mutations.js";
+import type * as e2e_ownership from "../e2e/ownership.js";
 import type * as email from "../email.js";
 import type * as emails_mutations from "../emails/mutations.js";
 import type * as emails_queries from "../emails/queries.js";
@@ -438,6 +439,7 @@ import type * as invites_permissions from "../invites/permissions.js";
 import type * as invites_queries from "../invites/queries.js";
 import type * as invites_rest from "../invites/rest.js";
 import type * as invites_writes from "../invites/writes.js";
+import type * as lib_accountVerification from "../lib/accountVerification.js";
 import type * as lib_cascade from "../lib/cascade.js";
 import type * as lib_constants from "../lib/constants.js";
 import type * as lib_discussionAccess from "../lib/discussionAccess.js";
@@ -512,6 +514,7 @@ import type * as types from "../types.js";
 import type * as users_mutations from "../users/mutations.js";
 import type * as users_profileRest from "../users/profileRest.js";
 import type * as users_queries from "../users/queries.js";
+import type * as users_usernames from "../users/usernames.js";
 
 import type {
   ApiFromModules,
@@ -737,6 +740,7 @@ declare const fullApi: ApiFromModules<{
   "discussion/integrations": typeof discussion_integrations;
   "discussion/rest": typeof discussion_rest;
   "e2e/mutations": typeof e2e_mutations;
+  "e2e/ownership": typeof e2e_ownership;
   email: typeof email;
   "emails/mutations": typeof emails_mutations;
   "emails/queries": typeof emails_queries;
@@ -950,6 +954,7 @@ declare const fullApi: ApiFromModules<{
   "invites/queries": typeof invites_queries;
   "invites/rest": typeof invites_rest;
   "invites/writes": typeof invites_writes;
+  "lib/accountVerification": typeof lib_accountVerification;
   "lib/cascade": typeof lib_cascade;
   "lib/constants": typeof lib_constants;
   "lib/discussionAccess": typeof lib_discussionAccess;
@@ -1024,6 +1029,7 @@ declare const fullApi: ApiFromModules<{
   "users/mutations": typeof users_mutations;
   "users/profileRest": typeof users_profileRest;
   "users/queries": typeof users_queries;
+  "users/usernames": typeof users_usernames;
 }>;
 
 /**

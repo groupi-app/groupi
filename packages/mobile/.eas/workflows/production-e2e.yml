@@ -2,6 +2,7 @@ name: Production-backed mobile smoke tests
 
 jobs:
   validate:
+    environment: production
     name: Validate mobile release source
     steps:
       - uses: eas/checkout
@@ -9,6 +10,9 @@ jobs:
       - run:
           name: Validate release configuration
           command: pnpm release:check
+      - run:
+          name: Check resolved app configuration and deployment URLs
+          command: EXPO_NO_DOTENV=1 EAS_BUILD_PROFILE=production-test pnpm exec expo config --type public > /dev/null
       - run:
           name: Check mobile types
           command: pnpm type-check
