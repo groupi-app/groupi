@@ -1,8 +1,10 @@
 # Hosted staging pair verification
 
-The readiness check compares evidence collected independently for the Vercel deployment and the shared staging Convex deployment. The initial policy requires an exact commit and Git tree for both. Fingerprints come from committed source and lockfiles.
+The readiness check compares evidence collected independently for the Vercel deployment and the shared staging Convex deployment. By default, the check requires an exact commit and Git tree for both. A protected caller can supply an independent equivalence check after each deployed identity is matched to its intended component. Fingerprints come from committed source and lockfiles.
 
 ## Protected rollout caller (#524)
+
+See [Coordinated staging rollout](staging-rollout.md) for the adapter and activation requirements.
 
 1. Resolve the current protected `test` SHA and the reviewed staging project and deployment identifiers. Resolve Vercel preview identity through trusted provider metadata. An event origin or a public manifest by itself cannot supply that identity.
 2. For a GitHub deployment-status trigger, call `stagingEvent` with the GitHub event, reviewed numeric repository and Vercel actor IDs, current SHA and selected preview metadata. An immutable generated URL is accepted when it matches the selected deployment. For an alias-only event, independently correlate the selected preview to the GitHub deployment ID and supply it as `aliasDeploymentId`. The callback `claim(key)` must atomically record the Vercel deployment key and return false on duplicates. Persist claims in the protected caller. Coordinate permitted retries using the existing claim.

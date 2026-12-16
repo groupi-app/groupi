@@ -118,14 +118,8 @@ export async function checkStagingBackend(backend, { fetcher = fetch } = {}) {
   return Object.fromEntries(backendKeys.map(key => [key, backend[key]]));
 }
 
-export async function checkStaging(
-  { web, backend },
-  { fetcher = fetch, wait = delay } = {}
-) {
+export async function checkStagingWeb(web, { fetcher = fetch } = {}) {
   if (!validWeb(web)) throw new Error('Invalid expected staging web identity');
-  if (backend?.commit !== web.commit || backend.fingerprint !== web.fingerprint)
-    throw new Error('Invalid expected staging backend identity');
-
   const webKeys = [
     'deploymentId',
     'projectId',
@@ -141,6 +135,23 @@ export async function checkStaging(
   if (!matches(await json(fetcher, immutable + webPath), web, webKeys))
     throw new Error('Immutable web identity mismatch or unavailable');
 
+  return Object.fromEntries(webKeys.map(key => [key, web[key]]));
+}
+
+export async function checkStaging(
+  { web, backend },
+  { fetcher = fetch, wait = delay } = {},
+  {
+    compatible = (frontend, server) =>
+      server?.commit === frontend?.commit &&
+      server?.fingerprint === frontend?.fingerprint,
+  } = {}
+) {
+  if (!compatible(web, backend))
+    throw new Error('Invalid expected staging backend identity');
+  const verifiedWeb = await checkStagingWeb(web, { fetcher });
+  const webKeys = Object.keys(verifiedWeb);
+
   for (const ms of [0, 2000, 5000, 10000, 15000]) {
     if (ms) await wait(ms);
     const manifest = await json(fetcher, alias + webPath);
@@ -152,7 +163,7 @@ export async function checkStaging(
       status: 'verified',
       checkedAt: new Date().toISOString(),
       alias,
-      web: Object.fromEntries(webKeys.map(key => [key, web[key]])),
+      web: verifiedWeb,
       backend: verifiedBackend,
     };
   }
