@@ -17,7 +17,7 @@ const test = base.extend<{
     attendee: Awaited<ReturnType<typeof createParticipant>>;
   };
 }>({
-  participants: async ({ browser, baseURL, seeder }, use) => {
+  participants: async ({ browser, baseURL, seeder }, provide) => {
     const { origin } = fixtureAuthConfig(baseURL);
     const ownerContext = await browser.newContext({ serviceWorkers: 'block' });
     try {
@@ -39,7 +39,7 @@ const test = base.extend<{
             'guest'
           ),
         ]);
-        await use({ owner, attendee });
+        await provide({ owner, attendee });
       } finally {
         await attendeeContext.close();
       }
