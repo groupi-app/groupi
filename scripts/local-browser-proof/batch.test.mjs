@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
@@ -130,14 +131,14 @@ test('requires a firsthand body edit that adds one exact marker line', () => {
     ...edit,
     pull_request: { ...edit.pull_request, ...changes },
   });
-  assert.equal(verdict(edit), 'APPROVED');
+  assert.equal(verdict(edit), 'ELIGIBLE');
   assert.equal(
     verdict({
       ...withPr({ body: marker + '\r\n' }),
       changes: { body: { from: null } },
       sender: { login: actor.login, id: actor.id },
     }),
-    'APPROVED'
+    'ELIGIBLE'
   );
   assert.equal(verdict(edit, '2'), 'NOT_FIRST_ATTEMPT');
   assert.equal(verdict({ ...edit, action: 'synchronize' }), 'NOT_EDITED');
@@ -159,10 +160,6 @@ test('requires a firsthand body edit that adds one exact marker line', () => {
     'WRONG_REPOSITORY'
   );
   assert.equal(
-    verdict(withPr({ author_association: 'CONTRIBUTOR' })),
-    'WRONG_ASSOCIATION'
-  );
-  assert.equal(
     verdict({ ...edit, sender: { ...actor, type: 'Bot' } }),
     'WRONG_ACTOR_TYPE'
   );
@@ -170,4 +167,84 @@ test('requires a firsthand body edit that adds one exact marker line', () => {
     verdict({ ...edit, sender: { ...actor, id: 99 } }),
     'WRONG_AUTHOR'
   );
+});
+
+test('binds authority metadata to the event’s author, revision, repository and exact body', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/local-browser-proof.yml', import.meta.url),
+    'utf8'
+  );
+  const metadataFilter = workflow.match(
+    /--arg repository "\$GITHUB_REPOSITORY_ID" --arg actor "\$GITHUB_ACTOR_ID" '\n([\s\S]+?)\n\s*' "\$metadata"/
+  )?.[1];
+  const permissionFilter = workflow.match(
+    /elif jq -e --arg actor "\$GITHUB_ACTOR_ID" '\n([\s\S]+?)\n\s*' "\$authority"/
+  )?.[1];
+  assert.ok(metadataFilter);
+  assert.ok(permissionFilter);
+
+  const user = { id: 12, type: 'User' };
+  const ref = (sha, name) => ({
+    sha: sha.repeat(40),
+    ref: name,
+    repo: { id: 42 },
+  });
+  const pr = {
+    id: 100,
+    number: 11,
+    state: 'open',
+    user,
+    body: 'Proof request\n<!-- run-local-browser-feasibility -->',
+    head: ref('a', 'feature'),
+    base: ref('b', 'test'),
+    author_association: 'COLLABORATOR',
+  };
+  const directory = mkdtempSync(path.join(tmpdir(), 'groupi-proof-authority-'));
+  try {
+    const event = path.join(directory, 'event.json');
+    writeFileSync(event, JSON.stringify({ pull_request: pr }));
+    const matches = metadata =>
+      spawnSync(
+        'jq',
+        [
+          '-e',
+          '--slurpfile',
+          'edit',
+          event,
+          '--arg',
+          'repository',
+          '42',
+          '--arg',
+          'actor',
+          '12',
+          metadataFilter,
+        ],
+        { input: JSON.stringify(metadata), encoding: 'utf8' }
+      ).status === 0;
+    assert.equal(matches(pr), true);
+    assert.equal(matches({ ...pr, number: 5 }), false);
+    assert.equal(matches({ ...pr, id: 99 }), false);
+    assert.equal(matches({ ...pr, user: { ...user, id: 13 } }), false);
+    assert.equal(matches({ ...pr, body: pr.body + '\nStale edit' }), false);
+    assert.equal(matches({ ...pr, head: ref('c', 'feature') }), false);
+    assert.equal(matches({ ...pr, base: ref('c', 'test') }), false);
+    assert.equal(
+      matches({ ...pr, head: { ...pr.head, repo: { id: 43 } } }),
+      false
+    );
+    assert.equal(matches({ ...pr, state: 'closed' }), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  const isAdmin = metadata =>
+    spawnSync('jq', ['-e', '--arg', 'actor', '12', permissionFilter], {
+      input: JSON.stringify(metadata),
+      encoding: 'utf8',
+    }).status === 0;
+  const admin = { permission: 'admin', role_name: 'admin', user };
+  assert.equal(isAdmin(admin), true);
+  assert.equal(isAdmin({ ...admin, role_name: 'maintain' }), false);
+  assert.equal(isAdmin({ ...admin, permission: 'write' }), false);
+  assert.equal(isAdmin({ ...admin, user: { ...user, id: 13 } }), false);
+  assert.equal(isAdmin({ ...admin, user: { ...user, type: 'Bot' } }), false);
 });
