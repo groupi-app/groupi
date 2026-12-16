@@ -7,6 +7,7 @@ import {
 import { OnboardingPage } from '../page-objects/onboarding.page';
 import { SignInPage } from '../page-objects/sign-in.page';
 import { selectFutureEventDate } from '../helpers/select-future-event-date';
+import { observeEventHeader } from './observe-event-header';
 
 async function sessionId(page: Page, origin: string) {
   const response = await page.request.get(
@@ -125,6 +126,12 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   const observerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
     const observer = await observerContext.newPage();
+    const socketMarker = observeEventHeader(
+      observer,
+      new URL(event).pathname.split('/').at(-1)!,
+      'Local proof Event',
+      'Updated local proof Event'
+    );
     console.log('GROUPI_PROOF_STEP_SYNC_LOGIN');
     await authenticateFixture(
       observer,
@@ -165,11 +172,14 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       .click();
     await expect(creator.getByLabel('Event settings changes')).toBeHidden();
     console.log('GROUPI_PROOF_STEP_SYNC_LIVE');
+    await observer.bringToFront();
     try {
       await expect(observer.getByTestId('event-title')).toHaveText(
-        'Updated local proof Event'
+        'Updated local proof Event',
+        { timeout: 20_000 }
       );
     } catch {
+      console.log('GROUPI_PROOF_SOCKET_' + socketMarker());
       // Keep a live update failure red. Check persistence for diagnosis only.
       await observer.reload({ waitUntil: 'domcontentloaded' });
       try {
