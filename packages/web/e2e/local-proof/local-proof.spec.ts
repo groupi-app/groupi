@@ -6,6 +6,7 @@ import {
 } from '../helpers/fixture-auth';
 import { OnboardingPage } from '../page-objects/onboarding.page';
 import { SignInPage } from '../page-objects/sign-in.page';
+import { selectFutureEventDate } from '../helpers/select-future-event-date';
 
 async function sessionId(page: Page, origin: string) {
   const response = await page.request.get(
@@ -81,22 +82,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   await creator.getByTestId('new-event-next-button').click();
   await creator.getByTestId('single-date-button').click();
   console.log('GROUPI_PROOF_STEP_CREATE_DATE');
-  await expect(
-    creator.getByRole('heading', { name: 'Event Date/Time', exact: true })
-  ).toBeVisible();
-  // Use a specific day in the next month. Match only month and day so locale
-  // punctuation and the calendar's ordinal suffix do not affect discovery.
-  const today = new Date();
-  const futureDate = new Date(today.getFullYear(), today.getMonth() + 1, 15);
-  const dayLabel = new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    day: 'numeric',
-  }).format(futureDate);
-  await creator.getByRole('button', { name: /next month/i }).click();
-  await creator
-    .getByRole('button', { name: new RegExp(dayLabel, 'i') })
-    .click();
-  await creator.getByLabel('Time', { exact: true }).fill('18:00');
+  await selectFutureEventDate(creator);
   await creator.getByTestId('new-event-next-button').click();
 
   console.log('GROUPI_PROOF_STEP_CREATE_PERMISSIONS');
