@@ -214,7 +214,7 @@ async function createContent(
       page.getByRole('radio', { name: 'Yes', exact: true })
     ).toBeChecked();
 
-    phase('shared-reopen');
+    phase('shared-reopen-form');
     // Reopen the saved interactions in the feed, independently of settings.
     await page.goto(base);
     const feed = page.getByRole('region', { name: 'Feed', exact: true });
@@ -228,6 +228,7 @@ async function createContent(
       `Feedback ${suffix}`
     );
 
+    phase('shared-reopen-list');
     const listCard = feed.locator('[data-slot="card"]').filter({
       has: page.getByRole('heading', { name: title('List'), exact: true }),
     });
@@ -240,6 +241,7 @@ async function createContent(
         .getByText(`Saved entry ${suffix}`, { exact: true })
     ).toBeVisible();
 
+    phase('shared-reopen-poll');
     const pollCard = feed.getByRole('article').filter({
       has: page.getByRole('heading', { name: title('Poll'), exact: true }),
     });
@@ -257,13 +259,15 @@ async function verifyGroupLinks(
   base: string,
   eventBase: string,
   content: Awaited<ReturnType<typeof createContent>>,
-  suffix: string
+  suffix: string,
+  phase: (name: string) => void
 ) {
   for (const kind of ['Form', 'List', 'Poll'] as const) {
     const collection = `${kind.toLowerCase()}s`;
     const title = `Acceptance group ${kind} ${suffix}`;
     // These are sequential user visits. Activate each tab before its route
     // mounts and starts live queries.
+    phase('shared-group-manager-index');
     await manager.bringToFront();
     await manager.goto(`${base}/${collection}`);
     await expect(manager).toHaveURL(
@@ -277,6 +281,7 @@ async function verifyGroupLinks(
         .getByRole('link', { name: `Manage ${title}`, exact: true })
     ).toBeVisible();
 
+    phase('shared-group-member-index');
     await member.bringToFront();
     await member.goto(`${base}/${collection}`);
     await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
@@ -285,12 +290,14 @@ async function verifyGroupLinks(
         .getByRole('region', { name: 'Feed', exact: true })
         .getByRole('heading', { name: title, exact: true })
     ).toBeVisible();
+    phase(`shared-group-member-${kind.toLowerCase()}`);
     await member.goto(content[kind]);
     await expect(member).toHaveURL(url => url.pathname === content[kind]);
     await expect(
       member.getByRole('heading', { name: title, exact: true })
     ).toBeVisible();
 
+    phase('shared-group-cross-parent');
     // Even a creator cannot access the same tool through another parent.
     await manager.bringToFront();
     await manager.goto(content[kind].replace(base, eventBase));
@@ -300,6 +307,7 @@ async function verifyGroupLinks(
         .filter({ hasText: `${kind} unavailable in this context.` })
     ).toBeVisible();
   }
+  phase('shared-group-member-management');
   await member.bringToFront();
   for (const kind of ['Form', 'Poll'] as const) {
     await member.goto(`${content[kind]}/settings`);
@@ -518,7 +526,8 @@ for (const { narrow, journey } of [
           `/groups/${groupId}`,
           `/event/${eventId}`,
           groupContent,
-          suffix
+          suffix,
+          phase
         );
       }
       await page.bringToFront();
