@@ -12,14 +12,14 @@ export function admitEvent({
   dispatchId,
   ref,
   isTrustedRevision,
+  isRecorded = () => false,
 }) {
   if (name === 'deployment_status') {
     const { deployment, deployment_status: status } = payload;
     if (
       !positiveInteger(deployment?.id) ||
       !shaPattern.test(deployment.sha) ||
-      deployment.sha !== stagingSha ||
-      !['test', 'refs/heads/test', stagingSha].includes(deployment.ref) ||
+      !['test', 'refs/heads/test', deployment.sha].includes(deployment.ref) ||
       deployment.production_environment !== false ||
       status?.state !== 'success' ||
       status.environment_url !== 'https://test.groupi.gg' ||
@@ -28,26 +28,27 @@ export function admitEvent({
       status.creator?.id !== deployment.creator.id
     )
       return null;
-    return {
+    const claim = {
       id: 'staging-' + deployment.id,
       revision: deployment.sha,
       kind: 'staging',
       generation: deployment.id,
     };
+    return deployment.sha === stagingSha || isRecorded(claim) ? claim : null;
   }
   if (
     name !== 'workflow_dispatch' ||
     ref !== 'refs/heads/main' ||
-    !isTrustedRevision ||
     !/^\d{1,20}$/.test(dispatchId ?? '') ||
     !shaPattern.test(payload.inputs?.revision ?? '')
   )
     return null;
-  return {
+  const claim = {
     id: 'candidate-' + dispatchId,
     revision: payload.inputs.revision,
     kind: 'candidate',
   };
+  return isTrustedRevision || isRecorded(claim) ? claim : null;
 }
 
 const retryStatuses = new Set([
@@ -60,6 +61,49 @@ const retryStatuses = new Set([
 const caseStatuses = new Set(['expected', 'unexpected', 'flaky', 'skipped']);
 const specPath = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.spec\.ts$/;
 
+function caseKey(browser, spec) {
+  if (
+    !specPath.test(spec.file) ||
+    !positiveInteger(spec.line) ||
+    typeof spec.title !== 'string'
+  )
+    throw new Error('Invalid browser case');
+  return createHash('sha256')
+    .update(JSON.stringify([browser, spec.file, spec.line, spec.title]))
+    .digest('hex');
+}
+
+export function assessHarnessRun(
+  browser,
+  { inventory, report, exitCode },
+  exceptions
+) {
+  const result = assessBrowser(browser, report, exceptions);
+  if (result.status !== 'clean') return result;
+  const incomplete = { ...result, status: 'infrastructure' };
+  try {
+    if (exitCode !== 0 || inventory.errors?.length !== 0) return incomplete;
+    const required = new Set();
+    for (const spec of walk(inventory.suites)) {
+      const key = caseKey(browser, spec);
+      if (
+        spec.tests.length !== 1 ||
+        spec.tests[0].projectName !== browser ||
+        required.has(key)
+      )
+        return incomplete;
+      required.add(key);
+    }
+    return required.size === result.cases.length &&
+      result.cases.every(({ key }) => required.delete(key)) &&
+      !required.size
+      ? result
+      : incomplete;
+  } catch {
+    return incomplete;
+  }
+}
+
 export function assessBrowser(
   browser,
   raw,
@@ -71,8 +115,7 @@ export function assessBrowser(
   try {
     if (!browsers.includes(browser) || raw.errors?.length !== 0) return infra;
     for (const spec of walk(raw.suites)) {
-      if (!specPath.test(spec.file) || !positiveInteger(spec.line))
-        return infra;
+      const key = caseKey(browser, spec);
       for (const entry of spec.tests) {
         if (
           entry.projectName !== browser ||
@@ -84,9 +127,6 @@ export function assessBrowser(
           )
         )
           return infra;
-        const key = createHash('sha256')
-          .update(JSON.stringify([browser, spec.file, spec.line, spec.title]))
-          .digest('hex');
         const attempts = entry.results.map(result => result.status);
         const result = {
           key,
@@ -141,10 +181,10 @@ function* walk(suites) {
 export function reportStatus(result) {
   if (result.cleanup?.status !== 'confirmed') return 'cleanup-failed';
   if (result.isolation === false) return 'isolation-failure';
-  if (result.canceled) return 'canceled';
   for (const status of ['unexpected-skip', 'product-failure', 'flaky']) {
     if (result.browsers.some(result => result.status === status)) return status;
   }
+  if (result.canceled) return 'canceled';
   if (
     result.environment !== 'verified' ||
     result.isolation !== true ||

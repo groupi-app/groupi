@@ -1,13 +1,14 @@
-import { cascadeDeleteGroupData } from '../groups/cleanup';
-import { isAccountVerification } from '../lib/accountVerification';
-import type { PaginationResult } from 'convex/server';
+import { retireFixtureGroups } from '../groups/cleanup';
+import {
+  assertNoOwnedGroups,
+  removeDepartingGroupMemberships,
+} from '../groups/model';
 import { purgePost } from '../posts/writes';
 import { purgeReply } from '../replies/writes';
 import { getOrComputeMemberCount } from '../lib/memberCount';
 import { cascadeDeleteEventData } from '../lib/cascade';
 import { Presence } from '@convex-dev/presence';
 import { nextParticipationRevision } from '../events/participationRevision';
-import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
 import { deletePersonApplications } from '../eventApplications/cleanup';
 import { v } from 'convex/values';
 import { makeSignature } from 'better-auth/crypto';
@@ -833,33 +834,6 @@ async function retireAttempt(
     .query('e2eFixtureUsers')
     .withIndex('by_fixtureId', q => q.eq('fixtureId', attempt._id))
     .collect();
-  if (users.length) {
-    // Auth-created magic links use opaque identifiers. Match only verification
-    // formats bound to the exact account identity recorded during acquisition.
-    let cursor: string | null = null;
-    let isDone = false;
-    while (!isDone) {
-      const page: PaginationResult<AuthDoc<'verification'>> =
-        await ctx.runQuery(components.betterAuth.adapter.findMany, {
-          model: 'verification',
-          paginationOpts: { cursor, numItems: 100 },
-        });
-      for (const verification of page.page) {
-        if (
-          users.some(user =>
-            isAccountVerification(verification, {
-              _id: user.userId,
-              email: user.email,
-            })
-          )
-        ) {
-          await retireAuthRecord(ctx, 'verification', verification._id);
-        }
-      }
-      cursor = page.continueCursor;
-      isDone = page.isDone;
-    }
-  }
   for (const userId of attempt.userIds) {
     for (const model of ['session', 'account', 'passkey', 'apikey'] as const) {
       const where = [
@@ -931,8 +905,7 @@ async function retireAttempt(
     if (event?.imageStorageId) await ctx.storage.delete(event.imageStorageId);
     await cascadeDeleteEventData(ctx, eventId);
   }
-  for (const groupId of attempt.groupIds)
-    await cascadeDeleteGroupData(ctx, groupId);
+  await retireFixtureGroups(ctx, attempt);
   for (const inviteId of attempt.inviteIds) {
     if (await ctx.db.get(inviteId)) await ctx.db.delete(inviteId);
   }
@@ -1043,6 +1016,8 @@ async function retireAttempt(
       await ctx.db.delete(row._id);
     }
     await deletePersonApplications(ctx, personId);
+    await assertNoOwnedGroups(ctx, personId);
+    await removeDepartingGroupMemberships(ctx, personId);
     if (await ctx.db.get(personId)) await ctx.db.delete(personId);
   }
   for (const id of [

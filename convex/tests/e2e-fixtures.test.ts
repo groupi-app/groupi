@@ -109,6 +109,71 @@ describe('native E2E fixtures', () => {
     ).not.toBeNull();
   });
 
+  it('removes an owned Group with active exclusions and leaves a shared Group consistently', async () => {
+    const t = createE2ETestInstance();
+    const owner = await createAuthAccount(t, 'retained-group-owner');
+    const sharedGroup = await owner.auth.mutation(
+      api.groups.mutations.createGroup,
+      {
+        name: 'Retained Group',
+      }
+    );
+    const fixture = await t.mutation(api.e2e.mutations.createMobileFixture, {
+      fixtureKey: FIXTURE_KEY,
+    });
+    await t.mutation(api.e2e.mutations.redeemMobileFixture, {
+      loginCode: fixture.loginCode,
+    });
+    const session = await t.query(components.betterAuth.adapter.findOne, {
+      model: 'session',
+      where: [{ field: 'userId', operator: 'eq', value: fixture.userId }],
+    });
+    const fixtureAuth = t.withIdentity({
+      subject: fixture.userId,
+      sessionId: session._id,
+    });
+    const ownedGroup = await fixtureAuth.mutation(
+      api.groups.mutations.createGroup,
+      {
+        name: 'Disposable Group',
+      }
+    );
+    const fixtureMembership = await t.run(async ctx => {
+      await ctx.db.patch(sharedGroup, { memberCount: 2 });
+      const now = Date.now();
+      await ctx.db.insert('communityExclusions', {
+        groupId: ownedGroup,
+        personId: owner.personId,
+        active: true,
+        generation: 1,
+        operationId: 'e2e-fixture-exclusion',
+        eventIds: [],
+        cleanup: 'complete',
+        conflicts: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      return ctx.db.insert('groupMemberships', {
+        groupId: sharedGroup,
+        personId: fixture.personId,
+        role: 'MEMBER',
+        joinedAt: now,
+      });
+    });
+
+    expect(
+      await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+        fixtureKey: FIXTURE_KEY,
+        fixtureId: fixture.fixtureId,
+      })
+    ).toMatchObject({ success: true });
+    expect(await t.run(ctx => ctx.db.get(ownedGroup))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(fixtureMembership))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(sharedGroup))).toMatchObject({
+      memberCount: 1,
+    });
+  });
+
   it('redeems a web fixture login and cleans up an unused web link', async () => {
     const t = createE2ETestInstance();
     const fixtureId = await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
@@ -149,6 +214,102 @@ describe('native E2E fixtures', () => {
     const retired = await t.fetch(retiredLink.pathname + retiredLink.search);
     expect(retired.headers.get('location')).toContain('error=INVALID_TOKEN');
     expect(retired.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('tracks Better Auth magic links for fixture users and preserves an unrelated live link', async () => {
+    const t = createE2ETestInstance();
+    const runId = 'auth-verifications';
+    vi.stubEnv('GROUPI_TEST_RUN_ID', runId);
+    vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() + 60_000));
+    vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
+    try {
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        {
+          fixtureKey: FIXTURE_KEY,
+          runId,
+          attemptId: 'normal-magic-link',
+        }
+      );
+      const email = 'fixture-auth-link@example.invalid';
+      await t.mutation(api.e2e.mutations.createTestSession, {
+        fixtureId,
+        fixtureKey: FIXTURE_KEY,
+        email,
+        name: 'Fixture',
+        username: 'fixture-auth-link',
+      });
+      const other = await createAuthAccount(t, 'unrelated-magic-link');
+      for (const recipient of [email, other.user.email]) {
+        const response = await t.fetch('/api/auth/sign-in/magic-link', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: process.env.SITE_URL!,
+          },
+          body: JSON.stringify({ email: recipient }),
+        });
+        expect(response.status).toBe(200);
+      }
+      const verifications = await t.query(
+        components.betterAuth.adapter.findMany,
+        {
+          model: 'verification',
+          paginationOpts: { cursor: null, numItems: 10 },
+        }
+      );
+      const owned = verifications.page.find(
+        (row: { value: string }) => JSON.parse(row.value).email === email
+      );
+      const control = verifications.page.find(
+        (row: { value: string }) =>
+          JSON.parse(row.value).email === other.user.email
+      );
+      expect(owned).toBeDefined();
+      expect(control).toBeDefined();
+
+      await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+        fixtureKey: FIXTURE_KEY,
+        fixtureId,
+      });
+      const remaining = await t.query(components.betterAuth.adapter.findMany, {
+        model: 'verification',
+        paginationOpts: { cursor: null, numItems: 10 },
+      });
+      expect(remaining.page).toMatchObject([{ _id: control._id }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('canonicalizes Better Auth profile usernames after checking raw characters', async () => {
+    const t = createE2ETestInstance();
+    const fixture = await t.mutation(api.e2e.mutations.createMobileFixture, {
+      fixtureKey: FIXTURE_KEY,
+    });
+    const session = await t.mutation(api.e2e.mutations.redeemMobileFixture, {
+      loginCode: fixture.loginCode,
+    });
+    const updateUsername = (username: string) =>
+      t.fetch('/api/auth/update-user', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: process.env.SITE_URL!,
+          cookie: session.cookieHeader.split(';')[0],
+        },
+        body: JSON.stringify({ username }),
+      });
+    expect((await updateUsername('Key')).status).toBe(400);
+    expect((await updateUsername('  ' + 'A'.repeat(50) + '  ')).status).toBe(
+      200
+    );
+    expect(
+      await t.query(components.betterAuth.adapter.findOne, {
+        model: 'user',
+        where: [{ field: '_id', operator: 'eq', value: fixture.userId }],
+      })
+    ).toMatchObject({ username: 'a'.repeat(50) });
   });
 
   it('requires the preview-only fixture key before creating data', async () => {

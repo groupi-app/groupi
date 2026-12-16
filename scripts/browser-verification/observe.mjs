@@ -1,7 +1,6 @@
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,11 +14,14 @@ import { fileURLToPath } from 'node:url';
 import {
   admitEvent,
   assessBrowser,
+  assessHarnessRun,
   browsers,
   qualifyingStreak,
   reportStatus,
   shaPattern,
 } from './observation.mjs';
+
+import { runCandidate, sandboxConfig } from './sandbox.mjs';
 
 process.umask(0o077);
 const worker = fileURLToPath(new URL('./worker.sh', import.meta.url));
@@ -38,7 +40,6 @@ const cleanEnv = {
   PATH: process.env.PATH,
   CI: 'true',
   HOME: process.env.HOME,
-  PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
 };
 const summary = lines =>
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines + '\n');
@@ -46,11 +47,7 @@ let canceled = false;
 const browserProcesses = new Set();
 function cancel() {
   canceled = true;
-  for (const pid of browserProcesses) {
-    try {
-      process.kill(-pid, 'SIGTERM');
-    } catch {}
-  }
+  for (const stop of browserProcesses) stop();
 }
 process.on('SIGTERM', cancel);
 process.on('SIGINT', cancel);
@@ -103,73 +100,52 @@ function isTrustedRevision(revision) {
   }
 }
 
-function doBrowser(browser, cwd, outputPath, preview) {
-  return new Promise(resolve => {
-    const child = spawn(
-      'pnpm',
-      [
-        'e2e',
-        '--project=' + browser,
-        '--reporter=json',
-        '--output=' + outputPath + '/results',
-      ],
-      {
-        cwd,
-        detached: true,
-        stdio: 'ignore',
-        env: {
-          ...cleanEnv,
-          PLAYWRIGHT_JSON_OUTPUT_FILE: outputPath + '/raw.json',
-          E2E_TESTING: 'true',
-          E2E_FIXTURE_KEY: preview.credentials.fixtureKey,
-          E2E_BASE_URL: preview.webOrigin,
-          E2E_EVIDENCE_DIR: outputPath + '/evidence',
-          SITE_URL: preview.webOrigin,
-          BETTER_AUTH_URL: preview.webOrigin,
-          CONVEX_URL: preview.backendUrl,
-          NEXT_PUBLIC_CONVEX_URL: preview.backendUrl,
-          GROUPI_TEST_RUN_ID: preview.runId,
-        },
-      }
-    );
-    if (child.pid) browserProcesses.add(child.pid);
-    const deadline = setTimeout(
-      () => {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {}
-      },
-      30 * 60 * 1000
-    );
-    child.once('close', () => {
-      clearTimeout(deadline);
-      browserProcesses.delete(child.pid);
-      try {
-        resolve(
-          assessBrowser(
-            browser,
-            JSON.parse(readFileSync(outputPath + '/raw.json', 'utf8')),
-            exceptions
-          )
-        );
-      } catch {
-        resolve(assessBrowser(browser, {}));
-      }
-    });
+async function doBrowser(browser, sandbox, archive, preview) {
+  const job = runCandidate({
+    sandbox,
+    archive,
+    timeout: 40 * 60 * 1000,
+    env: {
+      CI: 'true',
+      GROUPI_BROWSER: browser,
+      PLAYWRIGHT_BROWSERS_PATH: '/tmp/browsers',
+      E2E_TESTING: 'true',
+      E2E_FIXTURE_KEY: preview.credentials.fixtureKey,
+      E2E_BASE_URL: preview.webOrigin,
+      E2E_EVIDENCE_DIR: '/tmp/evidence',
+      SITE_URL: preview.webOrigin,
+      BETTER_AUTH_URL: preview.webOrigin,
+      CONVEX_URL: preview.backendUrl,
+      NEXT_PUBLIC_CONVEX_URL: preview.backendUrl,
+      GROUPI_TEST_RUN_ID: preview.runId,
+    },
+    script: `export HOME=/tmp/home COREPACK_HOME=/opt/corepack COREPACK_ENABLE_PROJECT_SPEC=0
+      for file in .env .env.local packages/web/.env packages/web/.env.local; do
+        test ! -e "$file"
+      done
+      /usr/local/bin/pnpm install --frozen-lockfile --ignore-scripts >&2
+      /usr/local/bin/pnpm --filter @groupi/web exec playwright install "$GROUPI_BROWSER" >&2
+      PLAYWRIGHT_JSON_OUTPUT_FILE=/tmp/inventory.json /usr/local/bin/pnpm e2e --project="$GROUPI_BROWSER" --list --reporter=json >&2
+      exit_code=0
+      PLAYWRIGHT_JSON_OUTPUT_FILE=/tmp/raw.json /usr/local/bin/pnpm e2e --project="$GROUPI_BROWSER" --reporter=json --output=/tmp/results >&2 || exit_code=$?
+      printf '{"exitCode":%s,"inventory":' "$exit_code"
+      cat /tmp/inventory.json
+      printf ',"report":'
+      cat /tmp/raw.json
+      printf '}'
+      `,
   });
+  browserProcesses.add(job.stop);
+  try {
+    return assessHarnessRun(browser, JSON.parse(await job.result), exceptions);
+  } catch {
+    return assessBrowser(browser, {});
+  } finally {
+    browserProcesses.delete(job.stop);
+  }
 }
 
-function install(args, cwd) {
-  execFileSync('pnpm', args, {
-    cwd,
-    stdio: 'ignore',
-    timeout: 10 * 60 * 1000,
-    env: cleanEnv,
-  });
-}
-
-function publish(report, history) {
-  report.streak = qualifyingStreak(history);
+function publish(report) {
   writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n', {
     flag: 'wx',
   });
@@ -178,6 +154,9 @@ function publish(report, history) {
       '## Isolated browser verification (observation)',
       '',
       'Revision `' + report.revision + '`',
+      ...(report.harnessRevision
+        ? ['Test harness `' + report.harnessRevision + '`']
+        : []),
       'Result **' +
         report.status +
         '** · Environment **' +
@@ -216,7 +195,7 @@ function publish(report, history) {
           .map(entry => {
             const link =
               'https://github.com/groupi-app/groupi/blob/' +
-              report.revision +
+              (report.harnessRevision ?? report.revision) +
               '/packages/web/e2e/' +
               (entry.file.startsWith('specs/') ? '' : 'specs/') +
               entry.file +
@@ -260,7 +239,20 @@ async function observe(claim, config, db) {
       )
       .run(claim.id, claim.kind, claim.revision).changes
   ) {
-    summary('This request was already recorded. Qualification is unchanged.');
+    const prior = db
+      .prepare('SELECT * FROM observations WHERE id = ?')
+      .get(claim.id);
+    if (prior.kind !== claim.kind || prior.revision !== claim.revision)
+      throw new Error('Conflicting observation request');
+    if (!prior.status || !prior.report) {
+      summary(
+        'This request has a pending observation and no finalized report.'
+      );
+      process.exitCode = 1;
+      return;
+    }
+    publish(JSON.parse(prior.report));
+    if (prior.status !== 'clean') process.exitCode = 1;
     return;
   }
 
@@ -269,6 +261,7 @@ async function observe(claim, config, db) {
     requestId: claim.id,
     revision: claim.revision,
     sourceTree: git(['rev-parse', claim.revision + '^{tree}']),
+    harnessRevision: git(['rev-parse', 'HEAD']),
     kind: claim.kind,
     runId: null,
     environment: 'not-provisioned',
@@ -281,32 +274,9 @@ async function observe(claim, config, db) {
   try {
     const request = join(scratch, 'request.json');
     const handoff = join(scratch, 'preview.json');
-    const source = join(scratch, 'source');
-    mkdirSync(source);
-    git([
-      'archive',
-      '--format=tar',
-      '-o',
-      join(scratch, 'source.tar'),
-      claim.revision,
-    ]);
-    execFileSync('tar', ['-xf', join(scratch, 'source.tar'), '-C', source], {
-      stdio: 'ignore',
-    });
-    if (canceled) return;
-    const targetFiles = [
-      '.env',
-      '.env.local',
-      'packages/web/.env',
-      'packages/web/.env.local',
-    ];
-    if (targetFiles.some(path => existsSync(join(source, path))))
-      throw new Error();
-    install(['install', '--frozen-lockfile', '--ignore-scripts'], source);
-    install(
-      ['--filter', '@groupi/web', 'exec', 'playwright', 'install', ...browsers],
-      source
-    );
+    const sandbox = sandboxConfig(config);
+    const archive = join(scratch, 'harness.tar');
+    git(['archive', '--format=tar', '-o', archive, report.harnessRevision]);
     if (canceled) return;
 
     // Import only the already-authorized object from the local trusted checkout.
@@ -358,11 +328,7 @@ async function observe(claim, config, db) {
     if (canceled) return;
 
     report.browsers = await Promise.all(
-      browsers.map(browser => {
-        const outputPath = join(scratch, browser);
-        mkdirSync(outputPath);
-        return doBrowser(browser, source, outputPath, preview);
-      })
+      browsers.map(browser => doBrowser(browser, sandbox, archive, preview))
     );
     const audit = callWorker('audit', runId);
     report.isolation = audit?.status === 'verified' && audit.runId === runId;
@@ -411,7 +377,7 @@ async function observe(claim, config, db) {
     db.prepare(
       'UPDATE observations SET status = ?, report = ? WHERE id = ?'
     ).run(report.status, JSON.stringify(report), claim.id);
-    publish(report, [...history, report]);
+    publish(report);
     if (report.status !== 'clean') process.exitCode = 1;
   }
 }
@@ -421,15 +387,16 @@ try {
   const payload = JSON.parse(
     readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')
   );
-  const claim = admitEvent({
+  const event = {
     name: process.env.GITHUB_EVENT_NAME,
     payload,
-    stagingSha: git(['rev-parse', 'refs/remotes/origin/test']),
     deploymentActor: process.env.GROUPI_STAGING_DEPLOYMENT_ACTOR_ID,
     dispatchId: process.env.GITHUB_RUN_ID,
     ref: process.env.GITHUB_REF,
-    isTrustedRevision: isTrustedRevision(payload.inputs?.revision),
-  });
+  };
+  // Apply the trigger's fixed scope before opening state. An exact durable
+  // duplicate can be replayed even when the protected branch has advanced.
+  const claim = admitEvent({ ...event, isRecorded: () => true });
   if (!claim) {
     summary(
       'This event is outside the trusted staging or release candidate scope.'
@@ -460,7 +427,25 @@ try {
           runId TEXT, status TEXT, report TEXT
         );
       `);
-      await observe(claim, config, db);
+      const recorded = db
+        .prepare('SELECT kind, revision FROM observations WHERE id = ?')
+        .get(claim.id);
+      const admitted = admitEvent({
+        ...event,
+        stagingSha:
+          claim.kind === 'staging'
+            ? git(['rev-parse', 'refs/remotes/origin/test'])
+            : undefined,
+        isTrustedRevision:
+          claim.kind === 'candidate' && isTrustedRevision(claim.revision),
+        isRecorded: () =>
+          recorded?.kind === claim.kind && recorded.revision === claim.revision,
+      });
+      if (admitted) await observe(admitted, config, db);
+      else
+        summary(
+          'This revision is outside the current trusted staging or release candidate scope.'
+        );
     } finally {
       db.close();
     }

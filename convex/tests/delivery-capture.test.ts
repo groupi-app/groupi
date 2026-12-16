@@ -45,6 +45,9 @@ it('rejects incomplete, contaminated and wrong-run isolation proofs', async () =
 it('captures direct and scheduled deliveries, including a failed push and successful retry, with zero provider requests', async () => {
   configure();
   vi.useFakeTimers();
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('EXPO_ALLOWED_PROJECT_IDS', 'project-a');
+  vi.stubEnv('EXPO_ALLOWED_APP_IDS', 'gg.groupi.mobile');
   vi.stubEnv('GROUPI_TEST_PUSH_FAIL_FIRST_TOKEN', token);
   const outbound = vi.fn<typeof fetch>(async () => {
     throw new Error('Unexpected provider request');
@@ -189,6 +192,22 @@ it('captures direct and scheduled deliveries, including a failed push and succes
       webhooks: [{ url: webhook, payload: '{"late":true}' }],
     })
   ).rejects.toThrow('Delivery run has retired');
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+it('blocks outbound delivery on a disposable backend missing all capture settings', async () => {
+  vi.stubEnv('GROUPI_DISPOSABLE_PREVIEW', 'true');
+  const { t } = await setup();
+  const outbound = vi.fn<typeof fetch>(
+    async () => new Response(null, { status: 204 })
+  );
+  vi.stubGlobal('fetch', outbound);
+  await expect(
+    t.action(internal.addons.automations.internalActions.sendWebhook, {
+      url: webhook,
+      payload: '{"test":true}',
+    })
+  ).rejects.toThrow('Delivery run ownership could not be established');
   expect(outbound).not.toHaveBeenCalled();
 });
 

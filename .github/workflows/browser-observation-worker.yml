@@ -32,7 +32,7 @@ jobs:
         id: prepare
         run: |
           rm -f -- "$RUNNER_TEMP/groupi-browser-observation.json"
-          node --test scripts/browser-verification/observation.test.mjs
+          node --test scripts/browser-verification/{observation,observe,sandbox}.test.mjs
       - name: Observe disposable browser verification
         env:
           GROUPI_STAGING_DEPLOYMENT_ACTOR_ID: ${{ vars.GROUPI_STAGING_DEPLOYMENT_ACTOR_ID }}

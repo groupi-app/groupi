@@ -110,15 +110,25 @@ export function makeProviders({
     };
   }
 
+  const listBackends = () =>
+    convex('projects/' + projects.backend + '/list_deployments');
+
   async function findBackend(run) {
-    const values = await convex(
-      'projects/' + projects.backend + '/list_deployments'
-    );
+    const values = await listBackends();
     const matching = values.filter(
       value => value.reference === previewTag(run)
     );
     requireThat(matching.length <= 1, 'Conflicting Convex ownership');
-    return matching[0] ? backendResource(matching[0], run) : null;
+    const backend = matching[0] ? backendResource(matching[0], run) : null;
+    if (run.backendId) {
+      requireThat(
+        backend
+          ? backend.id === run.backendId
+          : !values.some(value => value.name === run.backendId),
+        'Convex ownership changed'
+      );
+    }
+    return backend;
   }
 
   async function readWeb(id, run) {
@@ -197,9 +207,17 @@ export function makeProviders({
     );
   }
 
+  async function preflight(kind, run, configValues) {
+    if (kind === 'backend') return checkProject();
+    const backend = await findBackend(run);
+    requireThat(
+      backend?.origin === configValues.backendUrl,
+      'Convex destination mismatch'
+    );
+  }
+
   async function acquire(kind, run, configValues) {
     if (kind === 'backend') {
-      await checkProject();
       const raw = await convex(
         'projects/' + projects.backend + '/create_deployment',
         {
@@ -213,15 +231,11 @@ export function makeProviders({
       );
       return backendResource(raw, run);
     }
-    const backend = await findBackend(run);
-    requireThat(
-      backend?.origin === configValues.backendUrl,
-      'Convex destination mismatch'
-    );
+    const { backendUrl } = configValues;
     const env = {
       GROUPI_DISPOSABLE_PREVIEW: 'true',
-      NEXT_PUBLIC_CONVEX_URL: backend.origin,
-      NEXT_PUBLIC_CONVEX_SITE_URL: backend.origin.replace(
+      NEXT_PUBLIC_CONVEX_URL: backendUrl,
+      NEXT_PUBLIC_CONVEX_SITE_URL: backendUrl.replace(
         /\.convex\.cloud$/,
         '.convex.site'
       ),
@@ -272,6 +286,10 @@ export function makeProviders({
       BETTER_AUTH_SECRET: secret,
       E2E_TESTING: 'true',
       E2E_FIXTURE_KEY: fixtureKey(run),
+      GROUPI_DISPOSABLE_PREVIEW: 'true',
+      EXPO_ALLOWED_PROJECT_IDS: 'project-a',
+      EXPO_ALLOWED_APP_IDS: 'gg.groupi.mobile',
+      GROUPI_TEST_PUSH_FAIL_FIRST_TOKEN: 'ExpoPushToken[synthetic-delivery]',
       GROUPI_TEST_DELIVERY_MODE: 'capture',
       GROUPI_TEST_RUN_ID: run.runId,
       GROUPI_TEST_RUN_EXPIRES_AT: String(run.expiresAt),
@@ -402,7 +420,7 @@ export function makeProviders({
 
   async function retireFixtures(run) {
     const backend = await findBackend(run);
-    if (!backend) return false;
+    if (!backend) return Boolean(run.backendId) && !run.backendPending;
     let cursor = null;
     for (let batch = 0; batch < 100; batch++) {
       const result = await functionCall(
@@ -505,6 +523,7 @@ export function makeProviders({
   // with sweep. Pending intent markers keep ambiguous creates unconfirmed.
   return {
     authorize,
+    preflight,
     acquire,
     prepare,
     inspect,
