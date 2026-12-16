@@ -1,4 +1,4 @@
-import type { Doc } from './_generated/dataModel';
+import type { Doc } from '../betterAuth/_generated/dataModel';
 
 /** Match the verification formats emitted by the installed auth plugins. */
 export function isAccountVerification(

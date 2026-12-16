@@ -38,6 +38,7 @@ export async function beginAttempt(
     userIds: [],
     personIds: [],
     eventIds: [],
+    groupIds: [],
     postIds: [],
     inviteIds: [],
     membershipIds: [],
@@ -106,7 +107,10 @@ export function fixtureReceipt(
 export async function recordFixtureContent(
   ctx: MutationCtx,
   personId: Id<'persons'>,
-  resource: { eventId: Id<'events'> } | { postId: Id<'posts'> }
+  resource:
+    | { eventId: Id<'events'> }
+    | { postId: Id<'posts'> }
+    | { groupId: Id<'groups'> }
 ) {
   if (process.env.E2E_TESTING !== 'true') return;
   const person = await ctx.db.get(personId);
@@ -121,6 +125,8 @@ export async function recordFixtureContent(
     attempt._id,
     'eventId' in resource
       ? { eventIds: appendResource(attempt.eventIds, resource.eventId) }
-      : { postIds: appendResource(attempt.postIds, resource.postId) }
+      : 'postId' in resource
+        ? { postIds: appendResource(attempt.postIds, resource.postId) }
+        : { groupIds: appendResource(attempt.groupIds, resource.groupId) }
   );
 }

@@ -461,4 +461,72 @@ describe('native E2E fixtures', () => {
       vi.useRealTimers();
     }
   });
+  it('scopes hosted attempts to an active capture run and retires the whole run in pages', async () => {
+    const t = createE2ETestInstance();
+    const args = {
+      fixtureKey: FIXTURE_KEY,
+      runId: 'hosted-run',
+      attemptId: 'first',
+    };
+    vi.stubEnv('GROUPI_TEST_RUN_ID', args.runId);
+    vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() + 60_000));
+    vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', undefined);
+    try {
+      await expect(
+        t.mutation(api.e2e.mutations.beginFixtureAttempt, args)
+      ).rejects.toThrow('Isolated delivery');
+      vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        args
+      );
+      const otherId = await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
+        ...args,
+        attemptId: 'second',
+      });
+      const seed = {
+        fixtureKey: FIXTURE_KEY,
+        email: 'hosted@example.invalid',
+        name: 'Fixture',
+        username: 'hosted-fixture',
+      };
+      const user = await t.mutation(api.e2e.mutations.createTestSession, {
+        ...seed,
+        fixtureId,
+      });
+      await expect(
+        t.mutation(api.e2e.mutations.createTestSession, {
+          ...seed,
+          fixtureId: otherId,
+        })
+      ).rejects.toThrow('outside this fixture attempt');
+      await expect(
+        t.action(api.e2e.mutations.cleanupFixtureRun, {
+          fixtureKey: FIXTURE_KEY,
+          runId: 'other',
+        })
+      ).rejects.toThrow('unavailable');
+      vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() - 1));
+      const first = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+        fixtureKey: FIXTURE_KEY,
+        runId: args.runId,
+      });
+      expect(first.receipts).toMatchObject([
+        { success: true, runId: args.runId, attemptId: 'first' },
+      ]);
+      expect(first.nextCursor).not.toBeNull();
+      const second = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+        fixtureKey: FIXTURE_KEY,
+        runId: args.runId,
+        cursor: first.nextCursor,
+      });
+      expect(second.receipts).toMatchObject([
+        { success: true, runId: args.runId, attemptId: 'second' },
+      ]);
+      expect(second.nextCursor).toBeNull();
+      expect(await t.run(ctx => ctx.db.get(user.personId))).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

@@ -84,5 +84,5 @@ export async function cascadeDeleteGroupData(
   await removeQuestionnairesForGroup(ctx, groupId);
   await removeApplicationsForGroup(ctx, groupId);
   await removeAnnouncementsForGroup(ctx, groupId);
-  await ctx.db.delete(groupId);
+  if (await ctx.db.get(groupId)) await ctx.db.delete(groupId);
 }

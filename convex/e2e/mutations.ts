@@ -1,4 +1,5 @@
-import { isAccountVerification } from '../betterAuth/verificationOwnership';
+import { cascadeDeleteGroupData } from '../groups/cleanup';
+import { isAccountVerification } from '../lib/accountVerification';
 import type { PaginationResult } from 'convex/server';
 import { purgePost } from '../posts/writes';
 import { purgeReply } from '../replies/writes';
@@ -922,6 +923,8 @@ async function retireAttempt(
     if (event?.imageStorageId) await ctx.storage.delete(event.imageStorageId);
     await cascadeDeleteEventData(ctx, eventId);
   }
+  for (const groupId of attempt.groupIds)
+    await cascadeDeleteGroupData(ctx, groupId);
   for (const inviteId of attempt.inviteIds) {
     if (await ctx.db.get(inviteId)) await ctx.db.delete(inviteId);
   }
@@ -972,11 +975,33 @@ async function retireAttempt(
     if ((await fixturePresence.listUser(ctx, personId, false, 1)).length) {
       throw new Error('Fixture room participation remains');
     }
-    for (const row of await ctx.db
-      .query('personPresence')
+    for (const table of [
+      'personPresence',
+      'themePreferences',
+      'customThemes',
+      'mutedEvents',
+      'mutedPosts',
+      'reminderOptOuts',
+      'addonOptOuts',
+    ] as const) {
+      for (const row of await ctx.db
+        .query(table)
+        .withIndex('by_person', q => q.eq('personId', personId))
+        .collect()) {
+        await ctx.db.delete(row._id);
+      }
+    }
+    const pushTokens = await ctx.db
+      .query('pushTokens')
       .withIndex('by_person', q => q.eq('personId', personId))
-      .collect()) {
-      await ctx.db.delete(row._id);
+      .collect();
+    for (const token of pushTokens) {
+      const deliveries = await ctx.db
+        .query('pushDeliveries')
+        .withIndex('by_push_token', q => q.eq('pushTokenId', token._id))
+        .collect();
+      for (const delivery of deliveries) await ctx.db.delete(delivery._id);
+      await ctx.db.delete(token._id);
     }
     const settings = await ctx.db
       .query('personSettings')
@@ -1015,6 +1040,7 @@ async function retireAttempt(
   for (const id of [
     ...attempt.personIds,
     ...attempt.eventIds,
+    ...attempt.groupIds,
     ...postIds,
     ...attempt.inviteIds,
     ...membershipIds,
@@ -1029,6 +1055,7 @@ async function retireAttempt(
     userIds: [],
     personIds: [],
     eventIds: [],
+    groupIds: [],
     postIds: [],
     inviteIds: [],
     membershipIds: [],
@@ -1043,7 +1070,13 @@ export const cleanupFixtureAttempt = mutation({
   handler: async (ctx, { fixtureKey, fixtureId }) => {
     assertFixtureAccess(fixtureKey);
     const attempt = await ctx.db.get(fixtureId);
-    if (!attempt) throw new Error('Fixture attempt is unavailable');
+    if (
+      !attempt ||
+      (process.env.GROUPI_TEST_RUN_ID &&
+        process.env.GROUPI_TEST_RUN_ID !== attempt.runId)
+    ) {
+      throw new Error('Fixture attempt is unavailable');
+    }
     return retireAttempt(ctx, attempt);
   },
 });

@@ -937,6 +937,7 @@ export default defineSchema({
     personIds: v.array(v.id('persons')),
     userIds: v.array(v.string()),
     eventIds: v.array(v.id('events')),
+    groupIds: v.array(v.id('groups')),
     postIds: v.array(v.id('posts')),
     inviteIds: v.array(v.id('invites')),
     membershipIds: v.array(v.id('memberships')),

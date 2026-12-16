@@ -528,17 +528,17 @@ for (const narrow of [false, true]) {
         }
       } else if (retirementFailed)
         manifest.retirement.account = 'retained-for-recovery';
-      if (!retirementFailed) {
-        try {
-          // Canonical account retirement already removed application state;
-          // the fixture helper now clears only remaining verification records
-          // and tolerates its already-removed explicitly tracked IDs.
-          await seeder.cleanup();
-          manifest.retirement.fixtureRecords = 'deleted';
-        } catch {
-          manifest.retirement.fixtureRecords = 'unconfirmed';
-          retirementFailed = true;
-        }
+      try {
+        const receipt = await seeder.cleanup();
+        if (receipt)
+          await testInfo.attach('fixture-cleanup', {
+            body: JSON.stringify(receipt),
+            contentType: 'application/json',
+          });
+        manifest.retirement.fixtureRecords = 'deleted';
+      } catch {
+        manifest.retirement.fixtureRecords = 'unconfirmed';
+        retirementFailed = true;
       }
       const manifestBody = JSON.stringify(manifest, null, 2);
       await writeFile(manifestPath, manifestBody, { mode: 0o600 });

@@ -1,4 +1,4 @@
-import { isAccountVerification } from '../betterAuth/verificationOwnership';
+import { isAccountVerification } from '../lib/accountVerification';
 import { purgePost } from '../posts/writes';
 import { purgeReply } from '../replies/writes';
 import { retireDiscordIdentity } from '../groupDiscord/identity';
