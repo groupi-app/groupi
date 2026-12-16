@@ -1,4 +1,4 @@
-import { deepEqual } from 'node:assert/strict';
+import { deepEqual, rejects } from 'node:assert/strict';
 import { test } from 'node:test';
 import { classifyBackendLogResponse } from './backend-log-diagnostic.mjs';
 
@@ -26,8 +26,26 @@ test('classifies the server-side cause of a redacted Event query error', async (
 });
 
 test('does not process oversized log responses', async () => {
-  deepEqual(
-    await classifyBackendLogResponse(new Response('x'.repeat(524289))),
-    []
+  await rejects(
+    classifyBackendLogResponse(new Response('x'.repeat(524289))),
+    /Backend log response too large/
   );
+});
+
+test('attributes shared feed and nested Group Poll queries to fixed labels', async () => {
+  const entries = [
+    ['contentFeed/queries:list', 'Query rate limit exceeded'],
+    ['contentFeed/queries:listPinned', 'permission denied'],
+    ['groupPolls/queries:getPoll', 'private fixture data'],
+  ].map(([identifier, error]) => ({
+    identifier,
+    error,
+    kind: 'Completion',
+    udfType: 'Query',
+  }));
+  deepEqual(await classifyBackendLogResponse(Response.json({ entries })), [
+    'GROUPI_PROOF_BACKEND_QUERY_GROUP_POLL_OTHER',
+    'GROUPI_PROOF_BACKEND_QUERY_CONTENT_FEED_PINNED_ACCESS_DENIED',
+    'GROUPI_PROOF_BACKEND_QUERY_CONTENT_FEED_LIST_RATE_LIMIT',
+  ]);
 });

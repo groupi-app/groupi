@@ -5,6 +5,9 @@ const eventQueries = new Map([
   ['posts/queries:getEventPostFeed', 'EVENT_POST_FEED'],
   ['addons/queries:getAddonCompletionStatus', 'ADDON_COMPLETION'],
   ['addons/queries:getEventAddons', 'EVENT_ADDONS'],
+  ['contentFeed/queries:list', 'CONTENT_FEED_LIST'],
+  ['contentFeed/queries:listPinned', 'CONTENT_FEED_PINNED'],
+  ['groupPolls/queries:getPoll', 'GROUP_POLL'],
 ]);
 
 const reasons = [
@@ -35,17 +38,18 @@ const reasons = [
 ];
 
 export async function classifyBackendLogResponse(response) {
-  if (!response.ok || !response.body) return [];
+  if (!response.ok || !response.body)
+    throw new Error('Backend logs unavailable');
   const decoder = new TextDecoder();
   let size = 0;
   let body = '';
   for await (const chunk of response.body) {
     size += chunk.byteLength;
-    if (size > 512 * 1024) return [];
+    if (size > 512 * 1024) throw new Error('Backend log response too large');
     body += decoder.decode(chunk, { stream: true });
   }
   const { entries } = JSON.parse(body + decoder.decode());
-  if (!Array.isArray(entries)) return [];
+  if (!Array.isArray(entries)) throw new Error('Invalid backend log response');
   const labels = new Set();
   for (const entry of entries.slice(-512).reverse()) {
     if (
