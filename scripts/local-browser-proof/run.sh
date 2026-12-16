@@ -5,6 +5,14 @@ umask 077
 browser=${1:-chromium}
 scenario=${2:-normal}
 mode=${3:-proof}
+partition=${4:-all}
+case "$mode:$partition" in
+  *:all) suite_filter=() ;;
+  suite:shared) suite_filter=('content/shared-content\.spec\.ts$') ;;
+  suite:permissions) suite_filter=('permissions/event-group\.spec\.ts$') ;;
+  suite:remaining) suite_filter=('^(?!.*(?:content/shared-content|permissions/event-group)\.spec\.ts$).*') ;;
+  *) exit 64 ;;
+esac
 case "$mode:$browser" in
   proof:chromium|proof:firefox|proof:webkit) ;;
   suite:*|visual:*)
@@ -129,14 +137,11 @@ isolated=true
 
 stage=backend-failure
 phase=backend-start
-# The longer suite leaves more CPU capacity for Next.js and the browser
-# during repeated subscription bursts.
-backend_isolate_threads=2
-if [[ "$mode" == suite ]]; then backend_isolate_threads=1; fi
-# Favor the disposable Convex backend when the remaining workloads contend.
+# Favor Convex on the shared runner and limit active isolate threads to avoid
+# oversubscribing CPU during concurrent query invalidation.
 docker run -d --name "$backend" "${sandbox[@]}" --cpu-shares 8192 \
   --tmpfs /convex/data:rw,nosuid,nodev \
-  -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 -e FUNRUN_ISOLATE_ACTIVE_THREADS="$backend_isolate_threads" \
+  -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 -e FUNRUN_ISOLATE_ACTIVE_THREADS=2 \
   -e CONVEX_CLOUD_ORIGIN=http://localhost:3210 -e CONVEX_SITE_ORIGIN=http://localhost:3211 \
   "$backend_image" >/dev/null
 
@@ -272,8 +277,11 @@ if [[ "$mode" != proof ]]; then
       --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project "$browser" "$@"
   }
-  suite_playwright --list >"$scratch/expected" 2>/dev/null 3>&-
-  suite_playwright >"$scratch/actual" 2>/dev/null 3>&- &
+  if [[ "$partition" != all ]]; then
+    suite_playwright --list >"${PROOF_FULL_INVENTORY:?}" 2>/dev/null 3>&-
+  fi
+  suite_playwright --list "${suite_filter[@]}" >"$scratch/expected" 2>/dev/null 3>&-
+  suite_playwright "${suite_filter[@]}" >"$scratch/actual" 2>/dev/null 3>&- &
   wait "$!" && suite_code=0 || suite_code=$?
   inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual" 3>&-)
   stage=$(jq -r .status <<<"$inventory")

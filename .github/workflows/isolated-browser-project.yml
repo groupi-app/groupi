@@ -79,7 +79,7 @@ jobs:
         continue-on-error: true
         env:
           PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
-        run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" normal suite 3>&1 >/dev/null 2>&1
+        run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run-suite.sh "$BROWSER" 3>&1 >/dev/null 2>&1
       - name: Validate and summarize safe browser diagnostics
         if: ${{ always() && steps.select.outputs.run == 'true' && (steps.docker.outcome == 'failure' || steps.browser.outcome != '') }}
         id: diagnostics
