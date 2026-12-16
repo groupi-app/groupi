@@ -1,0 +1,13 @@
+name: Browser Promotion
+
+on:
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  promotion:
+    uses: groupi-app/groupi/.github/workflows/browser-promotion-worker.yml@main

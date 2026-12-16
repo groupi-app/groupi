@@ -1,0 +1,30 @@
+name: Browser Promotion Worker
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  promotion:
+    name: Verified browser candidate
+    if: github.repository == 'groupi-app/groupi'
+    # Restrict access to this reusable workflow at refs/heads/main.
+    # Allow read-only access to the trusted observation ledger.
+    runs-on:
+      group: groupi-browser-promotion
+      labels: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Check the prospective merge tree
+        env:
+          GROUPI_PROMOTION_ACTIVATION: ${{ vars.GROUPI_PROMOTION_ACTIVATION }}
+        run: node scripts/browser-verification/check-promotion.mjs

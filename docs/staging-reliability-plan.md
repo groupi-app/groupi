@@ -165,3 +165,6 @@ The priorities below reflect the agreed scope, not execution order.
 The browser journeys and product fixes can proceed alongside the Expo change.
 Automated authenticated runs depend on reliable fixture login, isolated delivery
 and verified cleanup. Release enforcement depends on the qualification period.
+
+See the [browser promotion runbook](browser-promotion.md) for activation,
+candidate verification, the rehearsal and emergency incident recording.

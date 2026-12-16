@@ -268,6 +268,7 @@ async function observe(claim, config, db) {
     schemaVersion: 1,
     requestId: claim.id,
     revision: claim.revision,
+    sourceTree: git(['rev-parse', claim.revision + '^{tree}']),
     kind: claim.kind,
     runId: null,
     environment: 'not-provisioned',
