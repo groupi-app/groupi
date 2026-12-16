@@ -47,6 +47,7 @@ export function deliveryCaptureConfig() {
     GROUPI_TEST_RUN_EXPIRES_AT,
   } = process.env;
   if (
+    process.env.GROUPI_DISPOSABLE_PREVIEW === undefined &&
     GROUPI_TEST_RUN_ID === undefined &&
     GROUPI_TEST_DELIVERY_MODE === undefined &&
     GROUPI_TEST_RUN_EXPIRES_AT === undefined

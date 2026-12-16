@@ -227,6 +227,13 @@ test('provider control planes attest the same revision and confirm removal', asy
   assert.equal(ready.webOrigin, webOrigin);
   assert.equal(ready.backendUrl, backendUrl);
   assert.equal(environment.GROUPI_TEST_DELIVERY_MODE, 'capture');
+  assert.equal(environment.GROUPI_DISPOSABLE_PREVIEW, 'true');
+  assert.equal(environment.EXPO_ALLOWED_PROJECT_IDS, 'project-a');
+  assert.equal(environment.EXPO_ALLOWED_APP_IDS, 'gg.groupi.mobile');
+  assert.equal(
+    environment.GROUPI_TEST_PUSH_FAIL_FIRST_TOKEN,
+    'ExpoPushToken[synthetic-delivery]'
+  );
   assert.deepEqual(await lifecycle.audit(admitted.runId), {
     status: 'verified',
     runId: admitted.runId,
