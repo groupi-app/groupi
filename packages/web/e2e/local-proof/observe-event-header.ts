@@ -90,18 +90,44 @@ export function observeEventHeader(
   };
 }
 
+function observerErrorCategory(message: string) {
+  if (/maximum update depth|Minified React error #185/i.test(message))
+    return 'REACT_DEPTH';
+  if (
+    /transition.+(invalid|version|unexpected|out of order|mismatch)|invalid transition/i.test(
+      message
+    )
+  )
+    return 'TRANSITION';
+  if (
+    /must be used within (?:an? )?\w+Provider\b|could not find (?:a )?Convex client/i.test(
+      message
+    )
+  )
+    return 'MISSING_CONTEXT';
+  if (/\[CONVEX [QMA]\(|\bConvexError\b/i.test(message))
+    return 'CONVEX_EXCEPTION';
+  if (/\bInvalid time value\b|\bdate value is not finite\b/i.test(message))
+    return 'INVALID_TIME';
+  if (
+    /ChunkLoadError|Loading chunk .+ failed|Failed to load (?:external script|chunk)|Failed to fetch dynamically imported module/i.test(
+      message
+    )
+  )
+    return 'SCRIPT_LOAD';
+  if (
+    /invalid hook call|rendered (?:more|fewer) hooks|change in the order of Hooks|Minified React error #(?:300|310|321)\b/i.test(
+      message
+    )
+  )
+    return 'REACT_HOOKS';
+  return 'OTHER';
+}
+
 export function observeObserverErrors(page: Page) {
   let observation = { category: 'NONE', source: 'UNRESOLVED' };
   function record(message: string, stack?: string) {
-    let category = 'OTHER';
-    if (/maximum update depth|Minified React error #185/i.test(message))
-      category = 'REACT_DEPTH';
-    else if (
-      /transition.+(invalid|version|unexpected|out of order|mismatch)|invalid transition/i.test(
-        message
-      )
-    )
-      category = 'TRANSITION';
+    const category = observerErrorCategory(message);
     const source = observerErrorSource(stack);
     if (
       observation.category === 'NONE' ||
@@ -117,7 +143,6 @@ export function observeObserverErrors(page: Page) {
   page.on('console', async message => {
     if (message.type() !== 'error') return;
     const text = message.text();
-    record(text);
     // EventError serializes its exception through the component logger.
     const boundary = text.match(
       /^(?:\[[^\]\r\n]{1,128}\] )?\[EventError\] Error caught (\{.{1,16384}\})$/
@@ -129,8 +154,10 @@ export function observeObserverErrors(page: Page) {
           detail.message,
           typeof detail.stack === 'string' ? detail.stack : undefined
         );
+        return;
       }
     }
+    record(text);
     for (const argument of message.args()) {
       try {
         const error = await argument.evaluate(value =>
