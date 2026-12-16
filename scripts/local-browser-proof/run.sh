@@ -61,7 +61,7 @@ finish() {
   local backend_exit
   backend_exit=$(docker inspect --format '{{.State.ExitCode}}' "$backend" 2>/dev/null) || backend_exit=null
   [[ "$backend_exit" =~ ^[0-9]+$ ]] || backend_exit=null
-  for name in "$browser_client" "$client" "$prefix-admin" "$web" "$backend" "$network"; do
+  for name in "$browser_client" "$client" "$prefix-bundle" "$prefix-admin" "$web" "$backend" "$network"; do
     docker rm -fv "$name" >/dev/null 2>&1 || true
   done
   docker image rm "$build" >/dev/null 2>&1 || true
@@ -96,8 +96,9 @@ finish() {
 trap finish EXIT
 trap 'stage=cancelled; exit 130' INT TERM
 
-# Only the immutable Git tree enters the build context.
-git archive "$revision" | tar -x -C "$scratch"
+# The scratch directory remains private. Inside it, preserve read access for
+# the unprivileged user in the candidate image.
+(umask 022; git archive "$revision" | tar -x --no-same-permissions -C "$scratch")
 phase=build
 docker build -f "$scratch/scripts/local-browser-proof/Dockerfile" -t "$build" "$scratch" >/dev/null 2>&1
 backend_image=ghcr.io/convex/convex-backend@sha256:3f80ac31cae019a7bf7cd638bf4c2b046e3f0f1038fe673c1e7679c1a43577f7
@@ -171,13 +172,25 @@ admin() {
 # Candidate tooling produces data with a placeholder. The supervisor reads it
 # as JSON and substitutes the real key only inside the pinned tool container.
 phase=backend-bundle
-timeout 300 docker run --rm "${sandbox[@]}" --name "$client" "$build" bash -ec '
+if timeout 300 docker run --rm "${sandbox[@]}" --name "$prefix-bundle" "$build" bash -ec '
   export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210
   export CONVEX_SELF_HOSTED_ADMIN_KEY=groupi-bundle-placeholder
   node node_modules/convex/bin/main.js deploy --typecheck disable --codegen disable --yes \
     --skip-workos-check --push-all-modules --write-push-request /tmp/proof-push >/dev/null
   cat /tmp/proof-push.json
-' > "$scratch/push.json" 2>/dev/null
+' > "$scratch/push.json" 2>"$scratch/bundle-error"; then
+  :
+else
+  bundle_code=$?
+  if grep -qi 'permission denied\|EACCES' "$scratch/bundle-error"; then
+    phase=backend-bundle-permission
+  elif grep -q 'Could not resolve\|MODULE_NOT_FOUND' "$scratch/bundle-error"; then
+    phase=backend-bundle-module-resolution
+  elif grep -qi 'network\|ECONNREFUSED' "$scratch/bundle-error"; then
+    phase=backend-bundle-network
+  fi
+  exit "$bundle_code"
+fi
 phase=backend-environment
 admin environment "$prefix" "$expires" >/dev/null
 phase=backend-push
@@ -193,8 +206,8 @@ stage=application-failure
 phase=web-start
 runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FIXTURE_KEY \
   -e BETTER_AUTH_SECRET -e BETTER_AUTH_URL=http://localhost:3000 -e GROUPI_TEST_RUN_ID="$prefix")
-docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" "$build" \
-  pnpm --dir packages/web exec next start --hostname 127.0.0.1 >/dev/null
+docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" -w /source/packages/web "$build" \
+  node node_modules/next/dist/bin/next start --hostname 127.0.0.1 >/dev/null
 phase=web-readiness
 wait_ready http://localhost:3000 "$web"
 wait_ready http://localhost:3000/api/auth/get-session "$web"
@@ -244,8 +257,8 @@ retire_fixtures() {
 
 run_browser() {
   docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" \
-    -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" --shm-size 1g "$build" \
-    pnpm --dir packages/web exec playwright test \
+    -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" --shm-size 1g -w /source/packages/web "$build" \
+    node node_modules/@playwright/test/cli.js test \
     --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
     awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE)$/ {print; fflush()}'
 }
