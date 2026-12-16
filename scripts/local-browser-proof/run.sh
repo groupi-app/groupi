@@ -223,7 +223,7 @@ if [[ "$mode" != proof ]]; then
   if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
   suite_playwright() {
     docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true \
-      --shm-size 1g "$build" pnpm --dir packages/web exec playwright test \
+      --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project "$browser" "$@"
   }
   suite_playwright --list >"$scratch/expected" 2>/dev/null
