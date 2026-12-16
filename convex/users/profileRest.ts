@@ -1,3 +1,4 @@
+import { claimableUsername } from './usernames';
 import { internalQuery, internalMutation } from '../_generated/server';
 import { v, ConvexError } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
@@ -92,33 +93,12 @@ export const updateProfile = internalMutation({
     const userUpdates: Record<string, unknown> = {};
     if (name !== undefined) userUpdates.name = name;
     if (username !== undefined) {
-      const trimmed = username.trim().toLowerCase();
-      if (trimmed.length < 3 || trimmed.length > 50) {
-        throw new ConvexError({
-          code: 'VALIDATION_ERROR',
-          message: 'Username must be between 3 and 50 characters',
-        });
-      }
-      if (!/^[a-zA-Z0-9_-]+$/.test(trimmed)) {
-        throw new ConvexError({
-          code: 'VALIDATION_ERROR',
-          message:
-            'Username can only contain letters, numbers, underscores, and dashes',
-        });
-      }
-      const existing = await ctx.runQuery(
-        components.betterAuth.adapter.findOne,
-        {
-          model: 'user',
-          where: [{ field: 'username', operator: 'eq', value: trimmed }],
-        }
+      userUpdates.username = await claimableUsername(
+        ctx,
+        username,
+        userId,
+        true
       );
-      if (existing && existing._id !== userId)
-        throw new ConvexError({
-          code: 'CONFLICT',
-          message: 'Username is already taken.',
-        });
-      userUpdates.username = trimmed;
     }
 
     if (Object.keys(userUpdates).length > 0) {
