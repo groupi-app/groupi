@@ -19,7 +19,7 @@ function authBoundary({
   vi.stubEnv('E2E_FIXTURE_KEY', 'mock-fixture-credential-for-tests-only');
   const link = 'http://localhost:3000/api/auth/magic-link/verify?token=mock';
   const fallback = vi.fn(async () => link);
-  const track = vi.fn();
+  const getFixtureId = vi.fn(async () => 'fixture-id');
   const get = vi.fn(async (url: string) =>
     new URL(url).pathname === '/api/auth/get-session'
       ? {
@@ -43,7 +43,7 @@ function authBoundary({
     get,
     goto,
     fallback,
-    track,
+    getFixtureId,
     login: (base = origin) =>
       authenticateFixture(
         page as unknown as Page,
@@ -51,7 +51,7 @@ function authBoundary({
         identity,
         {
           createMagicLinkToken: fallback,
-          trackMagicLinkToken: track,
+          getFixtureId,
         },
         '/events'
       ),
@@ -72,7 +72,12 @@ test('fast login verifies the link once and checks the session', async () => {
   const auth = authBoundary();
   await auth.login();
   expect(auth.fallback).not.toHaveBeenCalled();
-  expect(auth.track).toHaveBeenCalledWith('mock');
+  expect(auth.post).toHaveBeenCalledWith(
+    origin + '/api/auth/e2e-login',
+    expect.objectContaining({
+      data: { email: identity.email, fixtureId: 'fixture-id' },
+    })
+  );
   expect(auth.get).toHaveBeenCalledTimes(2);
   expect(auth.get).toHaveBeenLastCalledWith(origin + '/api/auth/get-session', {
     maxRedirects: 0,

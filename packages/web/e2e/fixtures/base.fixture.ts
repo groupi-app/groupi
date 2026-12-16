@@ -77,12 +77,17 @@ export const test = base.extend<GroupiFixtures>({
   // Seeder - auto-cleanup after each test
 
   // Playwright parses fixture dependencies from this destructuring pattern.
-  seeder: async ({}, use) => {
+  seeder: async ({}, use, testInfo) => {
     const seeder = new ConvexSeeder();
     try {
       await use(seeder);
     } finally {
-      await seeder.cleanup();
+      const receipt = await seeder.cleanup();
+      if (receipt)
+        await testInfo.attach('fixture-cleanup', {
+          body: JSON.stringify(receipt),
+          contentType: 'application/json',
+        });
     }
   },
 
