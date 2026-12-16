@@ -207,6 +207,15 @@ export function makeProviders({
     );
   }
 
+  async function preflight(kind, run, configValues) {
+    if (kind === 'backend') return checkProject();
+    const backend = await findBackend(run);
+    requireThat(
+      backend?.origin === configValues.backendUrl,
+      'Convex destination mismatch'
+    );
+  }
+
   async function acquire(kind, run, configValues) {
     if (kind === 'backend') {
       const raw = await convex(
@@ -222,15 +231,11 @@ export function makeProviders({
       );
       return backendResource(raw, run);
     }
-    const backend = await findBackend(run);
-    requireThat(
-      backend?.origin === configValues.backendUrl,
-      'Convex destination mismatch'
-    );
+    const { backendUrl } = configValues;
     const env = {
       GROUPI_DISPOSABLE_PREVIEW: 'true',
-      NEXT_PUBLIC_CONVEX_URL: backend.origin,
-      NEXT_PUBLIC_CONVEX_SITE_URL: backend.origin.replace(
+      NEXT_PUBLIC_CONVEX_URL: backendUrl,
+      NEXT_PUBLIC_CONVEX_SITE_URL: backendUrl.replace(
         /\.convex\.cloud$/,
         '.convex.site'
       ),
@@ -518,7 +523,7 @@ export function makeProviders({
   // with sweep. Pending intent markers keep ambiguous creates unconfirmed.
   return {
     authorize,
-    preflight: checkProject,
+    preflight,
     acquire,
     prepare,
     inspect,

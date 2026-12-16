@@ -148,7 +148,7 @@ export function openLifecycle({ database, adapter, projects, now = Date.now }) {
     if (!started) return { runId, status: 'queued' };
 
     try {
-      await adapter.preflight?.();
+      await adapter.preflight?.('backend', active(runId));
       const run = active(runId);
       db.prepare('UPDATE runs SET backendPending = 1 WHERE runId = ?').run(
         runId
@@ -163,11 +163,11 @@ export function openLifecycle({ database, adapter, projects, now = Date.now }) {
           canonicalOrigin(backend.origin, '.convex.cloud'),
         'Backend identity mismatch'
       );
+      const webConfig = { backendUrl: backend.origin };
+      await adapter.preflight?.('web', active(runId), webConfig);
       active(runId);
       db.prepare('UPDATE runs SET webPending = 1 WHERE runId = ?').run(runId);
-      const web = await adapter.acquire('web', run, {
-        backendUrl: backend.origin,
-      });
+      const web = await adapter.acquire('web', run, webConfig);
       requireOwned('web', web, run);
       db.prepare(
         "UPDATE runs SET webId = ?, webPending = 0 WHERE runId = ? AND status = 'active'"

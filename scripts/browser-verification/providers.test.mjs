@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import { openLifecycle } from './lifecycle.mjs';
 import { makeProviders } from './providers.mjs';
 
-async function setup({ failPreflight = false } = {}) {
+async function setup({
+  failPreflight = false,
+  failBackendLookup = false,
+} = {}) {
   const revision = 'c'.repeat(40);
   const backendUrl = 'https://disposable-123.convex.cloud';
   const webOrigin = 'https://disposable-abc.vercel.app';
@@ -81,6 +84,10 @@ async function setup({ failPreflight = false } = {}) {
             };
             return Response.json(backend);
           case 'GET /v1/projects/123/list_deployments':
+            if (backend && failBackendLookup) {
+              failBackendLookup = false;
+              return new Response(null, { status: 503 });
+            }
             return Response.json(backend ? [backend] : []);
           case 'POST /v13/deployments':
             assert.equal(body.target, undefined);
@@ -179,7 +186,7 @@ async function setup({ failPreflight = false } = {}) {
           }
           case 'POST /v1/deployments/disposable-123/delete':
             assert.equal(environment.E2E_FIXTURE_KEY, null);
-            assert.equal(retired, true);
+            assert.equal(retired, Boolean(web));
             backend = undefined;
             return Response.json({});
           case 'DELETE /v13/deployments/dpl_preview':
@@ -265,5 +272,16 @@ test('a provider-expired Convex preview still allows Vercel retirement', async t
   const { runId } = await lifecycle.admit(claim);
   assert.equal((await lifecycle.provision(runId)).status, 'ready');
   expireBackend();
+  assert.equal((await lifecycle.finish(runId)).status, 'confirmed');
+});
+
+test('a backend identity lookup failure before a Vercel create releases the slot', async t => {
+  const { lifecycle, claim } = await setup({ failBackendLookup: true });
+  t.after(() => lifecycle.close());
+  const { runId } = await lifecycle.admit(claim);
+  await assert.rejects(
+    lifecycle.provision(runId),
+    /Preview provisioning failed$/
+  );
   assert.equal((await lifecycle.finish(runId)).status, 'confirmed');
 });
