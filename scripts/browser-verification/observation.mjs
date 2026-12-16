@@ -1,0 +1,171 @@
+import { createHash } from 'node:crypto';
+
+export const browsers = ['chromium', 'firefox', 'webkit'];
+export const shaPattern = /^[0-9a-f]{40}$/;
+const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
+
+export function admitEvent({
+  name,
+  payload,
+  stagingSha,
+  deploymentActor,
+  dispatchId,
+  ref,
+  isTrustedRevision,
+}) {
+  if (name === 'deployment_status') {
+    const { deployment, deployment_status: status } = payload;
+    if (
+      !positiveInteger(deployment?.id) ||
+      !shaPattern.test(deployment.sha) ||
+      deployment.sha !== stagingSha ||
+      !['test', 'refs/heads/test', stagingSha].includes(deployment.ref) ||
+      deployment.production_environment !== false ||
+      status?.state !== 'success' ||
+      status.environment_url !== 'https://test.groupi.gg' ||
+      !positiveInteger(deployment.creator?.id) ||
+      String(deployment.creator.id) !== deploymentActor ||
+      status.creator?.id !== deployment.creator.id
+    )
+      return null;
+    return {
+      id: 'staging-' + deployment.id,
+      revision: deployment.sha,
+      kind: 'staging',
+      generation: deployment.id,
+    };
+  }
+  if (
+    name !== 'workflow_dispatch' ||
+    ref !== 'refs/heads/main' ||
+    !isTrustedRevision ||
+    !/^\d{1,20}$/.test(dispatchId ?? '') ||
+    !shaPattern.test(payload.inputs?.revision ?? '')
+  )
+    return null;
+  return {
+    id: 'candidate-' + dispatchId,
+    revision: payload.inputs.revision,
+    kind: 'candidate',
+  };
+}
+
+const retryStatuses = new Set([
+  'passed',
+  'failed',
+  'timedOut',
+  'skipped',
+  'interrupted',
+]);
+const caseStatuses = new Set(['expected', 'unexpected', 'flaky', 'skipped']);
+const specPath = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.spec\.ts$/;
+
+export function assessBrowser(
+  browser,
+  raw,
+  exceptions = {},
+  today = new Date().toISOString().slice(0, 10)
+) {
+  const cases = [];
+  const infra = { browser, status: 'infrastructure', cases: [] };
+  try {
+    if (!browsers.includes(browser) || raw.errors?.length !== 0) return infra;
+    for (const spec of walk(raw.suites)) {
+      if (!specPath.test(spec.file) || !positiveInteger(spec.line))
+        return infra;
+      for (const entry of spec.tests) {
+        if (
+          entry.projectName !== browser ||
+          !caseStatuses.has(entry.status) ||
+          !Array.isArray(entry.results) ||
+          !entry.results.every(
+            (attempt, index) =>
+              attempt.retry === index && retryStatuses.has(attempt.status)
+          )
+        )
+          return infra;
+        const key = createHash('sha256')
+          .update(JSON.stringify([browser, spec.file, spec.line, spec.title]))
+          .digest('hex');
+        const attempts = entry.results.map(result => result.status);
+        const result = {
+          key,
+          file: spec.file,
+          line: spec.line,
+          attempts,
+          status: entry.status,
+        };
+        if (entry.status === 'skipped') {
+          const approval = exceptions[key];
+          if (
+            approval?.reason &&
+            positiveInteger(approval.issue) &&
+            /^\d{4}-\d\d-\d\d$/.test(approval.reviewDate) &&
+            approval.reviewDate >= today
+          ) {
+            const { reason, issue, reviewDate, alternative } = approval;
+            result.exception = { reason, issue, reviewDate, alternative };
+          } else result.status = 'unexpected-skip';
+        } else if (!attempts.length || attempts.includes('interrupted'))
+          return infra;
+        // A Playwright expected failure is still a failed journey in observation.
+        else if (entry.status === 'expected' && attempts[0] !== 'passed')
+          result.status = 'unexpected';
+        else if (attempts.length > 1 && attempts.at(-1) === 'passed')
+          result.status = 'flaky';
+        cases.push(result);
+      }
+    }
+  } catch {
+    return infra;
+  }
+  if (!cases.length || !cases.some(entry => entry.status !== 'skipped'))
+    return infra;
+  const status =
+    [
+      ['unexpected-skip', 'unexpected-skip'],
+      ['unexpected', 'product-failure'],
+      ['flaky', 'flaky'],
+    ].find(([outcome]) => cases.some(entry => entry.status === outcome))?.[1] ??
+    'clean';
+  return { browser, status, cases };
+}
+
+function* walk(suites) {
+  for (const suite of suites) {
+    yield* suite.specs ?? [];
+    yield* walk(suite.suites ?? []);
+  }
+}
+
+export function reportStatus(result) {
+  if (result.cleanup?.status !== 'confirmed') return 'cleanup-failed';
+  if (result.isolation === false) return 'isolation-failure';
+  if (result.canceled) return 'canceled';
+  for (const status of ['unexpected-skip', 'product-failure', 'flaky']) {
+    if (result.browsers.some(result => result.status === status)) return status;
+  }
+  if (
+    result.environment !== 'verified' ||
+    result.isolation !== true ||
+    result.browsers.length !== browsers.length ||
+    !browsers.every(browser =>
+      result.browsers.some(
+        result => result.browser === browser && result.status === 'clean'
+      )
+    )
+  )
+    return 'infrastructure';
+  return 'clean';
+}
+
+export function qualifyingStreak(history) {
+  const revisions = new Set();
+  for (const { kind, status, revision } of history) {
+    if (kind !== 'staging') continue;
+    if (status === 'clean') revisions.add(revision);
+    else if (!['infrastructure', 'canceled'].includes(status))
+      revisions.clear();
+  }
+  return revisions.size;
+}

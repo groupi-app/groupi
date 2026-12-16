@@ -1,0 +1,27 @@
+name: Authenticated Browser Observation
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full SHA in protected test or main history or at the protected verification-candidate tip
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    if: >-
+      github.repository == 'groupi-app/groupi' &&
+      vars.GROUPI_BROWSER_OBSERVATION_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'deployment_status' &&
+        github.event.deployment_status.state == 'success' &&
+        github.event.deployment_status.environment_url == 'https://test.groupi.gg' &&
+        github.event.deployment.production_environment == false &&
+        format('{0}', github.event.deployment.creator.id) == vars.GROUPI_STAGING_DEPLOYMENT_ACTOR_ID &&
+        github.event.deployment_status.creator.id == github.event.deployment.creator.id))
+    uses: groupi-app/groupi/.github/workflows/browser-observation-worker.yml@main
