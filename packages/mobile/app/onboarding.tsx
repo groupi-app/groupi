@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { View, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useQuery, useMutation } from 'convex/react';
+import { useMutation } from 'convex/react';
 import { api } from 'convex/_generated/api';
 
 import { useGlobalUser } from '@/context/global-user-context';
@@ -12,7 +12,7 @@ import { LabeledTextarea as Textarea } from '@/components/ui/labeled-textarea';
 import { Button } from '@/components/ui/button';
 import { getSafeAuthReturnPath } from '@/lib/auth-route-policy';
 
-const USERNAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
+import { useUsernameAvailability } from '@groupi/shared/hooks';
 
 export default function OnboardingScreen() {
   const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
@@ -30,15 +30,10 @@ export default function OnboardingScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Debounced username for availability check
-  const [debouncedUsername, setDebouncedUsername] = useState('');
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedUsername(username.trim().toLowerCase());
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [username]);
+  const availability = useUsernameAvailability(
+    api.users.queries.checkUsernameAvailability,
+    username
+  );
 
   // Pre-populate display name from OAuth
   useEffect(() => {
@@ -46,17 +41,6 @@ export default function OnboardingScreen() {
       setDisplayName(user.name as string);
     }
   }, [user?.name, displayName]);
-
-  // Check availability
-  const isValidForCheck =
-    debouncedUsername.length >= 3 &&
-    debouncedUsername.length <= 50 &&
-    USERNAME_PATTERN.test(debouncedUsername);
-
-  const availability = useQuery(
-    api.users.queries.checkUsernameAvailability,
-    isValidForCheck ? { username: debouncedUsername } : 'skip'
-  );
 
   const completeOnboarding = useMutation(
     api.users.mutations.completeOnboarding
@@ -69,38 +53,25 @@ export default function OnboardingScreen() {
     }
   }, [isGlobalLoading, isAuthenticated, needsOnboarding, returnTo]);
 
-  const getUnameError = useCallback((): string | undefined => {
-    const trimmed = username.trim();
-    if (!trimmed) return undefined;
-    if (trimmed.length < 3) return 'Username must be at least 3 characters';
-    if (trimmed.length > 50) return 'Username must be at most 50 characters';
-    if (!USERNAME_PATTERN.test(trimmed))
-      return 'Only letters, numbers, underscores, and dashes';
-    if (availability && !availability.available)
-      return availability.reason ?? 'Username is taken';
-    return undefined;
-  }, [username, availability]);
-
-  const usernameError = getUnameError();
-  const isAvailable = availability?.available === true && !usernameError;
-
   async function handleSubmit() {
-    const trimmedUsername = username.trim().toLowerCase();
-    if (!trimmedUsername || usernameError) return;
+    const { username: normalized, canSubmit } = availability;
+    if (!normalized || !canSubmit || isSubmitting) return;
 
     setIsSubmitting(true);
     setError('');
 
     try {
       await completeOnboarding({
-        username: trimmedUsername,
+        username: normalized,
         displayName: displayName.trim() || undefined,
         pronouns: pronouns.trim() || undefined,
         bio: bio.trim() || undefined,
       });
       router.replace((getSafeAuthReturnPath(returnTo) ?? '/(tabs)') as Href);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to complete setup');
+      if (!availability.handleSaveError(err, normalized)) {
+        setError('Could not complete setup. Try again.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -132,11 +103,15 @@ export default function OnboardingScreen() {
               label='Username *'
               placeholder='your_username'
               value={username}
-              onChangeText={setUsername}
+              onChangeText={value => {
+                setUsername(value);
+                setError('');
+              }}
+              editable={!isSubmitting}
               autoCapitalize='none'
               autoCorrect={false}
-              error={usernameError}
-              helperText={isAvailable ? 'Username is available!' : undefined}
+              error={availability.error}
+              helperText={availability.feedback}
             />
           </View>
 
@@ -168,12 +143,7 @@ export default function OnboardingScreen() {
 
           <Button
             onPress={handleSubmit}
-            disabled={
-              isSubmitting ||
-              !username.trim() ||
-              !!usernameError ||
-              !isAvailable
-            }
+            disabled={isSubmitting || !availability.canSubmit}
             className='mt-2'
           >
             <Text>{isSubmitting ? 'Setting up...' : 'Complete Setup'}</Text>
