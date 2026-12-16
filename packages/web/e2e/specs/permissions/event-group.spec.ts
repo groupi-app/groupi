@@ -89,14 +89,18 @@ async function createParticipant(
   return {
     page,
     personId: identity.personId as Id<'persons'>,
-    async authenticate(destination: Parameters<typeof authenticateFixture>[4]) {
+    async authenticate(
+      destination: Parameters<typeof authenticateFixture>[4],
+      path?: Parameters<typeof authenticateFixture>[5]
+    ) {
       try {
         await authenticateFixture(
           page,
           origin,
           { ...identity, email },
           seeder,
-          destination
+          destination,
+          path
         );
       } catch (error) {
         if (error instanceof FixtureAuthError) {
@@ -206,7 +210,9 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
     testInfo.annotations.push({ type: 'suite-phase', description });
 
   phase('permissions-auth');
-  await owner.authenticate('/events');
+  // This test covers Group access. Provision its links directly in the
+  // isolated backend, then verify them through Better Auth in each context.
+  await owner.authenticate('/events', 'fallback');
   await expect(
     owner.page
       .getByRole('main')
@@ -230,7 +236,7 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
   ).toBeVisible();
 
   phase('permissions-attendee-group-auth');
-  await attendee.authenticate('/events');
+  await attendee.authenticate('/events', 'fallback');
   phase('permissions-attendee-group-ready');
   await expect(
     attendee.page
