@@ -9,7 +9,9 @@ import { SignInPage } from '../page-objects/sign-in.page';
 import { selectFutureEventDate } from '../helpers/select-future-event-date';
 import {
   classifyObserverTitle,
+  classifyObserverView,
   observeEventHeader,
+  observeObserverAuth,
   observeObserverErrors,
 } from './observe-event-header';
 
@@ -130,6 +132,8 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   const observerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
     const observer = await observerContext.newPage();
+    const observerError = observeObserverErrors(observer);
+    const observerAuth = observeObserverAuth(observer, origin);
     const socketMarker = observeEventHeader(
       observer,
       new URL(event).pathname.split('/').at(-1)!,
@@ -150,7 +154,6 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     ) {
       throw new Error('The observer did not establish an independent session');
     }
-    const observerError = observeObserverErrors(observer);
     console.log('GROUPI_PROOF_STEP_SYNC_EDIT');
     await creator.goto(event + '/settings/details', {
       waitUntil: 'domcontentloaded',
@@ -170,6 +173,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     // a focus-triggered auth refresh in the measurement window after Save.
     await observer.bringToFront();
     console.log('GROUPI_PROOF_STEP_SYNC_VIEW');
+    observerAuth.reset();
     await observer.goto(event, { waitUntil: 'domcontentloaded' });
     await expect(observer.getByTestId('event-title')).toHaveText(
       'Local proof Event'
@@ -189,6 +193,15 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       const marker = socketMarker();
       console.log('GROUPI_PROOF_SOCKET_' + marker.state);
       console.log('GROUPI_PROOF_SOCKET_AGE_' + marker.age);
+      if (marker.authError)
+        console.log('GROUPI_PROOF_OBSERVER_SOCKET_AUTH_ERROR');
+      const { latestHttp, failureSeen } = observerAuth.read();
+      console.log('GROUPI_PROOF_OBSERVER_SESSION_HTTP_' + latestHttp.SESSION);
+      console.log('GROUPI_PROOF_OBSERVER_TOKEN_HTTP_' + latestHttp.TOKEN);
+      console.log(
+        'GROUPI_PROOF_OBSERVER_SESSION_FAILURE_' + failureSeen.SESSION
+      );
+      console.log('GROUPI_PROOF_OBSERVER_TOKEN_FAILURE_' + failureSeen.TOKEN);
       if (marker.multipleHeaderSockets)
         console.log('GROUPI_PROOF_MULTIPLE_HEADER_SOCKETS');
       console.log('GROUPI_PROOF_OBSERVER_ERROR_' + observerError());
@@ -199,6 +212,10 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
             'Local proof Event',
             'Updated local proof Event'
           ))
+      );
+      console.log(
+        'GROUPI_PROOF_OBSERVER_VIEW_' +
+          (await classifyObserverView(observer, event))
       );
       // Keep a live update failure red. Check persistence for diagnosis only.
       await observer.reload({ waitUntil: 'domcontentloaded' });

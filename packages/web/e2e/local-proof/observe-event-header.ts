@@ -75,6 +75,7 @@ export function observeEventHeader(
         : performance.now() - firstUpdateAt;
     return {
       state: socketState(),
+      authError,
       multipleHeaderSockets: headerSockets > 1,
       age:
         age === undefined
@@ -90,16 +91,20 @@ export function observeEventHeader(
 
 export function observeObserverErrors(page: Page) {
   let category = 'NONE';
-  page.on('pageerror', error => {
-    if (/maximum update depth|Minified React error #185/i.test(error.message))
+  function record(message: string) {
+    if (/maximum update depth|Minified React error #185/i.test(message))
       category = 'REACT_DEPTH';
     else if (
       /transition.+(invalid|version|unexpected|out of order|mismatch)|invalid transition/i.test(
-        error.message
+        message
       )
     )
       category = 'TRANSITION';
     else if (category === 'NONE') category = 'OTHER';
+  }
+  page.on('pageerror', error => record(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') record(message.text());
   });
   return () => category;
 }
@@ -124,4 +129,74 @@ export async function classifyObserverTitle(
   } catch {
     return 'UNAVAILABLE';
   }
+}
+
+export async function classifyObserverView(page: Page, event: string) {
+  try {
+    const url = new URL(page.url());
+    const expected = new URL(event);
+    if (url.origin !== expected.origin) return 'OTHER_ROUTE';
+    if (url.pathname === '/sign-in') return 'SIGN_IN';
+    if (url.pathname === '/onboarding') return 'ONBOARDING';
+    if (url.pathname === '/events') return 'EVENT_LIST';
+    if (url.pathname.startsWith(expected.pathname + '/'))
+      return 'EVENT_SUBPAGE';
+    if (url.pathname !== expected.pathname) return 'OTHER_ROUTE';
+    if (await page.getByText('Redirecting to events…', { exact: true }).count())
+      return 'EVENT_REDIRECT';
+    if (await page.getByText('Loading event…', { exact: true }).count())
+      return 'EVENT_LOADING';
+    return 'EVENT_ROUTE';
+  } catch {
+    return 'UNAVAILABLE';
+  }
+}
+
+/** Record passive browser auth responses without inspecting any body or headers. */
+export function observeObserverAuth(page: Page, origin: string) {
+  type Health = 'UNSEEN' | 'OK' | 'HTTP_4XX' | 'HTTP_5XX' | 'OTHER' | 'NETWORK';
+  const health: { SESSION: Health; TOKEN: Health } = {
+    SESSION: 'UNSEEN',
+    TOKEN: 'UNSEEN',
+  };
+
+  const failures = { ...health };
+
+  function record(kind: keyof typeof health, result: Health) {
+    health[kind] = result;
+    if (result !== 'OK') failures[kind] = result;
+  }
+
+  function requestKind(requestUrl: string) {
+    const url = new URL(requestUrl);
+    if (url.origin !== origin) return null;
+    if (url.pathname === '/api/auth/get-session') return 'SESSION';
+    if (url.pathname === '/api/auth/convex/token') return 'TOKEN';
+    return null;
+  }
+
+  page.on('response', response => {
+    const kind = requestKind(response.url());
+    if (!kind) return;
+    const status = response.status();
+    if (response.ok()) record(kind, 'OK');
+    else if (status >= 500) record(kind, 'HTTP_5XX');
+    else if (status >= 400) record(kind, 'HTTP_4XX');
+    else record(kind, 'OTHER');
+  });
+  page.on('requestfailed', request => {
+    const kind = requestKind(request.url());
+    if (kind) record(kind, 'NETWORK');
+  });
+
+  return {
+    reset() {
+      health.SESSION =
+        health.TOKEN =
+        failures.SESSION =
+        failures.TOKEN =
+          'UNSEEN';
+    },
+    read: () => ({ latestHttp: { ...health }, failureSeen: { ...failures } }),
+  };
 }
