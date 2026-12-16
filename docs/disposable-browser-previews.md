@@ -75,7 +75,9 @@ establish hosted provisioning or cleanup.
 
 Before setting the repository variable `GROUPI_BROWSER_OBSERVATION_ENABLED` to
 `true`, create the `groupi-browser-observation` runner group and restrict access
-to `groupi-app/groupi/.github/workflows/browser-observation.yml@refs/heads/main`.
+to `groupi-app/groupi/.github/workflows/browser-observation-worker.yml@refs/heads/main`.
+The event workflow calls the reusable worker explicitly at `main`, including
+when GitHub loads the event workflow at the staging deployment commit.
 Use a single dedicated runner with the worker setup above and preinstalled Linux
 Playwright system dependencies. Keep `main`, `test`, and `verification-candidate` protected. Restrict candidate ref updates to maintainers authorized to approve release source. The
 runner service and independent sweep timer need the private configuration and
