@@ -9,7 +9,11 @@ export function measureClipping(element: Element) {
     rect => rect.left < -tolerance || rect.right > viewportWidth + tolerance
   );
 
-  for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+  for (
+    let ancestor: Element | null = element;
+    ancestor;
+    ancestor = ancestor.parentElement
+  ) {
     const { overflowX, overflowY } = getComputedStyle(ancestor);
     const bounds = ancestor.getBoundingClientRect();
     const left = bounds.left + ancestor.clientLeft;

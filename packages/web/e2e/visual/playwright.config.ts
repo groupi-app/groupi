@@ -14,7 +14,7 @@ export default defineConfig({
   use: {
     ...base.use,
     colorScheme: 'light',
-    reducedMotion: 'reduce',
+    contextOptions: { ...base.use?.contextOptions, reducedMotion: 'reduce' },
     locale: 'en-US',
     timezoneId: 'UTC',
   },
