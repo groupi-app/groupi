@@ -8,12 +8,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  desktopBrowsers,
-  mobileBrowsers,
-  validateStagingReport,
-} from './staging-qualification.mjs';
-import { renderStagingReport } from './report-staging-qualification.mjs';
+import { pathToFileURL } from 'node:url';
+import { desktopBrowsers, mobileBrowsers } from './staging-qualification.mjs';
+import { classifyReceipt } from './browser-verification/diagnostics.mjs';
 
 const repo = 'groupi-app/groupi';
 const route = 'repos/' + repo;
@@ -42,8 +39,9 @@ const runMatches = (run, producer, revision) =>
   id(run.run_attempt);
 
 function readReceipt(artifact) {
-  if (!id(artifact?.id) || artifact.expired || artifact.size_in_bytes > limit)
-    return;
+  if (!id(artifact?.id)) return { reason: 'missing' };
+  if (artifact.expired) return { reason: 'expired' };
+  if (artifact.size_in_bytes > limit) return { reason: 'too large' };
   const directory = mkdtempSync(join(tmpdir(), 'groupi-qualification-'));
   const archive = join(directory, 'receipt.zip');
   try {
@@ -58,10 +56,14 @@ function readReceipt(artifact) {
       command('unzip', ['-Z1', archive], 1024).toString('utf8').trim() !==
       'groupi-browser.json'
     )
-      return;
-    return JSON.parse(command('unzip', ['-p', archive, 'groupi-browser.json']));
+      return { reason: 'invalid archive' };
+    return {
+      receipt: JSON.parse(
+        command('unzip', ['-p', archive, 'groupi-browser.json'])
+      ),
+    };
   } catch {
-    // Missing or malformed diagnostic evidence remains visible.
+    return { reason: 'unreadable' };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -113,9 +115,14 @@ function readBrowserAttempts(run) {
         )
           continue;
         observations.push({
-          ordinal: observations.length + 1,
-          receipt: readReceipt(artifact),
-          jobSucceeded: job?.conclusion === 'success',
+          ...readReceipt(artifact),
+          jobConclusion: job?.conclusion,
+          runnerProbeFailed: job?.steps?.some(
+            step =>
+              step.name ===
+                'Check hosted Docker runner before executing candidate code' &&
+              step.conclusion === 'failure'
+          ),
         });
       }
     }
@@ -221,39 +228,214 @@ async function observe() {
       'utf8'
     )
   );
-  const report = validateStagingReport(
-    {
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    renderAdvisoryReport({
       revision,
       tree: commit.tree.sha,
-      generation: browserRun.run_number,
-      runId: browserRun.id,
-      runAttempt: browserRun.run_attempt,
-      kind: 'staging',
-      observedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      startedAt: browserRun.created_at,
-      ci: ciRun && {
-        revision,
-        runId: ciRun.id,
-        status: ciRun.conclusion ?? 'pending',
-      },
+      currentRevision,
+      browserRun,
+      ciRun,
       browsers,
       publicIdentity,
       visual,
-    },
-    policy
-  );
-  appendFileSync(
-    process.env.GITHUB_STEP_SUMMARY,
-    renderStagingReport(report, { count: 0 }, currentRevision)
+      policy,
+    })
   );
 }
 
-try {
-  await observe();
-} catch {
-  appendFileSync(
-    process.env.GITHUB_STEP_SUMMARY,
-    '## Staging qualification (advisory)\n\nUnable to retrieve or verify the staging evidence. Qualification remains at zero.\n'
+const receiptReasons = new Set([
+  'missing',
+  'expired',
+  'too large',
+  'invalid archive',
+  'unreadable',
+]);
+const conclusions = new Set([
+  'success',
+  'failure',
+  'cancelled',
+  'skipped',
+  'timed_out',
+  'neutral',
+  'action_required',
+  'startup_failure',
+  'stale',
+]);
+const conclusion = value => (conclusions.has(value) ? value : 'unavailable');
+
+function describeAttempt(attempt, index, browser, revision, policy) {
+  const { receipt, reason } = attempt;
+  const job = conclusion(attempt.jobConclusion);
+  const prefix =
+    '- ' + browser + ' attempt ' + (index + 1) + ' (GitHub job: ' + job + '): ';
+  if (reason)
+    return [
+      prefix +
+        'receipt ' +
+        (receiptReasons.has(reason) ? reason : 'unavailable') +
+        '.',
+    ];
+  const result = classifyReceipt(receipt, {
+    revision,
+    browser,
+    policy,
+    runnerUnavailable: attempt.runnerProbeFailed === true,
+    exitCode: job === 'success',
+  });
+  if (result.status === 'unsafe')
+    return [prefix + 'receipt withheld after validation.'];
+  const executed = Object.keys(result.cases).length;
+  const expected = receipt.inventory.expectedCases.length;
+  const resultLabel =
+    {
+      failed: 'product failure',
+      flaky: 'flake',
+      infrastructure: 'runner unavailable',
+      investigate:
+        receipt.status === 'passed'
+          ? 'pass claim needs investigation'
+          : receipt.status,
+    }[result.status] ?? result.status;
+  return [
+    prefix +
+      resultLabel +
+      '; ' +
+      executed +
+      '/' +
+      expected +
+      ' listed cases observed in ' +
+      receipt.elapsedSeconds +
+      ' seconds.',
+    '  - Receipt reports: ' +
+      [
+        receipt.isolated ? 'isolated' : 'isolation unverified',
+        receipt.captureVerified
+          ? 'delivery captured'
+          : 'delivery capture unverified',
+        receipt.fixtureRetired
+          ? 'fixture retired'
+          : 'fixture retirement unconfirmed',
+        receipt.discarded ? 'stack discarded' : 'stack disposal unconfirmed',
+      ].join(', ') +
+      '.',
+    ...result.findings.map(
+      finding =>
+        '  - Case `' +
+        finding.caseId +
+        '`: ' +
+        finding.kind +
+        (finding.issue
+          ? ' ([deferral #' +
+            finding.issue +
+            '](https://github.com/groupi-app/groupi/issues/' +
+            finding.issue +
+            '))'
+          : '') +
+        '.'
+    ),
+  ];
+}
+
+export function renderAdvisoryReport({
+  revision,
+  tree,
+  currentRevision,
+  browserRun,
+  ciRun,
+  browsers,
+  publicIdentity,
+  visual,
+  policy,
+}) {
+  if (!sha(revision) || !sha(tree) || !id(browserRun?.id)) throw new Error();
+  const observedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const elapsed =
+    (Date.parse(observedAt) - Date.parse(browserRun.created_at)) / 1000;
+  const publicRevision = value =>
+    sha(value)
+      ? '`' +
+        value +
+        '` (' +
+        (value === revision ? 'matches source' : 'differs from source') +
+        ')'
+      : 'unavailable';
+  const lines = [
+    '## Staging qualification (advisory)',
+    '',
+    '**Unqualified.** Streak 0/10. Production enforcement is inactive.',
+    '',
+    'Independent browser inventory, safety, cleanup, hosted configuration and smoke evidence remain unverified.',
+    '',
+    '- Source revision `' +
+      revision +
+      '`, tree `' +
+      tree +
+      '`. Staging head ' +
+      (currentRevision === revision
+        ? 'matched at observation'
+        : 'differed or was unavailable') +
+      '.',
+    '- Observed at `' + observedAt + '`.',
+    '- [Browser workflow and receipts](https://github.com/groupi-app/groupi/actions/runs/' +
+      browserRun.id +
+      ').',
+    '- CI: ' +
+      (ciRun && !ciRun.conclusion ? 'pending' : conclusion(ciRun?.conclusion)) +
+      (id(ciRun?.id)
+        ? ' ([CI run](https://github.com/groupi-app/groupi/actions/runs/' +
+          ciRun.id +
+          '))'
+        : '') +
+      '.',
+    '- Public identity claims: staging web ' +
+      publicRevision(publicIdentity?.webRevision) +
+      ', staging backend ' +
+      publicRevision(publicIdentity?.backendRevision) +
+      '.',
+    '- Advisory visual workflow: ' +
+      (['passed', 'failed'].includes(visual) ? visual : 'unverified') +
+      '.',
+  ];
+  if (elapsed >= 0)
+    lines.push(
+      '- Time to advisory report: ' +
+        Math.ceil(elapsed) +
+        ' seconds (25-minute target).'
+    );
+  for (const [heading, projects] of [
+    ['Required desktop projects', desktopBrowsers],
+    ['Advisory mobile emulation', mobileBrowsers],
+  ]) {
+    lines.push('', '### ' + heading, '');
+    for (const browser of projects) {
+      const attempts = browsers[browser] ?? [];
+      if (!attempts.length)
+        lines.push('- ' + browser + ': no attempt observed.');
+      for (const [index, attempt] of attempts.entries())
+        lines.push(
+          ...describeAttempt(attempt, index, browser, revision, policy)
+        );
+    }
+  }
+  lines.push(
+    '',
+    '[Rollout and recovery guide](https://github.com/groupi-app/groupi/blob/main/docs/staging-rollout.md)'
   );
-  process.exitCode = 1;
+  return lines.join('\n') + '\n';
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    await observe();
+  } catch {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      '## Staging qualification (advisory)\n\nUnable to retrieve or verify the staging evidence. Qualification remains at zero.\n'
+    );
+    process.exitCode = 1;
+  }
 }
