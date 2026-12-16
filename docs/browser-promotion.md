@@ -2,7 +2,8 @@
 
 [Readiness](browser-verification-readiness.md) defines the local and hosted
 evidence. [Staging rollout](staging-reliability-plan.md) tracks implementation
-and recovery. Controls here describe proposed behavior under #501.
+and recovery. The [protected promotion runbook](protected-promotion-runbook.md)
+covers preparation, rehearsal and owner activation under #501.
 
 1. Keep verification observational until ten consecutive distinct eligible
    staging revisions pass. Require standard CI, full desktop inventory with

@@ -44,7 +44,6 @@ export function evaluateProspectiveMerge({
   ) {
     return blocked('unverified-provenance');
   }
-  if (staging.status !== 'healthy') return blocked('staging-unavailable');
 
   const currentReports = history.filter(
     report =>
@@ -93,6 +92,7 @@ export function evaluateProspectiveMerge({
   ) {
     return blocked('adverse-staging-report');
   }
+  if (staging.status !== 'healthy') return blocked('staging-unavailable');
   if (!latest)
     return {
       ...refresh('missing-or-stale-hosted-staging'),
