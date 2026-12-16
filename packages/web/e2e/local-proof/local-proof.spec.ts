@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/base.fixture';
 import {
   authenticateFixture,
@@ -5,6 +6,22 @@ import {
 } from '../helpers/fixture-auth';
 import { OnboardingPage } from '../page-objects/onboarding.page';
 import { SignInPage } from '../page-objects/sign-in.page';
+
+async function sessionId(page: Page, origin: string) {
+  const response = await page.request.get(
+    new URL('/api/auth/get-session', origin).href,
+    {
+      maxRedirects: 0,
+    }
+  );
+  if (!response.ok())
+    throw new Error(
+      'Browser session check failed with HTTP status ' + response.status()
+    );
+  const session = (await response.json()).session;
+  if (typeof session?.id === 'string' && session.id) return session.id;
+  throw new Error('Browser session identity is unavailable');
+}
 
 test('onboards, captures sign-in email, and synchronizes a persisted Event edit', async ({
   unonboardedPage: creator,
@@ -112,13 +129,22 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       seeder,
       '/events'
     );
+    if (
+      (await sessionId(observer, origin)) === (await sessionId(creator, origin))
+    ) {
+      throw new Error('The observer did not establish an independent session');
+    }
     await observer.goto(event);
     await expect(observer.getByTestId('event-title')).toHaveText(
       'Local proof Event'
     );
-    await creator.goto(event + '/edit');
-    await creator.getByLabel('Event Title').fill('Updated local proof Event');
-    await creator.getByRole('button', { name: 'Save Changes' }).click();
+    await creator.goto(event + '/settings/details');
+    await creator
+      .getByLabel('Title', { exact: true })
+      .fill('Updated local proof Event');
+    await creator
+      .getByRole('button', { name: 'Save changes', exact: true })
+      .click();
     await expect(observer.getByTestId('event-title')).toHaveText(
       'Updated local proof Event'
     );
@@ -133,14 +159,15 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   console.log('GROUPI_PROOF_STEP_INVITE');
   await creator.goto(event + '/invite');
   await creator.getByRole('button', { name: 'Invite', exact: true }).click();
-  const invite = creator.getByRole('dialog');
+  const invite = creator.getByRole('dialog', {
+    name: 'Invite People',
+    exact: true,
+  });
   await invite.getByRole('tab', { name: 'Email', exact: true }).click();
   await invite
     .locator('#manual-email')
     .fill('local-proof-invite@test.groupi.gg');
   await invite.getByRole('button', { name: 'Add to list' }).click();
   await invite.getByRole('button', { name: 'Send (1)', exact: true }).click();
-  await expect(
-    invite.getByRole('button', { name: 'Send', exact: true })
-  ).toBeDisabled();
+  await expect(invite.getByText('Sent', { exact: true })).toBeVisible();
 });

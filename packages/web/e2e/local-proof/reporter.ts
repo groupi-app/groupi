@@ -5,6 +5,17 @@ import type {
   TestResult,
 } from '@playwright/test/reporter';
 
+function failureCategory(message: string) {
+  if (/strict mode violation/i.test(message)) return 'STRICT_LOCATOR';
+  if (/toHaveURL|net::ERR_|navigation failed/i.test(message))
+    return 'NAVIGATION';
+  if (/HTTP status [1-5][0-9]{2}/.test(message)) return 'HTTP_STATUS';
+  if (/timeout|timed out/i.test(message)) return 'TIMEOUT';
+  if (/expect\(|locator\./i.test(message)) return 'UI_ASSERTION';
+  if (/fixture|session/i.test(message)) return 'SESSION_SETUP';
+  return 'UNKNOWN';
+}
+
 export default class ProofReporter implements Reporter {
   private retired = false;
   private passed = false;
@@ -24,6 +35,14 @@ export default class ProofReporter implements Reporter {
 
   onTestEnd(_test: TestCase, result: TestResult) {
     this.count++;
+    if (result.errors.length) {
+      process.stdout.write(
+        'GROUPI_PROOF_FAILURE_' +
+          failureCategory(result.errors[0]?.message ?? '') +
+          '\n'
+      );
+    }
+
     if (
       result.errors.some(error =>
         error.message?.includes('Induced browser proof failure')
