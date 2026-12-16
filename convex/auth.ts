@@ -1,4 +1,7 @@
-import { recordFixturePerson } from './e2e/ownership';
+import {
+  recordFixturePerson,
+  recordFixtureVerification,
+} from './e2e/ownership';
 import { deliveryCaptureConfig } from './deliveryCapture/config';
 import { captureDelivery } from './deliveryCapture/adapter';
 import {
@@ -98,6 +101,11 @@ const authUserDocument = v.object({
   _creationTime: v.number(),
   ...authSchema.tables.user.validator.fields,
 });
+const authVerificationDocument = v.object({
+  _id: v.string(),
+  _creationTime: v.number(),
+  ...authSchema.tables.verification.validator.fields,
+});
 async function initializePersonForUser(ctx: MutationCtx, userId: string) {
   const existing = await ctx.db
     .query('persons')
@@ -110,35 +118,34 @@ async function initializePersonForUser(ctx: MutationCtx, userId: string) {
   await ctx.db.insert('personSettings', { personId, updatedAt: now });
 }
 
-// Create the Better Auth client from the Convex component
-// Using local install with custom schema to support admin plugin fields
-// Triggers auto-create person record when user signs up
-export const authComponent = createClient<DataModel, typeof authSchema>(
-  components.betterAuth,
-  {
-    authFunctions: {},
-    local: {
-      schema: authSchema,
-    },
-    triggers: {
-      user: {
-        // Automatically create a person record when a new user signs up
-        onCreate: async (ctx, user) =>
-          initializePersonForUser(ctx, user._id.toString()),
-      },
-    },
-  }
-);
+// Attach trusted fixture ownership in the same transaction as credential creation.
+export const authComponent: ReturnType<
+  typeof createClient<DataModel, typeof authSchema>
+> = createClient<DataModel, typeof authSchema>(components.betterAuth, {
+  authFunctions: { onCreate: internal.auth.onCreate },
+  local: {
+    schema: authSchema,
+  },
+  triggers: {
+    verification: { onCreate: recordFixtureVerification },
+  },
+});
 
 // Export trigger functions - required for triggers to work
 // These become internal.auth.onCreate, internal.auth.onUpdate, internal.auth.onDelete
-// The configured lifecycle is exclusively the Better Auth user model. Avoid
-// exporting the upstream generic dispatcher (whose arguments use v.any()).
+// Keep the installed model triggers validated at the Convex boundary.
 export const onCreate = internalMutation({
-  args: { model: v.literal('user'), doc: authUserDocument },
+  args: v.union(
+    v.object({ model: v.literal('user'), doc: authUserDocument }),
+    v.object({
+      model: v.literal('verification'),
+      doc: authVerificationDocument,
+    })
+  ),
   returns: v.null(),
-  handler: async (ctx, { doc }) => {
-    await initializePersonForUser(ctx, doc._id);
+  handler: async (ctx, args) => {
+    if (args.model === 'user') await initializePersonForUser(ctx, args.doc._id);
+    else await recordFixtureVerification(ctx, args.doc);
     return null;
   },
 });
@@ -318,6 +325,10 @@ const createAuthOptionsInternal = (
       username({
         minUsernameLength: USERNAME_MIN_LENGTH,
         maxUsernameLength: USERNAME_MAX_LENGTH,
+        validationOrder: { username: 'post-normalization' },
+        // Only a raw username that passes our ASCII rules may be folded.
+        usernameNormalization: value =>
+          validateUsername(value).username ?? value,
         usernameValidator: value => !validateUsername(value).error,
       }),
       magicLink({

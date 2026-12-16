@@ -5,46 +5,52 @@ export function isAccountVerification(
   verification: Doc<'verification'>,
   user: { _id: string; email: string }
 ): boolean {
-  const email = user.email.toLowerCase();
+  const account = verificationAccount(verification);
+  return (
+    !!account &&
+    ('email' in account
+      ? account.email === user.email.toLowerCase()
+      : account.userId === user._id)
+  );
+}
+
+export function verificationAccount(
+  verification: Pick<Doc<'verification'>, 'identifier' | 'value'>
+) {
+  const otpEmail =
+    /^(?:sign-in|email-verification|forget-password)-otp-(.+)$/.exec(
+      verification.identifier
+    )?.[1];
+  if (otpEmail) return { email: otpEmail };
   if (
-    ['sign-in', 'email-verification', 'forget-password'].some(
-      type => verification.identifier === `${type}-otp-${email}`
-    )
+    verification.identifier.startsWith('reset-password:') ||
+    verification.identifier.startsWith('delete-account-')
   ) {
-    return true;
-  }
-  if (
-    (verification.identifier.startsWith('reset-password:') ||
-      verification.identifier.startsWith('delete-account-')) &&
-    verification.value === user._id
-  ) {
-    return true;
+    return { userId: verification.value };
   }
 
   let value: unknown;
   try {
     value = JSON.parse(verification.value);
   } catch {
-    return false;
+    return null;
   }
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object') return null;
 
   // Magic-link tokens store { email, name? } under a random identifier.
-  if (
-    'email' in value &&
-    typeof value.email === 'string' &&
-    value.email.toLowerCase() === email
-  ) {
-    return true;
+  if ('email' in value && typeof value.email === 'string') {
+    return { email: value.email.toLowerCase() };
   }
   // Passkey challenges bind the challenge to a user ID when authenticated.
-  return (
+  if (
     'expectedChallenge' in value &&
     typeof value.expectedChallenge === 'string' &&
     'userData' in value &&
     value.userData !== null &&
     typeof value.userData === 'object' &&
     'id' in value.userData &&
-    value.userData.id === user._id
-  );
+    typeof value.userData.id === 'string'
+  )
+    return { userId: value.userData.id };
+  return null;
 }

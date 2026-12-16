@@ -275,6 +275,13 @@ export async function removeGroupMembershipsForPerson(
   await removeModerationForPerson(ctx, personId);
   await removeQuestionnairesForPerson(ctx, personId);
   await removeApplicationsForPerson(ctx, personId);
+  await removeDepartingGroupMemberships(ctx, personId);
+}
+
+export async function removeDepartingGroupMemberships(
+  ctx: MutationCtx,
+  personId: Id<'persons'>
+) {
   for await (const membership of ctx.db
     .query('groupMemberships')
     .withIndex('by_personId', q => q.eq('personId', personId))) {

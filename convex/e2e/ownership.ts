@@ -1,3 +1,5 @@
+import { verificationAccount } from '../lib/accountVerification';
+import { components } from '../_generated/api';
 import { requireActiveDeliveryCapture } from '../deliveryCapture/model';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
@@ -77,6 +79,34 @@ export async function recordFixturePerson(
   const attempt = await requireAttempt(ctx, ownership.fixtureId);
   await ctx.db.patch(attempt._id, {
     personIds: appendResource(attempt.personIds, personId),
+  });
+}
+
+export async function recordFixtureVerification(
+  ctx: MutationCtx,
+  verification: { _id: string; identifier: string; value: string }
+) {
+  if (process.env.E2E_TESTING !== 'true') return;
+  const account = verificationAccount(verification);
+  if (!account) return;
+  const userId =
+    account.email !== undefined
+      ? (
+          await ctx.runQuery(components.betterAuth.adapter.findOne, {
+            model: 'user',
+            where: [{ field: 'email', operator: 'eq', value: account.email }],
+          })
+        )?._id
+      : account.userId;
+  if (!userId) return;
+  const ownership = await ctx.db
+    .query('e2eFixtureUsers')
+    .withIndex('by_userId', q => q.eq('userId', userId))
+    .unique();
+  if (!ownership) return;
+  const attempt = await requireAttempt(ctx, ownership.fixtureId);
+  await ctx.db.patch(attempt._id, {
+    verificationIds: appendResource(attempt.verificationIds, verification._id),
   });
 }
 
