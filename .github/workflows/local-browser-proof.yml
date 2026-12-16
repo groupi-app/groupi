@@ -56,7 +56,7 @@ jobs:
             .scenario == $scenario and .status == $scenario and
             .revision == $revision and .isolated == true and
             .injected == true and .discarded == true and .releaseEligible == false and
-            (if $scenario == "application-failure" then .fixtureRetired else true end)
+            (if $scenario == "application-failure" or $scenario == "cancelled" then .fixtureRetired else true end)
           ' "$PROOF_RECEIPT" >/dev/null
       - name: Retain sanitized proof receipt
         if: always()

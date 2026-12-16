@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 
 const key = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY;
 if (!key) throw new Error('Local admin authorization is missing');
@@ -14,6 +15,12 @@ async function post(path, data, compressed = false) {
       Authorization: 'Convex ' + key,
       'Content-Type': 'application/json',
       'Convex-Client': 'npm-1.43.0',
+      traceparent:
+        '00-' +
+        randomBytes(16).toString('hex') +
+        '-' +
+        randomBytes(8).toString('hex') +
+        '-01',
       ...(compressed ? { 'Content-Encoding': 'br' } : {}),
     },
     body: compressed ? brotliCompressSync(json) : json,
