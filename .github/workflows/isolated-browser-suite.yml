@@ -1,0 +1,82 @@
+name: Isolated browser suite
+
+on:
+  pull_request:
+    branches: [test, main]
+  push:
+    branches: [test]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: 'Full commit SHA (must include the isolated suite harness)'
+        required: true
+        type: string
+      browsers:
+        description: 'Browser projects to run'
+        type: choice
+        options:
+          [
+            desktop,
+            all,
+            chromium,
+            firefox,
+            webkit,
+            mobile-chrome,
+            mobile-safari,
+          ]
+        default: desktop
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Isolated suite / ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(github.event_name == 'push' && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || inputs.browsers == 'all' && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || (!inputs.browsers || inputs.browsers == 'desktop') && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browsers)) }}
+    steps:
+      - name: Validate selected source
+        env:
+          REVISION: ${{ inputs.revision || github.sha }}
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - name: Run selected project in a disposable local stack
+        env:
+          BROWSER: ${{ matrix.browser }}
+          PROOF_REVISION: ${{ inputs.revision || github.sha }}
+          PROOF_DIAGNOSTIC_ONLY: ${{ (github.event_name == 'workflow_dispatch' || startsWith(matrix.browser, 'mobile-')) && 'true' || 'false' }}
+          PROOF_RECEIPT: ${{ runner.temp }}/groupi-browser.json
+        run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" normal suite
+      - name: Summarize candidate observations
+        if: always()
+        env:
+          PROOF_RECEIPT: ${{ runner.temp }}/groupi-browser.json
+        run: |
+          if [[ -f "$PROOF_RECEIPT" ]]; then
+            jq -r '
+              "- Status: \(.status)",
+              "- Cases observed: \(.inventory.cases | length)/\(.inventory.expectedCases | length)",
+              "- Preparation: \(.preparationSeconds)s (advisory target under 300s)",
+              "- Job elapsed: \(.elapsedSeconds)s (advisory target under 900s across parallel desktop jobs)",
+              "- Fixture retirement: \(.fixtureRetired)",
+              "- Storage discarded: \(.discarded)",
+              "- Diagnostic-only selection: \(.diagnosticOnly)"
+            ' "$PROOF_RECEIPT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Browser receipt missing. Cleanup and results are unconfirmed.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain candidate receipt
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: isolated-browser-${{ matrix.browser }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/groupi-browser.json
+          if-no-files-found: error
+          retention-days: ${{ job.status == 'success' && 7 || 14 }}
