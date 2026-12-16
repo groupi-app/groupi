@@ -1,3 +1,14 @@
+export const fixtureLoginFailureHeader = 'x-groupi-fixture-login-failure';
+
+export const fixtureLoginFailures = [
+  'backend-fixture-login-transport',
+  'backend-fixture-login-http',
+  'backend-fixture-login-mutation',
+  'backend-fixture-login-response',
+] as const;
+
+export type FixtureLoginFailure = (typeof fixtureLoginFailures)[number];
+
 function localOrigin(value: string | undefined, port: string) {
   const url = new URL(value ?? '');
   if (

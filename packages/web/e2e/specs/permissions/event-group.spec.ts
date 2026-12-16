@@ -104,7 +104,13 @@ async function createParticipant(
             type: 'suite-phase',
             description: `permissions-fixture-auth-${error.stage}`,
           });
-          if (error.status !== undefined) annotateAuthHttpFailure(error.status);
+          if (error.failure)
+            test.info().annotations.push({
+              type: 'suite-error-category',
+              description: error.failure,
+            });
+          else if (error.status !== undefined)
+            annotateAuthHttpFailure(error.status);
         }
         throw error;
       }

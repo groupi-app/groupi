@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ConvexHttpClient } from 'convex/browser';
-import { fixtureOrigins } from '@/lib/fixture-origins';
+import {
+  fixtureLoginFailureHeader,
+  fixtureOrigins,
+  type FixtureLoginFailure,
+} from '@/lib/fixture-origins';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 
@@ -58,6 +62,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let failure: FixtureLoginFailure | undefined;
   try {
     const { origin, api: convexUrl } = fixtureOrigins(
       process.env.NEXT_PUBLIC_BASE_URL
@@ -83,7 +88,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const client = new ConvexHttpClient(convexUrl);
+    const client = new ConvexHttpClient(convexUrl, {
+      logger: false,
+      async fetch(...args) {
+        failure = 'backend-fixture-login-transport';
+        const response = await fetch(...args);
+        // Convex HTTP uses 560 when application code fails inside a function.
+        failure =
+          response.status === 560
+            ? 'backend-fixture-login-mutation'
+            : response.ok
+              ? 'backend-fixture-login-response'
+              : 'backend-fixture-login-http';
+        return response;
+      },
+    });
     const tokenResult = await client.mutation(
       api.e2e.mutations.createMagicLinkToken,
       { fixtureKey, email, fixtureId: fixtureId as Id<'e2eFixtureAttempts'> }
@@ -92,7 +111,12 @@ export async function POST(request: NextRequest) {
     if (!tokenResult?.url) {
       return NextResponse.json(
         { error: 'Failed to create magic link token' },
-        { status: 500 }
+        {
+          status: 500,
+          headers: {
+            [fixtureLoginFailureHeader]: 'backend-fixture-login-response',
+          },
+        }
       );
     }
 
@@ -103,7 +127,10 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: 'Failed to create fixture login' },
-      { status: 500 }
+      {
+        status: 500,
+        headers: failure ? { [fixtureLoginFailureHeader]: failure } : undefined,
+      }
     );
   }
 }

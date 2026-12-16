@@ -1,5 +1,10 @@
 import type { Page } from '@playwright/test';
-import { fixtureOrigins } from '../../lib/fixture-origins';
+import {
+  fixtureLoginFailureHeader,
+  fixtureLoginFailures,
+  fixtureOrigins,
+  type FixtureLoginFailure,
+} from '../../lib/fixture-origins';
 
 const verificationPath = '/api/auth/magic-link/verify';
 
@@ -16,7 +21,8 @@ const authStages = {
 export class FixtureAuthError extends Error {
   constructor(
     readonly stage: keyof typeof authStages,
-    readonly status?: number
+    readonly status?: number,
+    readonly failure?: FixtureLoginFailure
   ) {
     super(`Authenticated E2E setup failed while ${authStages[stage]}`);
   }
@@ -48,6 +54,7 @@ export async function authenticateFixture(
   const target = new URL(destination, origin);
   let stage: keyof typeof authStages = 'issue';
   let status: number | undefined;
+  let failure: FixtureLoginFailure | undefined;
   try {
     const fast =
       path === 'fallback'
@@ -73,6 +80,8 @@ export async function authenticateFixture(
       link = await seeder.createMagicLinkToken(identity.email);
     } else {
       status = fast?.status();
+      const observed = fast?.headers()[fixtureLoginFailureHeader];
+      failure = fixtureLoginFailures.find(category => category === observed);
       throw new Error();
     }
 
@@ -147,6 +156,6 @@ export async function authenticateFixture(
     }
   } catch {
     // Playwright and fetch errors can include credential headers or full verification URLs.
-    throw new FixtureAuthError(stage, status);
+    throw new FixtureAuthError(stage, status, failure);
   }
 }

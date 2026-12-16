@@ -5,9 +5,15 @@ import { POST } from '../app/api/auth/e2e-login/route';
 
 vi.unmock('@/convex/_generated/api');
 
-const { mutation } = vi.hoisted(() => ({ mutation: vi.fn() }));
+const { mutation, clientOptions } = vi.hoisted(() => ({
+  mutation: vi.fn(),
+  clientOptions: vi.fn(),
+}));
 vi.mock('convex/browser', () => ({
   ConvexHttpClient: class {
+    constructor(_url: string, options: { fetch: typeof fetch }) {
+      clientOptions(options);
+    }
     mutation = mutation;
   },
 }));
@@ -43,7 +49,10 @@ beforeEach(() => {
   mutation.mockReset();
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 test('refuses a missing or incorrect fixture key before contacting Convex', async () => {
   expect((await login('')).status).toBe(403);
@@ -71,3 +80,33 @@ test('returns a non-cacheable verification link without a session cookie', async
   expect(result.headers.has('set-cookie')).toBe(false);
   expect(await result.json()).toEqual({ magicLinkUrl: url });
 });
+
+test.each([
+  [undefined, 'backend-fixture-login-transport'],
+  [503, 'backend-fixture-login-http'],
+  [560, 'backend-fixture-login-mutation'],
+])(
+  'reports safe Convex failure for upstream status %s',
+  async (status, expected) => {
+    const sensitive = 'mock-upstream-error-with-credential';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        if (status === undefined) throw new Error(sensitive);
+        return new Response(sensitive, { status });
+      })
+    );
+    mutation.mockImplementation(async () => {
+      const options = clientOptions.mock.lastCall?.[0];
+      await options?.fetch('http://127.0.0.1:3210/api/mutation');
+      throw new Error(sensitive);
+    });
+
+    const response = await login();
+    expect(response.status).toBe(500);
+    expect(response.headers.get('x-groupi-fixture-login-failure')).toBe(
+      expected
+    );
+    expect(await response.text()).not.toContain(sensitive);
+  }
+);
