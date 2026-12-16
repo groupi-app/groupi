@@ -31,8 +31,10 @@ once:
 
 The body edit starts a series only when the previous body had no marker and
 current GitHub metadata matches the original author, head, base and exact body.
-If public metadata does not show organization membership, a checkout-free job
-checks that the same author has repository administrator authority.
+A checkout-free job uses the built-in token with pull-request read access to
+fetch this metadata. If GitHub does not show organization membership, it checks
+that the same author has repository administrator authority. The series stops
+if either required lookup fails and reports the HTTP status or transport failure.
 Ordinary pushes and smoke reruns still run one Chromium proof. To start a new
 series, remove the marker and add it back after the prior series finishes.
 
