@@ -34,6 +34,9 @@ finish() {
   result=$?
   trap '' INT TERM
   trap - EXIT
+  local backend_exit
+  backend_exit=$(docker inspect --format '{{.State.ExitCode}}' "$backend" 2>/dev/null) || backend_exit=null
+  [[ "$backend_exit" =~ ^[0-9]+$ ]] || backend_exit=null
   for name in "$browser_client" "$client" "$prefix-admin" "$web" "$backend" "$network"; do
     docker rm -fv "$name" >/dev/null 2>&1 || true
   done
@@ -43,11 +46,11 @@ finish() {
   docker image rm "$build" >/dev/null 2>&1 || true
   rm -rf "$scratch"
   jq -n --arg revision "$revision" --arg browser "$browser" --arg scenario "$scenario" \
-    --arg status "$stage" --arg phase "$phase" --argjson elapsedSeconds "$((SECONDS - started))" \
+    --arg status "$stage" --arg phase "$phase" --argjson backendExitCode "$backend_exit" --argjson elapsedSeconds "$((SECONDS - started))" \
     --argjson injected "$injected" --argjson startupSeconds "$startup" --argjson isolated "$isolated" \
     --argjson captureVerified "$capture" --argjson fixtureRetired "$fixture" \
     --argjson discarded "$discarded" --argjson diskAvailableKiB "$(df -Pk . | awk 'NR==2{print $4}')" \
-    '{ $revision, $browser, $scenario, $status, $phase, $elapsedSeconds, $startupSeconds,
+    '{ $revision, $browser, $scenario, $status, $phase, $backendExitCode, $elapsedSeconds, $startupSeconds,
        $isolated, $injected, $captureVerified, $fixtureRetired, $discarded, $diskAvailableKiB,
        releaseEligible: false }' > "$receipt"
   cat "$receipt"
@@ -108,13 +111,16 @@ ready() {
 }
 wait_ready() {
   until ready "$1"; do
+    if [[ -n ${2:-} ]]; then
+      [[ "$(docker inspect -f '{{.State.Running}}' "$2" 2>/dev/null)" == true ]] || return 1
+    fi
     ((SECONDS - boot_started < 600)) || return 1
     sleep 2
   done
 }
 
 phase=backend-readiness
-wait_ready http://127.0.0.1:3210/version
+wait_ready http://127.0.0.1:3210/version "$backend"
 
 phase=admin-key
 export CONVEX_SELF_HOSTED_ADMIN_KEY
@@ -147,7 +153,7 @@ admin environment "$prefix" "$expires" >/dev/null 2>&1
 phase=backend-push
 admin push < "$scratch/push.json" >/dev/null 2>&1
 phase=http-readiness
-wait_ready http://localhost:3211/api/v2/health
+wait_ready http://localhost:3211/api/v2/health "$backend"
 phase=capture-readiness
 admin run deliveryCapture/queries:proof "$run_args" 2>/dev/null |
   jq -e --arg run "$prefix" '.runId == $run and (.channels | sort) == ["discord","email","push","webhook"]' >/dev/null
@@ -159,8 +165,8 @@ runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FI
 docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" "$build" \
   pnpm --dir packages/web exec next start --hostname 127.0.0.1 >/dev/null
 phase=web-readiness
-wait_ready http://localhost:3000
-wait_ready http://localhost:3000/api/auth/get-session
+wait_ready http://localhost:3000 "$web"
+wait_ready http://localhost:3000/api/auth/get-session "$web"
 startup=$((SECONDS - boot_started))
 
 retire_fixtures() {
