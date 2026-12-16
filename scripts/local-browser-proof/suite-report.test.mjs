@@ -56,7 +56,7 @@ test('preserves streamed attempts after Playwright exits before its final report
     const safeFailure = [
       first,
       0,
-      'page-hydration-html',
+      'page-hydration-html-main',
       'shared-form',
       123,
       'event-forms-view',

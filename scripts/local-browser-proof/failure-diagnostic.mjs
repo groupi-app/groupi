@@ -10,6 +10,9 @@ const categories = [
   'page-hydration',
   'page-hydration-text',
   'page-hydration-html',
+  ...['shell', 'header', 'main', 'footer', 'unknown'].map(
+    region => `page-hydration-html-${region}`
+  ),
   'page-hydration-boundary',
   'page-hydration-root',
   'page-service-worker',
