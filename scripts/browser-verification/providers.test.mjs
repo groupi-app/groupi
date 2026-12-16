@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { openLifecycle } from './lifecycle.mjs';
+import { makeProviders } from './providers.mjs';
+
+test('provider control planes attest the same revision and confirm removal', async () => {
+  const revision = 'c'.repeat(40);
+  const backendUrl = 'https://disposable-123.convex.cloud';
+  const webOrigin = 'https://disposable-abc.vercel.app';
+  let backend;
+  let web;
+  let deployKey;
+  let webFixtureKey;
+  let environment;
+  let backendRevision;
+  let retired = false;
+  const config = {
+    projects: { backend: '123', web: 'prj_preview' },
+    teamId: 'team_preview',
+    webName: 'disposable',
+    repositoryId: '456',
+  };
+  const lifecycle = openLifecycle({
+    database: ':memory:',
+    projects: config.projects,
+    adapter: makeProviders({
+      config,
+      tokens: {
+        convex: 'convex-test-token',
+        vercel: 'vercel-test-token',
+        fixtureSeed: '1'.repeat(64),
+      },
+      authorize: async claim => claim,
+      pushBackend: async push => {
+        assert.equal(push.backend.origin, backendUrl);
+        assert.equal(push.deployKey, deployKey);
+        backendRevision = push.run.revision;
+      },
+      fetcher: async (rawUrl, options) => {
+        const url = new URL(rawUrl);
+        const method = options.method;
+        const body = options.body && JSON.parse(options.body);
+        assert.equal(options.redirect, 'error');
+        if (url.hostname === 'api.convex.dev') {
+          assert.equal(
+            options.headers.Authorization,
+            'Bearer convex-test-token'
+          );
+        }
+        if (url.hostname === 'api.vercel.com') {
+          assert.equal(
+            options.headers.Authorization,
+            'Bearer vercel-test-token'
+          );
+          assert.equal(url.searchParams.get('teamId'), 'team_preview');
+        }
+        switch (method + ' ' + url.pathname) {
+          case 'GET /v9/projects/prj_preview':
+            return Response.json({
+              id: 'prj_preview',
+              name: 'disposable',
+              link: {
+                type: 'github',
+                repoId: 456,
+                productionBranch: 'main',
+              },
+            });
+          case 'GET /v10/projects/prj_preview/env':
+            return Response.json({ envs: [] });
+          case 'POST /v1/projects/123/create_deployment':
+            assert.equal(body.type, 'preview');
+            backend = {
+              kind: 'cloud',
+              projectId: 123,
+              deploymentType: 'preview',
+              name: 'disposable-123',
+              reference: body.reference,
+              deploymentUrl: backendUrl,
+            };
+            return Response.json(backend);
+          case 'GET /v1/projects/123/list_deployments':
+            return Response.json(backend ? [backend] : []);
+          case 'POST /v13/deployments':
+            assert.equal(body.target, undefined);
+            assert.equal(body.env.E2E_TESTING, 'true');
+            assert.equal(body.build.env.E2E_FIXTURE_KEY, undefined);
+            webFixtureKey = body.env.E2E_FIXTURE_KEY;
+            assert.equal(body.gitSource.sha, revision);
+            assert.equal(body.build.env.NEXT_PUBLIC_CONVEX_URL, backendUrl);
+            assert.equal(body.build.env.GROUPI_DISPOSABLE_PREVIEW, 'true');
+            web = {
+              id: 'dpl_preview',
+              target: null,
+              projectId: 'prj_preview',
+              meta: body.meta,
+              url: new URL(webOrigin).hostname,
+              readyState: 'READY',
+              gitSource: body.gitSource,
+            };
+            return Response.json(web);
+          case 'GET /v13/deployments/dpl_preview':
+            return web
+              ? Response.json(web)
+              : new Response(null, { status: 404 });
+          case 'GET /v7/deployments':
+            if (web)
+              assert.equal(
+                url.searchParams.get('meta-groupiBrowserRun'),
+                web.meta.groupiBrowserRun
+              );
+            return Response.json({
+              deployments: web ? [{ uid: web.id, meta: web.meta }] : [],
+            });
+          case 'POST /api/v1/update_environment_variables':
+            assert.equal(url.origin, backendUrl);
+            environment ??= {};
+            for (const change of body.changes)
+              environment[change.name] = change.value;
+            return Response.json({ changes: [] });
+          case 'POST /v1/deployments/disposable-123/create_deploy_key':
+            deployKey = 'preview:disposable-123|temporary';
+            return Response.json({ deployKey });
+          case 'POST /v1/deployments/disposable-123/delete_deploy_key':
+            deployKey = undefined;
+            return Response.json({});
+          case 'GET /v1/deployments/disposable-123/list_deploy_keys':
+            assert.equal(deployKey, undefined);
+            return Response.json([]);
+          case 'GET /.well-known/e2e-config.json':
+            assert.equal(url.origin, webOrigin);
+            return Response.json({
+              environment: 'preview',
+              commit: revision,
+              convexUrl: backendUrl,
+            });
+          case 'GET /api/v2/health':
+            assert.equal(url.origin, 'https://disposable-123.convex.site');
+            return Response.json({ status: 'ok' });
+          case 'POST /api/function': {
+            assert.equal(url.origin, backendUrl);
+            assert.equal(
+              options.headers.Authorization,
+              'Convex convex-test-token'
+            );
+            const values = {
+              'disposableVerificationRevision:read': backendRevision,
+              'deliveryCapture/queries:proof': {
+                runId: environment.GROUPI_TEST_RUN_ID,
+                expiresAt: Number(environment.GROUPI_TEST_RUN_EXPIRES_AT),
+                channels: ['email', 'push', 'discord', 'webhook'],
+              },
+              'e2e/mutations:cleanupFixtureRunBatch': {
+                receipts: [],
+                nextCursor: null,
+              },
+              'deliveryCapture/mutations:retire': { complete: true },
+            };
+            assert.ok(Object.hasOwn(values, body.path));
+            if (body.path === 'deliveryCapture/mutations:retire')
+              retired = true;
+            return Response.json({
+              status: 'success',
+              value: values[body.path],
+            });
+          }
+          case 'POST /v1/deployments/disposable-123/delete':
+            assert.equal(environment.E2E_FIXTURE_KEY, null);
+            assert.equal(retired, true);
+            backend = undefined;
+            return Response.json({});
+          case 'DELETE /v13/deployments/dpl_preview':
+            web = undefined;
+            return Response.json({});
+          default:
+            assert.fail(method + ' ' + url.pathname);
+        }
+      },
+    }),
+  });
+  const admitted = await lifecycle.admit({
+    id: 'trusted-claim',
+    revision,
+    kind: 'candidate',
+  });
+  const ready = await lifecycle.provision(admitted.runId);
+  assert.equal(ready.credentials.fixtureKey, environment.E2E_FIXTURE_KEY);
+  assert.equal(ready.credentials.fixtureKey, webFixtureKey);
+  assert.equal(ready.webOrigin, webOrigin);
+  assert.equal(ready.backendUrl, backendUrl);
+  assert.equal(environment.GROUPI_TEST_DELIVERY_MODE, 'capture');
+  assert.equal((await lifecycle.finish(admitted.runId)).status, 'confirmed');
+  lifecycle.close();
+});

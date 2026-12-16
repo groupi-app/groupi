@@ -1,3 +1,6 @@
+import type { ActionCtx } from '../_generated/server';
+import { captureDelivery } from '../deliveryCapture/adapter';
+
 type Reply = {
   type: number;
   data: {
@@ -11,11 +14,19 @@ type Reply = {
 type Delivery = 'sent' | 'finished' | 'uncertain' | number;
 
 async function send(
+  ctx: ActionCtx,
+  appId: string,
   url: string,
   method: 'PATCH' | 'POST',
   data: Reply['data'],
   publicFollowup = false
 ): Promise<Delivery> {
+  const captured = await captureDelivery(ctx, {
+    channel: 'discord',
+    recipient: appId,
+    message: JSON.stringify(data),
+  });
+  if (captured !== null) return captured ? 'sent' : 'finished';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
@@ -55,11 +66,14 @@ function webhookUrl(appId: string, token: string) {
 }
 
 export async function editInviteDeliveryStatus(
+  ctx: ActionCtx,
   appId: string,
   token: string,
   content: string
 ) {
   const delivery = await send(
+    ctx,
+    appId,
     `${webhookUrl(appId, token)}/messages/@original`,
     'PATCH',
     {
@@ -70,22 +84,28 @@ export async function editInviteDeliveryStatus(
   return typeof delivery === 'number' ? delivery : null;
 }
 
-export async function sendInteractionResponse({
-  appId,
-  token,
-  updateMessage,
-  reply,
-}: {
-  appId: string;
-  token: string;
-  updateMessage: boolean;
-  reply: Reply;
-}) {
+export async function sendInteractionResponse(
+  ctx: ActionCtx,
+  {
+    appId,
+    token,
+    updateMessage,
+    reply,
+  }: {
+    appId: string;
+    token: string;
+    updateMessage: boolean;
+    reply: Reply;
+  }
+) {
   const url = webhookUrl(appId, token);
   const original = `${url}/messages/@original`;
   const { flags, ...data } = reply.data;
   if (updateMessage && reply.type !== 7) {
-    const followup = await send(url, 'POST', { ...data, flags: 64 });
+    const followup = await send(ctx, appId, url, 'POST', {
+      ...data,
+      flags: 64,
+    });
     return typeof followup === 'number' ? followup : null;
   }
 
@@ -96,15 +116,18 @@ export async function sendInteractionResponse({
         content: `Copy this invite link to share it yourself:\n${data.content}`,
       }
     : data;
-  const edited = await send(original, 'PATCH', privateCopy);
+  const edited = await send(ctx, appId, original, 'PATCH', privateCopy);
   if (typeof edited === 'number') return edited;
   if (!sharePublicly) return null;
   if (edited !== 'sent') {
-    const fallback = await send(url, 'POST', { ...privateCopy, flags: 64 });
+    const fallback = await send(ctx, appId, url, 'POST', {
+      ...privateCopy,
+      flags: 64,
+    });
     return typeof fallback === 'number' ? fallback : null;
   }
 
-  const published = await send(url, 'POST', data, true);
+  const published = await send(ctx, appId, url, 'POST', data, true);
   if (typeof published === 'number') return published;
   if (published === 'sent') return null;
 
@@ -113,6 +136,6 @@ export async function sendInteractionResponse({
       ? 'Groupi could not confirm whether the invitation was posted.'
       : 'The invitation was not posted.';
   const content = `${status} ${privateCopy.content}`;
-  const delay = await editInviteDeliveryStatus(appId, token, content);
+  const delay = await editInviteDeliveryStatus(ctx, appId, token, content);
   return delay === null ? null : { delay, inviteDeliveryStatus: content };
 }

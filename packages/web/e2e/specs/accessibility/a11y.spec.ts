@@ -39,6 +39,17 @@ test.describe('Accessibility', () => {
 
       await page.waitForLoadState('domcontentloaded');
 
+      const introduction = page.getByText(
+        'Groupi helps you find a time that works for everyone.',
+        { exact: false }
+      );
+      const invitation = page.getByText(
+        'Create your first event in under a minute.'
+      );
+      await expect(introduction).toBeVisible();
+      await invitation.scrollIntoViewIfNeeded();
+      await expect(invitation).toBeVisible();
+
       const accessibilityScanResults = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa'])
         .analyze();
