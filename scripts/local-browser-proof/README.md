@@ -20,15 +20,19 @@ from the regular suite.
 
 ### Hosted feasibility series
 
-Before this workflow reaches the default branch, an organization member or
-owner can edit the body of their own same-repository PR against `test` that
-changes the harness. Add this exact line once:
+Before this workflow reaches the default branch, an organization member,
+owner or repository administrator can edit the body of their own
+same-repository PR against `test` that changes the harness. Add this exact line
+once:
 
 ```html
 <!-- run-local-browser-feasibility -->
 ```
 
-The body edit starts a series only when the previous body had no marker.
+The body edit starts a series only when the previous body had no marker and
+current GitHub metadata matches the original author, head, base and exact body.
+If public metadata does not show organization membership, a checkout-free job
+checks that the same author has repository administrator authority.
 Ordinary pushes and smoke reruns still run one Chromium proof. To start a new
 series, remove the marker and add it back after the prior series finishes.
 
