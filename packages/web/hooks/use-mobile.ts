@@ -8,7 +8,11 @@ import { useState, useEffect } from 'react';
  * @returns boolean indicating if device is mobile
  */
 export function useMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(false);
+  return useMobileLayout() ?? false;
+}
+
+export function useMobileLayout(): boolean | undefined {
+  const [isMobile, setIsMobile] = useState<boolean>();
 
   useEffect(() => {
     const checkMobile = () => {

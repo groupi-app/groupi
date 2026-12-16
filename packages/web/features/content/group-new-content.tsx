@@ -22,6 +22,9 @@ export function GroupNewContent({
   return (
     <NewContentMenu
       context='group'
+      loading={
+        forms === undefined || lists === undefined || polls === undefined
+      }
       basePath={`/groups/${groupId}`}
       allowed={{
         post: true,

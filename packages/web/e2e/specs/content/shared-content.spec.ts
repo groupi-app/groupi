@@ -79,6 +79,7 @@ async function openChoice(
     .getByRole('button', { name: 'New content', exact: true })
     .and(page.locator(`[aria-haspopup="${narrow ? 'dialog' : 'menu'}"]`));
   await expect(trigger).toBeVisible();
+  await expect(trigger).toBeEnabled();
   await trigger.click();
   const overlay = narrow
     ? page.getByRole('dialog', { name: 'New content', exact: true })
@@ -261,6 +262,9 @@ async function verifyGroupLinks(
   for (const kind of ['Form', 'List', 'Poll'] as const) {
     const collection = `${kind.toLowerCase()}s`;
     const title = `Acceptance group ${kind} ${suffix}`;
+    // These are sequential user visits. Activate each tab before its route
+    // mounts and starts live queries.
+    await manager.bringToFront();
     await manager.goto(`${base}/${collection}`);
     await expect(manager).toHaveURL(
       url =>
@@ -273,6 +277,7 @@ async function verifyGroupLinks(
         .getByRole('link', { name: `Manage ${title}`, exact: true })
     ).toBeVisible();
 
+    await member.bringToFront();
     await member.goto(`${base}/${collection}`);
     await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
     await expect(
@@ -287,6 +292,7 @@ async function verifyGroupLinks(
     ).toBeVisible();
 
     // Even a creator cannot access the same tool through another parent.
+    await manager.bringToFront();
     await manager.goto(content[kind].replace(base, eventBase));
     await expect(
       manager
@@ -294,6 +300,7 @@ async function verifyGroupLinks(
         .filter({ hasText: `${kind} unavailable in this context.` })
     ).toBeVisible();
   }
+  await member.bringToFront();
   for (const kind of ['Form', 'Poll'] as const) {
     await member.goto(`${content[kind]}/settings`);
     await expect(
@@ -514,6 +521,7 @@ for (const { narrow, journey } of [
           suffix
         );
       }
+      await page.bringToFront();
       phase('shared-legacy');
       expect({
         config: await client.query(api.addons.queries.getAddonConfig, addon),
