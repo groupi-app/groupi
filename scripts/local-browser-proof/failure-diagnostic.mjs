@@ -15,6 +15,14 @@ const phases = [
   'bring-before-claim',
   'bring-compete',
   'bring-after-claim',
+  'shared-post',
+  'shared-form',
+  'shared-list',
+  'shared-poll',
+  'shared-reopen',
+  'shared-group-navigation',
+  'shared-legacy',
+  'shared-page-health',
   'unknown',
 ];
 
