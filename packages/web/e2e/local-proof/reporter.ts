@@ -6,6 +6,10 @@ import type {
 } from '@playwright/test/reporter';
 
 function failureCategory(message: string) {
+  if (/Event edit missing after observer reload/.test(message))
+    return 'EDIT_NOT_PERSISTED';
+  if (/Event edit persisted without a live observer update/.test(message))
+    return 'EDIT_NOT_LIVE';
   if (/Event settings access denied/.test(message)) return 'SETTINGS_DENIED';
   if (/strict mode violation/i.test(message)) return 'STRICT_LOCATOR';
   if (/toHaveURL|net::ERR_|navigation failed/i.test(message))

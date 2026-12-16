@@ -147,9 +147,22 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       .click();
     await expect(creator.getByLabel('Event settings changes')).toBeHidden();
     console.log('GROUPI_PROOF_STEP_SYNC_LIVE');
-    await expect(observer.getByTestId('event-title')).toHaveText(
-      'Updated local proof Event'
-    );
+    try {
+      await expect(observer.getByTestId('event-title')).toHaveText(
+        'Updated local proof Event'
+      );
+    } catch {
+      // Keep a live update failure red. Check persistence for diagnosis only.
+      await observer.reload({ waitUntil: 'domcontentloaded' });
+      try {
+        await expect(observer.getByTestId('event-title')).toHaveText(
+          'Updated local proof Event'
+        );
+      } catch {
+        throw new Error('Event edit missing after observer reload');
+      }
+      throw new Error('Event edit persisted without a live observer update');
+    }
     console.log('GROUPI_PROOF_STEP_SYNC_RELOAD');
     await observer.reload({ waitUntil: 'domcontentloaded' });
     await expect(observer.getByTestId('event-title')).toHaveText(
