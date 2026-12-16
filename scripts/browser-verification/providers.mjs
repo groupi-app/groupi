@@ -240,7 +240,11 @@ export function makeProviders({
             sha: run.revision,
           },
           meta: { groupiBrowserRun: run.runId },
-          env,
+          env: {
+            ...env,
+            E2E_TESTING: 'true',
+            E2E_FIXTURE_KEY: fixtureKey(run),
+          },
           build: { env },
         },
       },
