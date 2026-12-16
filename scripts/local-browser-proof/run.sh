@@ -5,6 +5,14 @@ umask 077
 browser=${1:-chromium}
 scenario=${2:-normal}
 mode=${3:-proof}
+partition=${4:-all}
+case "$mode:$partition" in
+  *:all) suite_filter=() ;;
+  suite:shared) suite_filter=('content/shared-content\.spec\.ts$') ;;
+  suite:permissions) suite_filter=('permissions/event-group\.spec\.ts$') ;;
+  suite:remaining) suite_filter=('^(?!.*(?:content/shared-content|permissions/event-group)\.spec\.ts$).*') ;;
+  *) exit 64 ;;
+esac
 case "$mode:$browser" in
   proof:chromium|proof:firefox|proof:webkit) ;;
   suite:*|visual:*)
@@ -269,8 +277,11 @@ if [[ "$mode" != proof ]]; then
       --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project "$browser" "$@"
   }
-  suite_playwright --list >"$scratch/expected" 2>/dev/null 3>&-
-  suite_playwright >"$scratch/actual" 2>/dev/null 3>&- &
+  if [[ "$partition" != all ]]; then
+    suite_playwright --list >"${PROOF_FULL_INVENTORY:?}" 2>/dev/null 3>&-
+  fi
+  suite_playwright --list "${suite_filter[@]}" >"$scratch/expected" 2>/dev/null 3>&-
+  suite_playwright "${suite_filter[@]}" >"$scratch/actual" 2>/dev/null 3>&- &
   wait "$!" && suite_code=0 || suite_code=$?
   inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual" 3>&-)
   stage=$(jq -r .status <<<"$inventory")
