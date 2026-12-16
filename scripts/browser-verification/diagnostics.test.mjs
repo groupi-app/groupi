@@ -241,3 +241,71 @@ test('accepts the real runner receipt when the disposable build fails', () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('recurring candidate artifacts produce a read-only advisory summary', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'advisory-flakes-'));
+  try {
+    const archivedReceipt = join(directory, 'groupi-browser.json');
+    const zip = join(directory, 'receipt.zip');
+    writeFileSync(
+      archivedReceipt,
+      JSON.stringify(receipt(['failed', 'passed']))
+    );
+    assert.equal(spawnSync('zip', ['-j', zip, archivedReceipt]).status, 0);
+    const calls = join(directory, 'calls');
+    writeFileSync(
+      join(directory, 'gh'),
+      `#!${process.execPath}
+const { appendFileSync, readFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+appendFileSync(process.env.FAKE_CALLS, JSON.stringify(args) + '\\n');
+if (args[0] !== 'api') process.exit(23);
+const route = args.at(-1);
+const repo = 'groupi-app/groupi';
+const revision = '${revision}';
+if (route.endsWith('.yml')) console.log(JSON.stringify({id: 5}));
+else if (route.includes('/runs?')) {
+  console.log(JSON.stringify([{workflow_runs: [10, 11].map(id => ({
+    id, workflow_id: 5, event: 'push', head_branch: 'test',
+    head_repository: {full_name: repo}, head_sha: revision,
+    created_at: new Date(Date.now() - (20 - id) * 1000).toISOString(), status: 'completed'
+  }))}]));
+} else if (route.includes('/artifacts?')) {
+  console.log(JSON.stringify([{artifacts: [{name: 'isolated-browser-chromium-1', id: 7}]}]));
+} else if (route.endsWith('/7/zip')) {
+  process.stdout.write(readFileSync(process.env.FAKE_ZIP));
+} else process.exit(24);
+`,
+      { mode: 0o700 }
+    );
+    const summary = join(directory, 'summary');
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./report-flakes.mjs', import.meta.url))],
+      {
+        env: {
+          ...process.env,
+          PATH: directory + ':' + process.env.PATH,
+          FAKE_ZIP: zip,
+          FAKE_CALLS: calls,
+          GITHUB_STEP_SUMMARY: summary,
+        },
+        encoding: 'utf8',
+      }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(summary, 'utf8'), /Advisory browser flakes/);
+    assert.match(readFileSync(summary, 'utf8'), /run 10.*run 11/);
+    const requests = readFileSync(calls, 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    assert.ok(
+      requests.every(
+        args => args[0] === 'api' && !args.some(arg => arg.includes('/issues'))
+      )
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

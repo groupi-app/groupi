@@ -229,7 +229,7 @@ async function observe() {
       runId: browserRun.id,
       runAttempt: browserRun.run_attempt,
       kind: 'staging',
-      observedAt: new Date().toISOString(),
+      observedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
       startedAt: browserRun.created_at,
       ci: ciRun && {
         revision,
