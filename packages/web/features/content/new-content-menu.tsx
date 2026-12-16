@@ -25,7 +25,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer';
-import { useMobile } from '@/hooks/use-mobile';
+import { useMobileLayout } from '@/hooks/use-mobile';
 
 const choices = [
   { kind: 'post', label: 'Post', icon: MessageSquare },
@@ -39,12 +39,14 @@ export function NewContentMenu({
   basePath,
   context,
   allowed,
+  loading = false,
 }: {
   basePath: string;
   context: 'event' | 'group';
   allowed: Record<ContentKind, boolean>;
+  loading?: boolean;
 }) {
-  const mobile = useMobile();
+  const mobile = useMobileLayout();
   const [open, setOpen] = useState(false);
   const available = choices.filter(choice => allowed[choice.kind]);
   if (!available.length) return null;
@@ -54,6 +56,7 @@ export function NewContentMenu({
     <Button
       data-test='new-content-button'
       aria-label='New content'
+      disabled={loading || mobile === undefined}
       className='shrink-0 whitespace-nowrap'
     >
       <Plus aria-hidden='true' data-icon='inline-start' />

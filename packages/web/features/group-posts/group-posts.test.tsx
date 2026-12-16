@@ -43,7 +43,10 @@ vi.mock('@/hooks/convex/use-post-controls', () => ({
   useSetPostRepliesDisabled: () => state.replyControl,
   useSetPostPinned: () => state.pin,
 }));
-vi.mock('@/hooks/use-mobile', () => ({ useMobile: () => state.mobile }));
+vi.mock('@/hooks/use-mobile', () => ({
+  useMobile: () => state.mobile,
+  useMobileLayout: () => state.mobile,
+}));
 vi.unmock('@/convex/_generated/api');
 vi.mock('convex/react', () => ({
   useMutation: () => state.mutation,
