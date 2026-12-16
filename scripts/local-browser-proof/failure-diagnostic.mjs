@@ -1,0 +1,48 @@
+const categories = [
+  'assertion',
+  'strict-locator',
+  'timeout',
+  'interrupted',
+  'other',
+];
+const phases = [
+  'setup',
+  'account-add',
+  'account-onboard',
+  'account-switch',
+  'account-sign-out',
+  'bring-create',
+  'bring-before-claim',
+  'bring-compete',
+  'bring-after-claim',
+  'unknown',
+];
+
+export function validFailureDiagnostic(entry, cases) {
+  if (!Array.isArray(entry) || entry.length !== 5) return false;
+  const [caseId, retry, category, phase, line] = entry;
+  return (
+    typeof caseId === 'string' &&
+    /^[a-f0-9]{64}$/.test(caseId) &&
+    Number.isInteger(retry) &&
+    retry >= 0 &&
+    retry < 3 &&
+    ['failed', 'timedOut', 'interrupted'].includes(cases[caseId]?.[retry]) &&
+    categories.includes(category) &&
+    phases.includes(phase) &&
+    Number.isInteger(line) &&
+    line >= 1 &&
+    line <= 100_000
+  );
+}
+
+export function uniqueFailureDiagnostics(entries, cases) {
+  const seen = new Set();
+  return entries.filter(entry => {
+    if (!validFailureDiagnostic(entry, cases)) return false;
+    const key = entry[0] + ':' + entry[1];
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

@@ -53,9 +53,14 @@ test('preserves streamed attempts after Playwright exits before its final report
       inventory,
       `GROUPI_SUITE_INVENTORY ${JSON.stringify([first, second])}\n`
     );
+    const safeFailure = [first, 0, 'assertion', 'account-switch', 123];
     writeFileSync(
       output,
-      `GROUPI_SUITE_CASE ${JSON.stringify([first, 0, 'failed'])}\n`
+      [
+        `GROUPI_SUITE_CASE ${JSON.stringify([first, 0, 'failed'])}`,
+        `GROUPI_SUITE_FAILURE ${JSON.stringify(safeFailure)}`,
+        `GROUPI_SUITE_FAILURE ${JSON.stringify([second, 0, 'assertion', 'sensitive message', 3])}`,
+      ].join('\n')
     );
     const report = JSON.parse(
       execFileSync(process.execPath, [
@@ -66,6 +71,7 @@ test('preserves streamed attempts after Playwright exits before its final report
     );
     assert.equal(report.status, 'incomplete');
     assert.deepEqual(report.cases, { [first]: ['failed'] });
+    assert.deepEqual(report.failures, [safeFailure]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

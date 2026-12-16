@@ -228,7 +228,10 @@ test('open Event feed and discussion receive posts, edits, pins and replies', as
 
 test('only one session can claim the final Bring List quantity', async ({
   collaboration,
-}) => {
+}, testInfo) => {
+  const phase = (description: string) =>
+    testInfo.annotations.push({ type: 'suite-phase', description });
+  phase('bring-create');
   const { owner, member, eventId, eventUrl } = collaboration;
   const toolId = await owner.client.mutation(
     api.eventContent.mutations.createList,
@@ -249,6 +252,7 @@ test('only one session can claim the final Bring List quantity', async ({
       quantity: 1,
     }
   );
+  phase('bring-before-claim');
   await Promise.all(
     [owner, member].map(({ page }) => page.goto(`${eventUrl}/lists/${toolId}`))
   );
@@ -264,6 +268,7 @@ test('only one session can claim the final Bring List quantity', async ({
     expectedClaimRevision: 0,
     quantity: 1,
   };
+  phase('bring-compete');
   const attempts = await Promise.allSettled(
     [owner, member].map(({ client }) =>
       client.mutation(api.groupLists.mutations.setBringClaim, args)
@@ -273,8 +278,7 @@ test('only one session can claim the final Bring List quantity', async ({
     'fulfilled',
     'rejected',
   ]);
-  for (const [index, { page }] of [owner, member].entries()) {
-    const result = attempts[index];
+  for (const result of attempts) {
     if (result?.status === 'rejected')
       expect(result.reason).toMatchObject({
         data: {
@@ -282,6 +286,10 @@ test('only one session can claim the final Bring List quantity', async ({
           message: 'Not enough items remain to claim this quantity.',
         },
       });
+  }
+  phase('bring-after-claim');
+  for (const [index, { page }] of [owner, member].entries()) {
+    const result = attempts[index];
     await expect(
       page.getByText('1 / 1 claimed', { exact: true })
     ).toBeVisible();

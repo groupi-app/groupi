@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { uniqueFailureDiagnostics } from './failure-diagnostic.mjs';
 
 const caseId = /^[a-f0-9]{64}$/;
 const outcomes = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
@@ -87,5 +88,21 @@ if (
     finalized ?? readInterruptedAttempts(runPath)
   );
   if (!finalized) report.status = 'incomplete';
+  const failures = [];
+  const marker = 'GROUPI_SUITE_FAILURE ';
+  try {
+    for (const line of readFileSync(runPath, 'utf8').split('\n')) {
+      if (!line.startsWith(marker)) continue;
+      try {
+        failures.push(JSON.parse(line.slice(marker.length)));
+      } catch {
+        // Ignore an interrupted or malformed diagnostic.
+      }
+    }
+  } catch {
+    // No browser output was produced.
+  }
+  const safeFailures = uniqueFailureDiagnostics(failures, report.cases);
+  if (safeFailures.length) report.failures = safeFailures;
   console.log(JSON.stringify(report));
 }
