@@ -141,10 +141,10 @@ function* walk(suites) {
 export function reportStatus(result) {
   if (result.cleanup?.status !== 'confirmed') return 'cleanup-failed';
   if (result.isolation === false) return 'isolation-failure';
-  if (result.canceled) return 'canceled';
   for (const status of ['unexpected-skip', 'product-failure', 'flaky']) {
     if (result.browsers.some(result => result.status === status)) return status;
   }
+  if (result.canceled) return 'canceled';
   if (
     result.environment !== 'verified' ||
     result.isolation !== true ||

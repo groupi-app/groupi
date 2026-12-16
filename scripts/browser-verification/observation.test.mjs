@@ -131,6 +131,12 @@ test('cleanup and isolation take priority and only distinct clean staging revisi
   };
   assert.equal(reportStatus(complete), 'clean');
   assert.equal(reportStatus({ ...complete, canceled: true }), 'canceled');
+  for (const status of ['unexpected-skip', 'product-failure', 'flaky']) {
+    assert.equal(
+      reportStatus({ ...complete, canceled: true, browsers: [{ status }] }),
+      status
+    );
+  }
   assert.equal(
     reportStatus({ ...complete, cleanup: null, canceled: true }),
     'cleanup-failed'

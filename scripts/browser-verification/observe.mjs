@@ -168,8 +168,7 @@ function install(args, cwd) {
   });
 }
 
-function publish(report, history) {
-  report.streak = qualifyingStreak(history);
+function publish(report) {
   writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n', {
     flag: 'wx',
   });
@@ -260,7 +259,20 @@ async function observe(claim, config, db) {
       )
       .run(claim.id, claim.kind, claim.revision).changes
   ) {
-    summary('This request was already recorded. Qualification is unchanged.');
+    const prior = db
+      .prepare('SELECT * FROM observations WHERE id = ?')
+      .get(claim.id);
+    if (prior.kind !== claim.kind || prior.revision !== claim.revision)
+      throw new Error('Conflicting observation request');
+    if (!prior.status || !prior.report) {
+      summary(
+        'This request has a pending observation and no finalized report.'
+      );
+      process.exitCode = 1;
+      return;
+    }
+    publish(JSON.parse(prior.report));
+    if (prior.status !== 'clean') process.exitCode = 1;
     return;
   }
 
@@ -411,7 +423,7 @@ async function observe(claim, config, db) {
     db.prepare(
       'UPDATE observations SET status = ?, report = ? WHERE id = ?'
     ).run(report.status, JSON.stringify(report), claim.id);
-    publish(report, [...history, report]);
+    publish(report);
     if (report.status !== 'clean') process.exitCode = 1;
   }
 }
