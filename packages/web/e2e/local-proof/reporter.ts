@@ -10,6 +10,11 @@ export default class ProofReporter implements Reporter {
   private passed = false;
   private count = 0;
 
+  onStdOut(chunk: string | Buffer) {
+    if (chunk.toString().trim() === 'GROUPI_PROOF_READY_FOR_DRILL')
+      process.stdout.write('GROUPI_PROOF_READY_FOR_DRILL\n');
+  }
+
   onTestEnd(_test: TestCase, result: TestResult) {
     this.count++;
     if (
@@ -18,6 +23,13 @@ export default class ProofReporter implements Reporter {
       )
     ) {
       console.log('GROUPI_PROOF_INJECTED');
+    }
+    if (
+      result.errors.some(error =>
+        error.message?.includes('Observed isolated backend outage')
+      )
+    ) {
+      process.stdout.write('GROUPI_PROOF_OBSERVED_BACKEND_OUTAGE\n');
     }
     const runId = process.env.GROUPI_TEST_RUN_ID;
     this.retired = result.attachments.some(attachment => {
