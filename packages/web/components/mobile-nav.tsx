@@ -13,7 +13,6 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
@@ -21,7 +20,7 @@ import { ChevronDown } from 'lucide-react';
 import { Icons } from '@/components/icons';
 import { siteConfig } from '@/config/site';
 import { cn } from '@/lib/utils';
-import { signOut } from '@/lib/auth-client';
+import { signOutToHome } from '@/lib/sign-out-to-home';
 import { ProfileSlate } from './profile-slate';
 import { CombinedBadgeCount } from './combined-badge-count';
 import { useNotificationCloseStore } from '@/stores/notification-close-store';
@@ -58,19 +57,11 @@ export function MobileNav({
   isAdmin?: boolean;
 }) {
   const { sheetOpen, setSheetOpen } = useNotificationCloseStore();
-  const router = useRouter();
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [accountsExpanded, setAccountsExpanded] = useState(false);
   const pendingRequests = usePendingRequests();
   const pendingCount = pendingRequests?.length ?? 0;
   const openFriendsDialog = useFriendsDialogStore(state => state.openDialog);
-
-  const handleSignOut = async () => {
-    // Sign out first, then navigate to homepage
-    await signOut();
-    router.push('/');
-    router.refresh();
-  };
 
   return (
     <div className='md:hidden w-full'>
@@ -226,7 +217,7 @@ export function MobileNav({
               {/* Sign Out */}
               <SheetClose asChild>
                 <button
-                  onClick={handleSignOut}
+                  onClick={signOutToHome}
                   className='flex items-center justify-center gap-2 w-full rounded-button p-4 text-lg font-medium text-muted-foreground hover:text-foreground hover:bg-accent/80 transition-colors'
                 >
                   <Icons.signOut className='size-5' />
