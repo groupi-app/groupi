@@ -263,7 +263,7 @@ run_browser() {
     -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" --shm-size 1g -w /source/packages/web "$build" \
     node node_modules/@playwright/test/cli.js test \
     --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
-    awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE|STEP_AUTH|STEP_ONBOARDING|STEP_CREATE|STEP_CREATE_DATE|STEP_CREATE_PERMISSIONS|STEP_CREATE_ADDONS|STEP_SYNC|STEP_SYNC_LOGIN|STEP_SYNC_SESSION|STEP_SYNC_VIEW|STEP_SYNC_EDIT|STEP_SYNC_SAVE|STEP_SYNC_LIVE|STEP_SYNC_RELOAD|STEP_INVITE|FAILURE_EDIT_NOT_PERSISTED|FAILURE_EDIT_NOT_LIVE|FAILURE_SETTINGS_DENIED|FAILURE_STRICT_LOCATOR|FAILURE_NAVIGATION|FAILURE_HTTP_STATUS|FAILURE_TIMEOUT|FAILURE_UI_ASSERTION|FAILURE_SESSION_SETUP|FAILURE_UNKNOWN)$/ {print; fflush()}'
+    awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE|STEP_AUTH|STEP_ONBOARDING|STEP_CREATE|STEP_CREATE_DATE|STEP_CREATE_PERMISSIONS|STEP_CREATE_ADDONS|STEP_SYNC|STEP_SYNC_LOGIN|STEP_SYNC_SESSION|STEP_SYNC_VIEW|STEP_SYNC_EDIT|STEP_SYNC_SAVE|STEP_SYNC_LIVE|STEP_SYNC_RELOAD|STEP_INVITE|STEP_INVITE_SENT|FAILURE_EDIT_NOT_PERSISTED|FAILURE_EDIT_NOT_LIVE|FAILURE_SETTINGS_DENIED|FAILURE_STRICT_LOCATOR|FAILURE_NAVIGATION|FAILURE_HTTP_STATUS|FAILURE_TIMEOUT|FAILURE_UI_ASSERTION|FAILURE_SESSION_SETUP|FAILURE_UNKNOWN)$/ {print; fflush()}'
 }
 
 phase=browser
@@ -297,8 +297,44 @@ fi
 if grep -qx GROUPI_PROOF_FIXTURE_RETIRED "$proof_log" && retire_fixtures; then
   fixture=true
 fi
+verify_delivery() {
+  local list_args capture_started capture_state
+  list_args=$(jq -c '. + {paginationOpts:{cursor:null,numItems:20}}' <<< "$run_args") || return
+  capture_started=$SECONDS
+  while true; do
+    if capture_state=$(admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
+      jq -er --arg run "$prefix" '
+        if .isDone != true then "CAPTURE_PAGE_INCOMPLETE"
+        else [.page[] | select(.runId == $run and .channel == "email") | .recipient] |
+          if index("local-proof@test.groupi.gg") == null then "CAPTURE_SIGN_IN_MISSING"
+          elif index("local-proof-invite@test.groupi.gg") == null then "CAPTURE_EVENT_INVITE_MISSING"
+          else "CAPTURE_COMPLETE"
+          end
+        end
+      '); then
+      [[ "$capture_state" == CAPTURE_COMPLETE ]] && break
+    else
+      capture_state=CAPTURE_QUERY_FAILED
+    fi
+    if ((SECONDS - capture_started >= 20)); then
+      case "$capture_state" in
+        CAPTURE_PAGE_INCOMPLETE|CAPTURE_SIGN_IN_MISSING|CAPTURE_EVENT_INVITE_MISSING|CAPTURE_QUERY_FAILED)
+          echo "$capture_state" ;;
+      esac
+      return 1
+    fi
+    sleep 1
+  done
+  admin run deliveryCapture/mutations:retire "$run_args" 2>/dev/null |
+    jq -e '.complete == true' >/dev/null || return
+  capture=true
+}
+
 if (( proof_code != 0 )); then
-  grep -E '^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|SYNC_LOGIN|SYNC_SESSION|SYNC_VIEW|SYNC_EDIT|SYNC_SAVE|SYNC_LIVE|SYNC_RELOAD|INVITE)$' "$proof_log" | tail -1 || true
+  grep -E '^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|SYNC_LOGIN|SYNC_SESSION|SYNC_VIEW|SYNC_EDIT|SYNC_SAVE|SYNC_LIVE|SYNC_RELOAD|INVITE|INVITE_SENT)$' "$proof_log" | tail -1 || true
+  if grep -qx GROUPI_PROOF_STEP_INVITE_SENT "$proof_log"; then
+    verify_delivery || true
+  fi
   grep -E '^GROUPI_PROOF_FAILURE_(EDIT_NOT_PERSISTED|EDIT_NOT_LIVE|SETTINGS_DENIED|STRICT_LOCATOR|NAVIGATION|HTTP_STATUS|TIMEOUT|UI_ASSERTION|SESSION_SETUP|UNKNOWN)$' "$proof_log" | tail -1 || true
   if grep -qx GROUPI_PROOF_OBSERVED_BACKEND_OUTAGE "$proof_log" && [[ "$scenario" == backend-failure ]]; then
     stage=backend-failure
@@ -311,34 +347,7 @@ fi
 
 stage=capture-failure
 phase=delivery-proof
-list_args=$(jq -c '. + {paginationOpts:{cursor:null,numItems:20}}' <<< "$run_args")
-capture_started=$SECONDS
-while true; do
-  if capture_state=$(admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
-    jq -er --arg run "$prefix" '
-      if .isDone != true then "CAPTURE_PAGE_INCOMPLETE"
-      else [.page[] | select(.runId == $run and .channel == "email") | .recipient] |
-        if index("local-proof@test.groupi.gg") == null then "CAPTURE_SIGN_IN_MISSING"
-        elif index("local-proof-invite@test.groupi.gg") == null then "CAPTURE_EVENT_INVITE_MISSING"
-        else "CAPTURE_COMPLETE"
-        end
-      end
-    '); then
-    [[ "$capture_state" == CAPTURE_COMPLETE ]] && break
-  else
-    capture_state=CAPTURE_QUERY_FAILED
-  fi
-  if ((SECONDS - capture_started >= 20)); then
-    case "$capture_state" in
-      CAPTURE_PAGE_INCOMPLETE|CAPTURE_SIGN_IN_MISSING|CAPTURE_EVENT_INVITE_MISSING|CAPTURE_QUERY_FAILED)
-        echo "$capture_state" ;;
-    esac
-    exit 1
-  fi
-  sleep 1
-done
-capture=true
-admin run deliveryCapture/mutations:retire "$run_args" 2>/dev/null |
-  jq -e '.complete == true' >/dev/null
+verify_delivery
+
 phase=complete
 stage=passed

@@ -105,6 +105,22 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     'Local proof Event'
   );
 
+  console.log('GROUPI_PROOF_STEP_INVITE');
+  await creator.goto(event + '/invite');
+  await creator.getByRole('button', { name: 'Invite', exact: true }).click();
+  const invite = creator.getByRole('dialog', {
+    name: 'Invite People',
+    exact: true,
+  });
+  await invite.getByRole('tab', { name: 'Email', exact: true }).click();
+  await invite
+    .locator('#manual-email')
+    .fill('local-proof-invite@test.groupi.gg');
+  await invite.getByRole('button', { name: 'Add to list' }).click();
+  await invite.getByRole('button', { name: 'Send (1)', exact: true }).click();
+  await expect(invite.getByText('Sent', { exact: true })).toBeVisible();
+  console.log('GROUPI_PROOF_STEP_INVITE_SENT');
+
   console.log('GROUPI_PROOF_STEP_SYNC');
   const observerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
@@ -173,19 +189,4 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   } finally {
     await observerContext.close();
   }
-
-  console.log('GROUPI_PROOF_STEP_INVITE');
-  await creator.goto(event + '/invite');
-  await creator.getByRole('button', { name: 'Invite', exact: true }).click();
-  const invite = creator.getByRole('dialog', {
-    name: 'Invite People',
-    exact: true,
-  });
-  await invite.getByRole('tab', { name: 'Email', exact: true }).click();
-  await invite
-    .locator('#manual-email')
-    .fill('local-proof-invite@test.groupi.gg');
-  await invite.getByRole('button', { name: 'Add to list' }).click();
-  await invite.getByRole('button', { name: 'Send (1)', exact: true }).click();
-  await expect(invite.getByText('Sent', { exact: true })).toBeVisible();
 });
