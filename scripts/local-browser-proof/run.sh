@@ -263,7 +263,7 @@ run_browser() {
     -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" --shm-size 1g -w /source/packages/web "$build" \
     node node_modules/@playwright/test/cli.js test \
     --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
-    awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE|STEP_AUTH|STEP_ONBOARDING|STEP_CREATE|STEP_SYNC|STEP_INVITE)$/ {print; fflush()}'
+    awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE|STEP_AUTH|STEP_ONBOARDING|STEP_CREATE|STEP_CREATE_DATE|STEP_CREATE_PERMISSIONS|STEP_CREATE_ADDONS|STEP_SYNC|STEP_INVITE)$/ {print; fflush()}'
 }
 
 phase=browser
@@ -298,7 +298,7 @@ if grep -qx GROUPI_PROOF_FIXTURE_RETIRED "$proof_log" && retire_fixtures; then
   fixture=true
 fi
 if (( proof_code != 0 )); then
-  grep -E '^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|SYNC|INVITE)$' "$proof_log" | tail -1 || true
+  grep -E '^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|INVITE)$' "$proof_log" | tail -1 || true
   if grep -qx GROUPI_PROOF_OBSERVED_BACKEND_OUTAGE "$proof_log" && [[ "$scenario" == backend-failure ]]; then
     stage=backend-failure
     injected=true

@@ -63,21 +63,39 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   await creator.getByTestId('new-event-title').fill('Local proof Event');
   await creator.getByTestId('new-event-next-button').click();
   await creator.getByTestId('single-date-button').click();
-  // Pick a future date from the next month to avoid midnight and month-end races.
+  console.log('GROUPI_PROOF_STEP_CREATE_DATE');
+  await expect(
+    creator.getByRole('heading', { name: 'Event Date/Time', exact: true })
+  ).toBeVisible();
+  // Use a specific day in the next month. Match only month and day so locale
+  // punctuation and the calendar's ordinal suffix do not affect discovery.
+  const today = new Date();
+  const futureDate = new Date(today.getFullYear(), today.getMonth() + 1, 15);
+  const dayLabel = new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    day: 'numeric',
+  }).format(futureDate);
   await creator.getByRole('button', { name: /next month/i }).click();
   await creator
-    .getByRole('grid')
-    .getByRole('button', { name: /[a-z]+ 15th?,/i })
+    .getByRole('button', { name: new RegExp(dayLabel, 'i') })
     .click();
-  await creator.getByLabel('Time', { exact: true }).fill('15:00');
+  await creator.getByLabel('Time', { exact: true }).fill('18:00');
   await creator.getByTestId('new-event-next-button').click();
+
+  console.log('GROUPI_PROOF_STEP_CREATE_PERMISSIONS');
   await expect(
-    creator.getByRole('heading', { name: 'Permissions' })
+    creator.getByRole('heading', { name: 'Permissions', exact: true })
   ).toBeVisible();
   await creator.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(creator.getByRole('heading', { name: 'Add-ons' })).toBeVisible();
-  await creator.getByTestId('create-event-button').click();
-  await expect(creator).toHaveURL(/\/event\/[^/]+$/);
+
+  console.log('GROUPI_PROOF_STEP_CREATE_ADDONS');
+  await expect(
+    creator.getByRole('heading', { name: 'Add-ons', exact: true })
+  ).toBeVisible();
+  await creator
+    .getByRole('button', { name: 'Create Event', exact: true })
+    .click();
+  await expect(creator).toHaveURL(/\/event\/[^/?#]+$/);
   const event = creator.url();
   await expect(creator.getByTestId('event-title')).toHaveText(
     'Local proof Event'

@@ -14,7 +14,9 @@ export default class ProofReporter implements Reporter {
     const marker = chunk.toString().trim();
     if (
       marker === 'GROUPI_PROOF_READY_FOR_DRILL' ||
-      /^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|SYNC|INVITE)$/.test(marker)
+      /^GROUPI_PROOF_STEP_(AUTH|ONBOARDING|CREATE|CREATE_DATE|CREATE_PERMISSIONS|CREATE_ADDONS|SYNC|INVITE)$/.test(
+        marker
+      )
     ) {
       process.stdout.write(marker + '\n');
     }
