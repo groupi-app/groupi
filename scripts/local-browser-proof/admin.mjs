@@ -2,10 +2,23 @@ import { readFileSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 
+let endpoint = 'setup';
+let status = 'unavailable';
+process.on('uncaughtException', () => {
+  // Endpoint names are supervisor literals. Keep request and response data out
+  // of CI logs, including arbitrary error text from Convex or candidate code.
+  process.stderr.write(
+    'Local Convex admin failed: ' + endpoint + ' (' + status + ')\n'
+  );
+  process.exitCode = 1;
+});
+
 const key = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY;
 if (!key) throw new Error('Local admin authorization is missing');
 
 async function post(path, data, compressed = false) {
+  endpoint = path;
+  status = 'unavailable';
   const json = JSON.stringify(data);
   const response = await fetch('http://127.0.0.1:3210' + path, {
     method: 'POST',
@@ -25,6 +38,7 @@ async function post(path, data, compressed = false) {
     },
     body: compressed ? brotliCompressSync(json) : json,
   });
+  status = String(response.status);
   if (!response.ok)
     throw new Error(
       path + ' rejected the proof request (' + response.status + ')'

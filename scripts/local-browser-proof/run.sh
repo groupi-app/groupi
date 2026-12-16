@@ -71,13 +71,13 @@ finish() {
     discarded=true
   fi
   jq -n --arg revision "$revision" --arg browser "$browser" --arg scenario "$scenario" \
-    --arg status "$stage" --arg phase "$phase" --argjson backendExitCode "$backend_exit" --arg mode "$mode" --arg attempt "$prefix" \
+    --arg status "$stage" --arg phase "$phase" --argjson exitCode "$result" --argjson backendExitCode "$backend_exit" --arg mode "$mode" --arg attempt "$prefix" \
     --argjson inventory "$inventory" --argjson diagnosticOnly "$diagnostic" \
     --argjson preparationSeconds "$preparation" --argjson elapsedSeconds "$((SECONDS - started))" \
     --argjson injected "$injected" --argjson startupSeconds "$startup" --argjson isolated "$isolated" \
     --argjson captureVerified "$capture" --argjson fixtureRetired "$fixture" \
     --argjson discarded "$discarded" --argjson diskAvailableKiB "$(df -Pk . | awk 'NR==2{print $4}')" \
-    '{ $revision, $browser, $scenario, $status, $phase, $backendExitCode, $elapsedSeconds, $startupSeconds,
+    '{ $revision, $browser, $scenario, $status, $phase, $exitCode, $backendExitCode, $elapsedSeconds, $startupSeconds,
        $mode, $attempt, $diagnosticOnly, $inventory, $preparationSeconds,
        $isolated, $injected, $captureVerified, $fixtureRetired, $discarded, $diskAvailableKiB,
        releaseEligible: false }' > "$receipt"
@@ -153,7 +153,7 @@ wait_ready http://127.0.0.1:3210/version "$backend"
 
 phase=admin-key
 export CONVEX_SELF_HOSTED_ADMIN_KEY
-CONVEX_SELF_HOSTED_ADMIN_KEY=$(docker exec "$backend" ./generate_admin_key.sh)
+CONVEX_SELF_HOSTED_ADMIN_KEY=$(docker exec "$backend" ./generate_admin_key.sh 2>/dev/null)
 export BETTER_AUTH_SECRET E2E_FIXTURE_KEY
 BETTER_AUTH_SECRET=$(openssl rand -hex 32)
 E2E_FIXTURE_KEY=$(openssl rand -hex 32)
@@ -173,14 +173,14 @@ phase=backend-bundle
 timeout 300 docker run --rm "${sandbox[@]}" --name "$client" "$build" bash -ec '
   export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210
   export CONVEX_SELF_HOSTED_ADMIN_KEY=groupi-bundle-placeholder
-  pnpm exec convex deploy --typecheck disable --codegen disable --yes \
+  node node_modules/convex/bin/main.js deploy --typecheck disable --codegen disable --yes \
     --skip-workos-check --push-all-modules --write-push-request /tmp/proof-push >/dev/null
   cat /tmp/proof-push.json
 ' > "$scratch/push.json" 2>/dev/null
 phase=backend-environment
-admin environment "$prefix" "$expires" >/dev/null 2>&1
+admin environment "$prefix" "$expires" >/dev/null
 phase=backend-push
-admin push < "$scratch/push.json" >/dev/null 2>&1
+admin push < "$scratch/push.json" >/dev/null
 phase=http-readiness
 wait_ready http://localhost:3211/api/v2/health "$backend"
 phase=capture-readiness
