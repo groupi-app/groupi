@@ -145,6 +145,27 @@ test('HTTP monitoring verifies both deployment origins and detects unsafe auth c
   assert.deepEqual(await probeStaging(pair, { fetcher }), healthy);
   assert.ok(requests.includes(alias + '/'));
   assert.ok(requests.includes(immutable + '/'));
+  for (const outage of requests.slice()) {
+    assert.deepEqual(
+      await probeStaging(pair, {
+        fetcher: (url, init) =>
+          url === outage
+            ? new Response(null, { status: 503 })
+            : fetcher(url, init),
+      }),
+      transient,
+      outage
+    );
+  }
   fixtureLogin = true;
+  assert.deepEqual(
+    await probeStaging(pair, {
+      fetcher: (url, init) =>
+        url === immutable + '/api/auth/e2e-login'
+          ? new Response(null, { status: 503 })
+          : fetcher(url, init),
+    }),
+    drift
+  );
   assert.deepEqual(await probeStaging(pair, { fetcher }), drift);
 });

@@ -250,7 +250,7 @@ const floatingLogos = [
 
 export default function HomeContent() {
   return (
-    <div className='min-h-screen overflow-hidden bg-muted relative'>
+    <div className='min-h-screen overflow-hidden bg-bg-page relative'>
       {/* Floating Background Logos */}
       <div className='absolute inset-0 overflow-hidden pointer-events-none'>
         {floatingLogos.map((logo, i) => (
@@ -383,7 +383,7 @@ export default function HomeContent() {
               <Typewriter />
             </div>
 
-            <p className='text-lg text-muted-foreground mb-10 max-w-xl mx-auto lg:mx-0 leading-relaxed'>
+            <p className='text-lg text-text-muted mb-10 max-w-xl mx-auto lg:mx-0 leading-relaxed'>
               Groupi helps you find a time that works for everyone. Create an
               event, share a link, and let your friends vote on when
               they&apos;re free. That&apos;s it.
@@ -417,7 +417,7 @@ export default function HomeContent() {
           className='absolute bottom-8 left-1/2 -translate-x-1/2 animate-fade-in'
           style={{ animationDelay: '1s' }}
         >
-          <div className='flex flex-col items-center gap-1 text-muted-foreground animate-bounce-gentle'>
+          <div className='flex flex-col items-center gap-1 text-text-muted animate-bounce-gentle'>
             <Icons.down className='size-6' />
           </div>
         </div>
@@ -473,13 +473,13 @@ export default function HomeContent() {
       </section>
 
       {/* Built for You Section */}
-      <section className='py-16 px-6 bg-card/60'>
+      <section className='py-16 px-6 bg-card'>
         <div className='max-w-3xl mx-auto'>
           <div className='text-center mb-12 animate-on-scroll'>
-            <h2 className='font-heading text-2xl md:text-3xl font-black text-foreground mb-3'>
+            <h2 className='font-heading text-2xl md:text-3xl font-black text-card-foreground mb-3'>
               Built for you, not advertisers
             </h2>
-            <p className='text-muted-foreground max-w-xl mx-auto'>
+            <p className='text-card-foreground max-w-xl mx-auto'>
               Groupi is designed around people, not profit. Here&apos;s what
               that means:
             </p>
@@ -546,7 +546,7 @@ export default function HomeContent() {
                 Ready to try it?
               </h2>
             </div>
-            <p className='text-muted-foreground mb-8'>
+            <p className='text-text-muted mb-8'>
               Create your first event in under a minute.
             </p>
             <Link href='/create'>

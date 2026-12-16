@@ -26,12 +26,15 @@ export function useUsernameAvailability(
     !!username && normalizeUsername(currentUsername ?? '') === username;
   const candidate = unchanged ? undefined : username;
   const [debounced, setDebounced] = useState<string>();
-  const [claimed, setClaimed] = useState<string>();
+  const [claimed, setClaimed] = useState<{
+    username: string;
+    observedTaken: boolean;
+  }>();
 
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebounced(candidate);
-      setClaimed(value => (value === candidate ? value : undefined));
+      setClaimed(value => (value?.username === candidate ? value : undefined));
     }, 500);
     return () => clearTimeout(timer);
   }, [candidate]);
@@ -42,13 +45,23 @@ export function useUsernameAvailability(
     query,
     candidate && candidate === debounced ? { username: candidate } : 'skip'
   );
+  const available = availability?.available;
+  // A cached available result can outlive a rejected save. Wait until this
+  // draft's subscription observes the claim before trusting availability again.
+  if (claimed && candidate === claimed.username) {
+    if (available === false && !claimed.observedTaken) {
+      setClaimed({ ...claimed, observedTaken: true });
+    } else if (available === true && claimed.observedTaken) {
+      setClaimed(undefined);
+    }
+  }
   const status = !username
     ? 'invalid'
     : unchanged
       ? 'unchanged'
-      : claimed === username || availability?.available === false
+      : claimed?.username === username || available === false
         ? 'taken'
-        : availability?.available === true
+        : available === true
           ? 'available'
           : 'checking';
   const error =
@@ -75,7 +88,10 @@ export function useUsernameAvailability(
         'code' in error.data &&
         error.data.code === 'USERNAME_TAKEN'
       ) {
-        setClaimed(submitted);
+        setClaimed({
+          username: submitted,
+          observedTaken: candidate === submitted && available === false,
+        });
         return true;
       }
       return false;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { stagingFileLedger } from './staging-rollout-adapter.mjs';
 import { runStagingRollout } from './staging-rollout.mjs';
 
 test('an already superseded rollout does not inspect or change staging', async () => {
@@ -24,6 +25,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stagingRolloutSource } from './staging-rollout-source.mjs';
 
+const smokePolicy = {
+  passkeyRpId: 'test.groupi.gg',
+  emailDelivery: true,
+  discordDelivery: false,
+};
 const configuration = { web: 'd'.repeat(40), backend: 'e'.repeat(40) };
 
 function repository(t) {
@@ -174,7 +180,14 @@ function rehearsal(t, changedPath) {
       traces.push('verify-recovery');
       return true;
     },
-    publishIfCurrent: async ({ revision }) => {
+    smokePolicy,
+    smoke: async expected => {
+      assert.deepEqual(expected.smoke, smokePolicy);
+      return { status: 'passed' };
+    },
+    publishIfCurrent: async ({ revision }, pair) => {
+      assert.deepEqual(pair.smoke, smokePolicy);
+      assert.equal(pair.smokeEvidence.status, 'passed');
       if (revision !== head) return false;
       traces.push('publish');
       return true;
@@ -326,4 +339,38 @@ test('a newer head before conditional publication invalidates the result', async
   };
   assert.equal((await scenario.run()).status, 'superseded');
   assert.deepEqual(scenario.traces, ['build-preview', 'route-alias']);
+});
+
+test('an unavailable protected head releases the lease for the next rollout', async t => {
+  const { cwd } = repository(t);
+  const ledger = stagingFileLedger(join(cwd, 'ledger'));
+  const request = { kind: 'automatic', revision: 'a'.repeat(40) };
+  const adapter = {
+    withExclusiveRollout: ledger.withExclusiveRollout,
+    currentTest: async () => {
+      throw new Error('Protected test head unavailable');
+    },
+  };
+  assert.equal(
+    (await runStagingRollout(request, adapter)).status,
+    'blocked-head'
+  );
+  adapter.currentTest = async () => 'b'.repeat(40);
+  assert.equal(
+    (await runStagingRollout(request, adapter)).status,
+    'superseded'
+  );
+});
+
+test('failed smoke contains the routed preview and prevents publication', async t => {
+  const scenario = rehearsal(t, 'packages/web/app/example.tsx');
+  scenario.adapter.smoke = async () => ({ status: 'failed' });
+  assert.equal((await scenario.run()).phase, 'smoke');
+  assert.equal(scenario.alias(), 'dpl_old');
+  assert.deepEqual(scenario.traces, [
+    'build-preview',
+    'route-alias',
+    'contain-web',
+    'verify-recovery',
+  ]);
 });

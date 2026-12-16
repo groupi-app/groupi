@@ -63,6 +63,11 @@ before releasing it under owner review.
   It issues no data restores. `verifyRecoveredCompatibility` fails closed
   unless the verified hosted pair is still compatible, has approved public
   configuration and passes the read-only browser checks.
+- The protected adapter receives reviewed public smoke settings and Playwright
+  browser types. After readiness, the browser smoke verifies both web targets
+  against the expected backend. A failed smoke follows alias containment.
+  Published pairs include the reviewed `smoke` policy and the passing
+  `smokeEvidence` report for the exact pair.
 - `publishIfCurrent` conditionally publishes against the protected ref and
   provider deployment identities. Check current provider bindings and ref
   immediately before publication. Keep evidence immutable and candidate-keyed.
@@ -144,8 +149,7 @@ workflow run ID and the following operations.
   marker on retries. Keep issue-write credentials out of the probe and any
   candidate checkout. Exempt open incidents from automatic stale closure.
 
-A confirmed gateway outage on the immutable identity or public page can retry
-once. Ambiguous probe failures remain unhealthy without retry. The durable
+A confirmed gateway outage at any HTTP probe stage can retry once. Ambiguous probe failures remain unhealthy without retry. The durable
 ledger, provider lease and trusted issue writer still need owner-approved
 integration and a non-production rehearsal with sanitized outage and recovery
 links before hosted monitoring can be enabled.

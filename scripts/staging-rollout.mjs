@@ -40,7 +40,12 @@ export async function runStagingRollout(request, adapter, probes) {
 
   return adapter.withExclusiveRollout(async () => {
     const current = async () => (await adapter.currentTest()) === revision;
-    if (!(await current())) return outcome('superseded');
+    try {
+      if (!(await current())) return outcome('superseded');
+    } catch {
+      // No revision has been claimed and no provider writes can have started.
+      return outcome('blocked-head');
+    }
     let phase = 'preflight';
     let previous;
     let release;
@@ -134,14 +139,34 @@ export async function runStagingRollout(request, adapter, probes) {
         compatible: (web, verifiedBackend) =>
           web === selectedWeb && verifiedBackend === backend,
       });
+      phase = 'smoke';
+      const policy = adapter.smokePolicy;
+      if (
+        policy?.passkeyRpId !== new URL(pair.alias).hostname ||
+        typeof policy.emailDelivery !== 'boolean' ||
+        typeof policy.discordDelivery !== 'boolean'
+      ) {
+        throw new Error('Reviewed staging smoke policy unavailable');
+      }
+      const smoke = {
+        passkeyRpId: policy.passkeyRpId,
+        emailDelivery: policy.emailDelivery,
+        discordDelivery: policy.discordDelivery,
+      };
+      const smokeEvidence = await adapter.smoke({ ...pair, smoke }, probes);
+      if (smokeEvidence?.status !== 'passed')
+        throw new Error('Staging smoke did not pass');
+      const verified = { ...pair, smoke, smokeEvidence };
       phase = 'publication';
-      if (!(await adapter.publishIfCurrent(request, pair))) {
+      if (!(await adapter.publishIfCurrent(request, verified))) {
         return outcome('superseded');
       }
-      return outcome('verified', { pair, reuseWeb, reuseBackend });
+      return outcome('verified', { pair: verified, reuseWeb, reuseBackend });
     } catch {
       try {
-        if (['web-binding', 'alias', 'pair-verification'].includes(phase)) {
+        if (
+          ['web-binding', 'alias', 'pair-verification', 'smoke'].includes(phase)
+        ) {
           // The adapter discards or isolates a bad candidate and reconciles the
           // alias against the retained known deployment using provider state.
           await adapter.containWeb(previous, selectedWeb);
