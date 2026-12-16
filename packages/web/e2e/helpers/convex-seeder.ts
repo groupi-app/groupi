@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { makeFunctionReference } from 'convex/server';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import { ConvexHttpClient } from 'convex/browser';
+import { fixtureAuthConfig } from './fixture-auth';
 
 /**
  * Convex data seeder for E2E tests.
@@ -43,24 +44,9 @@ export class ConvexSeeder {
   }
 
   constructor() {
-    const convexUrl =
-      process.env.CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL;
-
-    if (!convexUrl) {
-      throw new Error(
-        'CONVEX_URL or NEXT_PUBLIC_CONVEX_URL environment variable is required'
-      );
-    }
-
-    const fixtureKey = process.env.E2E_FIXTURE_KEY;
-    if (!fixtureKey || fixtureKey.length < 32) {
-      throw new Error(
-        'E2E_FIXTURE_KEY with at least 32 characters is required for E2E fixtures'
-      );
-    }
-
-    this.client = new ConvexHttpClient(convexUrl);
-    this.fixtureKey = fixtureKey;
+    const { api, key } = fixtureAuthConfig(process.env.E2E_BASE_URL);
+    this.client = new ConvexHttpClient(api);
+    this.fixtureKey = key;
   }
 
   /**

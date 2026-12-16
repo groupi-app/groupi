@@ -8,7 +8,12 @@ vi.mock('convex/browser', () => ({
 import { ConvexSeeder } from '../e2e/helpers/convex-seeder';
 beforeEach(() => {
   mocks.mutation.mockReset();
-  vi.stubEnv('CONVEX_URL', 'https://fixture.convex.cloud');
+  vi.stubEnv('E2E_TESTING', 'true');
+  vi.stubEnv('E2E_BASE_URL', 'http://127.0.0.1:3000');
+  vi.stubEnv('NEXT_PUBLIC_BASE_URL', 'http://127.0.0.1:3000');
+  vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', 'http://127.0.0.1:3210');
+  vi.stubEnv('NEXT_PUBLIC_CONVEX_SITE_URL', 'http://127.0.0.1:3211');
+  vi.stubEnv('CONVEX_URL', 'http://127.0.0.1:3210');
   vi.stubEnv('E2E_FIXTURE_KEY', 'test-only-fixture-key-at-least-32-characters');
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -49,4 +54,12 @@ it('can retire an attempt when the runner loses the initial ownership response',
   await expect(seeder.getFixtureId()).rejects.toThrow('response lost');
   expect(await seeder.getFixtureId()).toBe('fixture-id');
   expect(mocks.mutation.mock.calls[1]).toEqual(mocks.mutation.mock.calls[0]);
+});
+
+it('refuses an inherited remote Convex URL before starting an attempt', () => {
+  vi.stubEnv('CONVEX_URL', 'https://fixture.convex.cloud');
+  expect(() => new ConvexSeeder()).toThrow(
+    'local Convex API and HTTP-actions origins'
+  );
+  expect(mocks.mutation).not.toHaveBeenCalled();
 });
