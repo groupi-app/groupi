@@ -79,11 +79,15 @@ delivery capture, cleanup, and per-case attempts. Passing receipts expire in
 seven days. Failing and flaky receipts expire in fourteen days.
 
 The default-branch issue writer uses first-attempt receipts from same-repository
-pushes to `test`. It groups recurring failures by case ID, browser, and the
+pushes to `test`. Its `workflow_run` and scheduled triggers activate after
+`.github/workflows/browser-flake-issues.yml` and its trusted writer script reach
+the repository default branch. A producer deployed only to `test` can publish
+diagnostics while the writer is awaiting activation. The writer groups recurring failures by case ID, browser, and the
 sanitized failure category (`failed` or `timedOut`). The first flake appears in
 the job summary, which also reports the advisory target below 1%. Two distinct
 runs in seven days open or reopen a single issue. Ten consecutive verified clean
-case results close it. Missing evidence breaks the clean streak.
+case results close it. Only conclusive passing receipts count. Cancelled and
+timed-out runs, inconclusive receipts and missing evidence break the clean streak.
 
 The code owner records an explicit approval in
 `.github/browser-exceptions.json` on the default branch before relying on it.
@@ -92,4 +96,4 @@ Only reviewed product cases in `productCases` qualify. Each exception includes
 `alternativeCoverage`, `approvedAt`, and `expiresAt`. Record why alternate
 coverage is infeasible if needed. Expiry can be at most fourteen days from
 approval. Safety cases belong in `safetyCases` and cannot be excepted. Skips
-require an approval even when Playwright reports a successful exit.
+require an approval and a successful Playwright process exit.

@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -93,6 +94,7 @@ test('requires an active owner exception and never excuses a safety case', () =>
   const value = receipt(['skipped']);
   value.status = 'failed';
   value.inventory.status = 'failed';
+  Object.assign(value, { exitCode: 1, backendExitCode: 0, suiteExitCode: 0 });
   const exception = {
     caseId,
     browser: 'chromium',
@@ -113,6 +115,17 @@ test('requires an active owner exception and never excuses a safety case', () =>
   assert.equal(
     classifyReceipt(value, { ...expected, policy, now }).status,
     'passed-with-exceptions'
+  );
+  assert.equal(
+    classifyReceipt(
+      { ...value, suiteExitCode: 1 },
+      { ...expected, policy, now }
+    ).status,
+    'investigate'
+  );
+  assert.equal(
+    classifyReceipt({ ...value, suiteExitCode: 'secret' }, expected).status,
+    'unsafe'
   );
   for (const invalidPolicy of [
     { ...policy, safetyCases: [caseId] },
@@ -178,6 +191,52 @@ test('publishes only safe diagnostics and selects retention from the outcome', (
     assert.match(publish(unsafe, 1), /safe=false\nretention=14\nstatus=unsafe/);
     assert.ok(!existsSync(published));
     assert.doesNotMatch(readFileSync(summary, 'utf8'), /do-not-publish-token/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('accepts the real runner receipt when the disposable build fails', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'runner-receipt-'));
+  try {
+    const bin = join(directory, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'uname'), '#!/bin/sh\necho Linux\n', {
+      mode: 0o700,
+    });
+    writeFileSync(
+      join(bin, 'docker'),
+      '#!/bin/sh\ncase "$1" in build) exit 42;; inspect) exit 1;; esac\n',
+      { mode: 0o700 }
+    );
+    const path = join(directory, 'receipt.json');
+    const result = spawnSync(
+      'bash',
+      ['scripts/local-browser-proof/run.sh', 'chromium', 'normal', 'suite'],
+      {
+        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        env: {
+          ...process.env,
+          PATH: bin + ':' + process.env.PATH,
+          PROOF_RECEIPT: path,
+          PROOF_REVISION: '',
+          GITHUB_SHA: '',
+        },
+        encoding: 'utf8',
+      }
+    );
+    assert.equal(result.status, 42, result.stderr);
+    const emitted = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(emitted.exitCode, 42);
+    assert.equal(emitted.backendExitCode, null);
+    assert.equal(emitted.suiteExitCode, null);
+    assert.equal(
+      classifyReceipt(emitted, {
+        browser: 'chromium',
+        revision: emitted.revision,
+      }).status,
+      'investigate'
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

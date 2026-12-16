@@ -22,6 +22,9 @@ const phases = [
   'backend-readiness',
   'admin-key',
   'backend-bundle',
+  'backend-bundle-permission',
+  'backend-bundle-module-resolution',
+  'backend-bundle-network',
   'backend-environment',
   'backend-push',
   'http-readiness',
@@ -65,6 +68,10 @@ function exactFields(record, fields) {
     fields.every(field => Object.hasOwn(record, field))
   );
 }
+
+const exitStatus = value =>
+  Number.isInteger(value) && value >= 0 && value <= 255;
+const nullableExitStatus = value => value === null || exitStatus(value);
 
 function approvedSkip(caseId, browser, policy, now) {
   if (
@@ -110,6 +117,8 @@ export function classifyReceipt(
   }
 ) {
   const unsafe = { status: 'unsafe', findings: [] };
+  const hasProcessStatus = Object.hasOwn(receipt ?? {}, 'exitCode');
+  const hasSuiteStatus = Object.hasOwn(receipt ?? {}, 'suiteExitCode');
   if (
     !exactFields(receipt, [
       'revision',
@@ -123,7 +132,14 @@ export function classifyReceipt(
       'releaseEligible',
       ...booleanFields,
       ...timingFields,
+      ...(hasProcessStatus ? ['exitCode', 'backendExitCode'] : []),
+      ...(hasSuiteStatus ? ['suiteExitCode'] : []),
     ]) ||
+    (hasProcessStatus &&
+      (!exitStatus(receipt.exitCode) ||
+        !nullableExitStatus(receipt.backendExitCode))) ||
+    (hasSuiteStatus &&
+      (!hasProcessStatus || !nullableExitStatus(receipt.suiteExitCode))) ||
     receipt.revision !== revision ||
     !/^[a-f0-9]{40}$/.test(revision) ||
     receipt.browser !== browser ||
@@ -230,6 +246,8 @@ export function classifyReceipt(
   else if (
     complete &&
     safetyVerified &&
+    receipt.suiteExitCode === 0 &&
+    receipt.status === 'failed' &&
     findings.some(finding => finding.kind === 'exception') &&
     entries.every(
       ([, attempts]) =>
@@ -241,6 +259,8 @@ export function classifyReceipt(
     clean &&
     receipt.status === 'passed' &&
     exitCode !== false &&
+    (!hasProcessStatus || receipt.exitCode === 0) &&
+    (!hasSuiteStatus || receipt.suiteExitCode === 0) &&
     safetyVerified
   )
     status = 'passed';
