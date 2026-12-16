@@ -218,6 +218,8 @@ retire_fixtures() {
   for ((page_number=0; page_number<50; page_number++)); do
     page_args=$(jq -c --argjson cursor "$cursor" '. + {$cursor}' <<< "$run_args") || return
     page=$(admin run e2e/mutations:listFixtureRunAttempts "$page_args" 2>/dev/null) || return
+    jq -e '(.nextCursor == null or (.nextCursor | type) == "string") and
+      (.attempts | type == "array" and all(._id | type == "string"))' <<< "$page" >/dev/null || return
     while IFS= read -r fixture_id; do
       retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args") || return
       admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |

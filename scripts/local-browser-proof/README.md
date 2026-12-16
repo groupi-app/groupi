@@ -10,9 +10,12 @@ Each job archives its immutable source, builds a production web bundle and
 creates a fresh SQLite Convex instance. During runtime, Docker gives the
 backend, web and Playwright a shared network namespace with loopback only. No
 ports are published and no credentials or Docker sockets are mounted from the
-runner. The Convex admin key is available to short-lived local provisioning
-and evidence containers. Web and Playwright receive temporary fixture
-credentials. A dedicated Playwright config excludes this feasibility journey
+runner. The reviewed supervisor script runs in a digest-pinned tool image. The
+candidate produces a JSON bundle using a placeholder credential. The supervisor
+supplies the real Convex admin key only for local provisioning and receipt
+checks. Web and Playwright receive temporary fixture credentials. A pull
+request can change the harness itself, so these receipts are insufficient as
+trusted release evidence. A dedicated Playwright config excludes this feasibility journey
 from the regular suite.
 
 Record five successful first-attempt Chromium dispatches before recording
