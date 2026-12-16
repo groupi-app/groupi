@@ -8,10 +8,26 @@ deployment-status workflow supplies advisory public reachability.
 
 ## Provider adapter contract
 
-The protected caller supplies all adapter methods. Rehearsals implement the same
-contract using temporary repos and HTTP fixtures. The hosted caller still needs
-provider operations, durable claims and review of the configured identities.
-Send public identity fields and enumerated result codes to the report.
+The protected caller uses
+[scripts/staging-rollout-adapter.mjs](../scripts/staging-rollout-adapter.mjs) to
+validate GitHub push metadata, read the exact protected branch, lock the shared
+deployment, record immutable claims and guard alias moves. Rehearsals use
+temporary repositories, ledgers and provider fixtures. Pass the real GitHub
+event from the protected workflow and independently verify that the commit came
+from an eligible PR merge with required CI. Deployment-status events provide
+no authorization for this adapter.
+
+Bind provider methods in a protected service process. The adapter passes
+allowlisted target identifiers and Git source identities to those methods.
+Provider implementations must keep management credentials out of candidate
+build execution and redact provider diagnostics before reporting.
+
+The file ledger requires a trusted persistent filesystem shared by every writer.
+Its exclusive lease survives process exit and holds after uncertain outcomes.
+Use durable storage outside the runner workspace or an equivalent durable
+ledger backed by an existing trusted service. After a retained lock, verify
+provider operations have stopped and reconcile actual backend and alias state
+before releasing it under owner review.
 
 - `withExclusiveRollout` owns the shared alias and backend mutation lease from
   preflight to publication or recovery. Use one GitHub concurrency group with
@@ -96,5 +112,5 @@ activation or configuration changes were performed for the repository work.
 Local rehearsal command
 
 ```sh
-node --test scripts/staging-{rollout,readiness,backend-recovery}.test.mjs
+node --test scripts/staging-{rollout,rollout-adapter,readiness,backend-recovery}.test.mjs
 ```
