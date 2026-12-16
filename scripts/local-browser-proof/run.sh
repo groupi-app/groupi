@@ -135,11 +135,41 @@ timeout 20 docker run --rm "${sandbox[@]}" --name "$client" \
   "$supervisor_image" node --input-type=module -e "$(<scripts/local-browser-proof/egress.mjs)" >/dev/null 2>&1
 isolated=true
 
+backend_cpu=()
+browser_cpu=()
+if [[ "$mode" == suite && ( "$browser" == webkit || "$browser" == mobile-safari ) ]]; then
+  phase=cpu-affinity
+  affinity_script=$(<scripts/local-browser-proof/cpu-affinity.mjs)
+  # Probe inside Docker because its Linux CPU IDs may differ from the client's.
+  cpu_sets=$(timeout 10 docker exec "$network" node --input-type=module -e "$affinity_script"'
+    const sets = currentBrowserSuiteCpuSets();
+    if (sets) process.stdout.write(sets.backend + " " + sets.browser);
+  ' 2>/dev/null) || cpu_sets=
+  read -r backend_set browser_set <<< "$cpu_sets"
+
+  verify_cpu_set() {
+    timeout 10 docker run --rm "${sandbox[@]}" --name "$client" --cpuset-cpus "$1" \
+      "$supervisor_image" node --input-type=module -e "$affinity_script"'
+        process.exitCode = checkCpuSet(process.argv[1]) ? 0 : 1;
+      ' "$1" >/dev/null 2>&1
+  }
+
+  if [[ -n "$backend_set" && -n "$browser_set" ]] &&
+    verify_cpu_set "$backend_set" && verify_cpu_set "$browser_set"; then
+    backend_cpu=(--cpuset-cpus "$backend_set")
+    browser_cpu=(--cpuset-cpus "$browser_set")
+    echo 'Dedicated Convex and WebKit CPU sets verified'
+  else
+    docker rm -fv "$client" >/dev/null 2>&1 || true
+    echo 'Dedicated CPU sets unavailable; using shared scheduling'
+  fi
+fi
+
 stage=backend-failure
 phase=backend-start
 # Favor Convex on the shared runner and limit active isolate threads to avoid
 # oversubscribing CPU during concurrent query invalidation.
-docker run -d --name "$backend" "${sandbox[@]}" --cpu-shares 8192 \
+docker run -d --name "$backend" "${sandbox[@]}" "${backend_cpu[@]}" --cpu-shares 8192 \
   --tmpfs /convex/data:rw,nosuid,nodev \
   -e INSTANCE_NAME="$prefix" -e DISABLE_BEACON=1 -e DO_NOT_REQUIRE_SSL=1 -e FUNRUN_ISOLATE_ACTIVE_THREADS=2 \
   -e CONVEX_CLOUD_ORIGIN=http://localhost:3210 -e CONVEX_SITE_ORIGIN=http://localhost:3211 \
@@ -221,7 +251,7 @@ stage=application-failure
 phase=web-start
 runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FIXTURE_KEY \
   -e BETTER_AUTH_SECRET -e BETTER_AUTH_URL=http://localhost:3000 -e GROUPI_TEST_RUN_ID="$prefix")
-docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" -w /source/packages/web "$build" \
+docker run -d --name "$web" "${sandbox[@]}" "${browser_cpu[@]}" "${runtime_env[@]}" -w /source/packages/web "$build" \
   node node_modules/next/dist/bin/next start --hostname 127.0.0.1 >/dev/null
 phase=web-readiness
 wait_ready http://localhost:3000 "$web"
@@ -273,7 +303,7 @@ if [[ "$mode" != proof ]]; then
   config=e2e/isolated-suite/playwright.config.ts
   if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
   suite_playwright() {
-    docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true -e GROUPI_HYDRATION_DIAGNOSTIC \
+    docker run --rm "${sandbox[@]}" --name "$browser_client" "${browser_cpu[@]}" "${runtime_env[@]}" -e CI=true -e GROUPI_HYDRATION_DIAGNOSTIC \
       --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project="$browser" "$@"
   }
