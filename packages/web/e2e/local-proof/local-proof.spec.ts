@@ -108,6 +108,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   const observerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
     const observer = await observerContext.newPage();
+    console.log('GROUPI_PROOF_STEP_SYNC_LOGIN');
     await authenticateFixture(
       observer,
       baseURL,
@@ -120,21 +121,37 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     ) {
       throw new Error('The observer did not establish an independent session');
     }
-    await observer.goto(event);
+    console.log('GROUPI_PROOF_STEP_SYNC_VIEW');
+    await observer.goto(event, { waitUntil: 'domcontentloaded' });
     await expect(observer.getByTestId('event-title')).toHaveText(
       'Local proof Event'
     );
-    await creator.goto(event + '/settings/details');
-    await creator
-      .getByLabel('Title', { exact: true })
-      .fill('Updated local proof Event');
+    console.log('GROUPI_PROOF_STEP_SYNC_EDIT');
+    await creator.goto(event + '/settings/details', {
+      waitUntil: 'domcontentloaded',
+    });
+    const settingsTitle = creator.getByRole('textbox', {
+      name: 'Title',
+      exact: true,
+    });
+    const unavailable = creator.getByRole('heading', {
+      name: 'Settings unavailable',
+    });
+    await expect(settingsTitle.or(unavailable)).toBeVisible();
+    if (await unavailable.isVisible())
+      throw new Error('Event settings access denied');
+    await settingsTitle.fill('Updated local proof Event');
+    console.log('GROUPI_PROOF_STEP_SYNC_SAVE');
     await creator
       .getByRole('button', { name: 'Save changes', exact: true })
       .click();
+    await expect(creator.getByLabel('Event settings changes')).toBeHidden();
+    console.log('GROUPI_PROOF_STEP_SYNC_LIVE');
     await expect(observer.getByTestId('event-title')).toHaveText(
       'Updated local proof Event'
     );
-    await observer.reload();
+    console.log('GROUPI_PROOF_STEP_SYNC_RELOAD');
+    await observer.reload({ waitUntil: 'domcontentloaded' });
     await expect(observer.getByTestId('event-title')).toHaveText(
       'Updated local proof Event'
     );
