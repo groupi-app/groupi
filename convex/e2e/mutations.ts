@@ -121,6 +121,7 @@ export const createMobileFixture = mutation({
       process.env.GROUPI_TEST_RUN_ID ?? 'native',
       crypto.randomUUID()
     );
+    const { expiresAt } = await requireAttempt(ctx, fixtureId);
     const now = Date.now();
     const uniqueSuffix = crypto.randomUUID().replaceAll('-', '');
     const email = `mobile-e2e-${uniqueSuffix}@example.invalid`;
@@ -158,7 +159,7 @@ export const createMobileFixture = mutation({
         data: {
           userId,
           token: sessionToken,
-          expiresAt: now + 30 * 60 * 1000,
+          expiresAt: Math.min(expiresAt, now + 30 * 60 * 1000),
           createdAt: now,
           updatedAt: now,
           ipAddress: '127.0.0.1',
@@ -214,7 +215,7 @@ export const createMobileFixture = mutation({
               userId,
               eventId,
             }),
-            expiresAt: now + 5 * 60 * 1000,
+            expiresAt: Math.min(expiresAt, now + 5 * 60 * 1000),
             createdAt: now,
             updatedAt: now,
           },
@@ -300,7 +301,8 @@ export const redeemMobileFixture = mutation({
       .withIndex('by_userId', q => q.eq('userId', userId))
       .unique();
     if (!ownership) throw new Error('Invalid or expired E2E login code');
-    await requireAttempt(ctx, ownership.fixtureId);
+    const attempt = await requireAttempt(ctx, ownership.fixtureId);
+    requireOwned(attempt.verificationIds, String(verification._id));
 
     const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
       model: 'session',
@@ -319,6 +321,7 @@ export const redeemMobileFixture = mutation({
       throw new Error('Invalid or expired E2E login code');
     }
 
+    requireOwned(attempt.eventIds, eventId);
     const authSecret = process.env.BETTER_AUTH_SECRET;
     if (!authSecret) throw new Error('E2E fixtures are unavailable');
 
@@ -509,7 +512,7 @@ export const createMagicLinkToken = mutation({
           data: {
             identifier: await hashMagicLinkFixtureToken(token),
             value: JSON.stringify({ email }),
-            expiresAt: now + 15 * 60 * 1000, // 15 minutes
+            expiresAt: Math.min(attempt.expiresAt, now + 15 * 60 * 1000),
             createdAt: now,
             updatedAt: now,
           },
@@ -1134,12 +1137,12 @@ const runCleanupArgs = {
 };
 const runCleanupResult = v.object({
   receipts: v.array(receiptValidator),
+  unconfirmedAttemptIds: v.array(v.string()),
   nextCursor: v.union(v.string(), v.null()),
 });
 
-export const cleanupFixtureRunBatch = internalMutation({
+export const listFixtureRunAttempts = internalQuery({
   args: runCleanupArgs,
-  returns: runCleanupResult,
   handler: async (ctx, { runId, cursor }) => {
     if (process.env.GROUPI_TEST_RUN_ID !== runId)
       throw new Error('Fixture run is unavailable');
@@ -1147,13 +1150,25 @@ export const cleanupFixtureRunBatch = internalMutation({
       .query('e2eFixtureAttempts')
       .withIndex('by_runId_and_attemptId', q => q.eq('runId', runId))
       .paginate({ cursor: cursor ?? null, numItems: 1 });
-    const receipts = [];
-    for (const attempt of attempts.page)
-      receipts.push(await retireAttempt(ctx, attempt));
     return {
-      receipts,
+      attempts: attempts.page.map(({ _id, attemptId }) => ({ _id, attemptId })),
       nextCursor: attempts.isDone ? null : attempts.continueCursor,
     };
+  },
+});
+
+export const retireFixtureRunAttempt = internalMutation({
+  args: { runId: v.string(), ...fixtureIdArg },
+  returns: receiptValidator,
+  handler: async (ctx, { runId, fixtureId }) => {
+    const attempt = await ctx.db.get(fixtureId);
+    if (
+      !attempt ||
+      attempt.runId !== runId ||
+      process.env.GROUPI_TEST_RUN_ID !== runId
+    )
+      throw new Error('Fixture run is unavailable');
+    return retireAttempt(ctx, attempt);
   },
 });
 
@@ -1165,15 +1180,31 @@ export const cleanupFixtureRun = action({
     { fixtureKey, runId, cursor }
   ): Promise<{
     receipts: Array<ReturnType<typeof fixtureReceipt>>;
+    unconfirmedAttemptIds: string[];
     nextCursor: string | null;
   }> => {
     assertFixtureAccess(fixtureKey);
-    if (process.env.GROUPI_TEST_RUN_ID !== runId) {
-      throw new Error('Fixture run is unavailable');
+    const { attempts, nextCursor } = await ctx.runQuery(
+      internal.e2e.mutations.listFixtureRunAttempts,
+      { runId, cursor }
+    );
+    const receipts = [];
+    const unconfirmedAttemptIds = [];
+    for (const { _id, attemptId } of attempts) {
+      try {
+        receipts.push(
+          await ctx.runMutation(
+            internal.e2e.mutations.retireFixtureRunAttempt,
+            {
+              runId,
+              fixtureId: _id,
+            }
+          )
+        );
+      } catch {
+        unconfirmedAttemptIds.push(attemptId);
+      }
     }
-    return ctx.runMutation(internal.e2e.mutations.cleanupFixtureRunBatch, {
-      runId,
-      cursor,
-    });
+    return { receipts, unconfirmedAttemptIds, nextCursor };
   },
 });

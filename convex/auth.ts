@@ -1,4 +1,7 @@
-import { recordFixturePerson, recordFixtureVerification } from './e2e/ownership';
+import {
+  recordFixturePerson,
+  recordFixtureVerification,
+} from './e2e/ownership';
 import { deliveryCaptureConfig } from './deliveryCapture/config';
 import { captureDelivery } from './deliveryCapture/adapter';
 import {

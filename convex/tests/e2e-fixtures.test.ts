@@ -600,10 +600,13 @@ describe('native E2E fixtures', () => {
     vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
     try {
       const args = { fixtureKey: FIXTURE_KEY, runId };
-      const fixtureId = await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
-        ...args,
-        attemptId: 'first',
-      });
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        {
+          ...args,
+          attemptId: 'first',
+        }
+      );
       const user = await t.mutation(api.e2e.mutations.createTestSession, {
         fixtureId,
         fixtureKey: FIXTURE_KEY,
@@ -652,7 +655,10 @@ describe('native E2E fixtures', () => {
           where: [{ field: '_id', operator: 'eq', value: extraSessionId }],
         },
       });
-      const recovered = await t.action(api.e2e.mutations.cleanupFixtureRun, args);
+      const recovered = await t.action(
+        api.e2e.mutations.cleanupFixtureRun,
+        args
+      );
       expect(recovered).toMatchObject({
         receipts: [{ attemptId: 'first', success: true }],
         unconfirmedAttemptIds: [],
@@ -746,7 +752,11 @@ describe('native E2E fixtures', () => {
           runId: args.runId,
           cursor: second.nextCursor,
         });
-        expect(end).toEqual({ nextCursor: null, receipts: [], unconfirmedAttemptIds: [] });
+        expect(end).toEqual({
+          nextCursor: null,
+          receipts: [],
+          unconfirmedAttemptIds: [],
+        });
       }
       expect(
         await t.run(async ctx =>
