@@ -18,12 +18,38 @@ request can change the harness itself, so these receipts are insufficient as
 trusted release evidence. A dedicated Playwright config excludes this feasibility journey
 from the regular suite.
 
-Record five successful first-attempt Chromium dispatches before recording
-three successful first-attempt desktop dispatches. All three browser receipts
-must pass for a desktop dispatch. Run each failure scenario separately. The
-cancellation scenario sends TERM to the shell supervisor. Test GitHub
-cancellation separately to establish receipt retention on actual cancellation.
-Missing or incomplete receipts fail the proof.
+### Hosted feasibility series
+
+Before this workflow reaches the default branch, an organization member or
+owner can edit the body of their own same-repository PR against `test` that
+changes the harness. Add this exact line once:
+
+```html
+<!-- run-local-browser-feasibility -->
+```
+
+The body edit starts a series only when the previous body had no marker.
+Ordinary pushes and smoke reruns still run one Chromium proof. To start a new
+series, remove the marker and add it back after the prior series finishes.
+
+The series tests the immutable merge revision. It starts with five consecutive
+Chromium attempts on one runner. Docker may reuse immutable build layers there.
+Every attempt creates its own containers, network namespace, credentials and
+SQLite state. Three desktop rounds follow in order, with fresh Chromium,
+Firefox and WebKit jobs running in parallel within each round. A failed attempt
+or missing receipt blocks the next round. A series rerun cannot count as a new
+first attempt.
+
+The last round is followed by separate application, backend and supervisor
+cancellation drills. The cancellation drill sends TERM to the shell supervisor.
+Testing receipt retention after actual GitHub cancellation remains separate.
+
+A series has at most 17 proof attempts, each capped at 12 minutes. The first
+job allows 65 minutes for five sequential attempts. Each desktop or drill job
+allows 15 minutes. Along with the browser proofs, retain each numbered receipt
+and the run link. Identify a receipt by run ID, attempt, stage, browser, scenario
+and receipt number. Multiple copies of a receipt count once. These receipts do not
+count toward release qualification.
 
 The receipt records wall time, startup time and available disk. Compare actual
 runner usage against repository quota before scheduling regular runs. These
@@ -32,8 +58,8 @@ test a compatible pinned backend on the same runner.
 
 On Linux, commit the changes, then run
 `PROOF_RECEIPT=/tmp/groupi-proof.json bash scripts/local-browser-proof/run.sh chromium normal`.
-Check the receipt contract with
-`node --test scripts/local-browser-proof/receipt.test.mjs`.
+Check the receipt and batch contracts with
+`node --test scripts/local-browser-proof/{receipt,batch}.test.mjs`.
 
 ## Full suite observations
 
