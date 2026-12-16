@@ -6,7 +6,10 @@ browser=${1:-chromium}
 scenario=${2:-normal}
 mode=${3:-proof}
 case "$mode:$browser" in
-  proof:chromium|proof:firefox|proof:webkit|suite:chromium|suite:firefox|suite:webkit|suite:mobile-chrome|suite:mobile-safari|visual:chromium|visual:mobile-chrome) ;;
+  proof:chromium|proof:firefox|proof:webkit) ;;
+  suite:*|visual:*)
+    case "$browser" in chromium|firefox|webkit|mobile-chrome|mobile-safari) ;; *) exit 64 ;; esac
+    ;;
   *) exit 64 ;;
 esac
 case "$scenario" in normal|application-failure|backend-failure|cancelled) ;; *) exit 64 ;; esac
