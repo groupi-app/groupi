@@ -12,31 +12,41 @@ beforeEach(() => {
   vi.stubEnv('E2E_FIXTURE_KEY', 'test-only-fixture-key-at-least-32-characters');
 });
 afterEach(() => vi.unstubAllEnvs());
-it('cleans verification-only authentication fixtures', async () => {
+
+function reference(name: string) {
+  return expect.objectContaining({
+    [Symbol.for('functionName')]: `e2e/mutations:${name}`,
+  });
+}
+
+it('retains the attempt after an unconfirmed cleanup and retries for its receipt', async () => {
   mocks.mutation
-    .mockResolvedValueOnce({ token: 'test-token', url: '/test-link' })
+    .mockResolvedValueOnce('fixture-id')
+    .mockRejectedValueOnce(new Error('response lost'))
     .mockResolvedValueOnce(undefined);
   const seeder = new ConvexSeeder();
-  await seeder.createMagicLinkToken('fixture@example.invalid');
-  await seeder.cleanup();
+  expect(
+    await seeder.createMagicLinkToken('fixture@example.invalid')
+  ).toBeNull();
+  await expect(seeder.cleanup()).rejects.toThrow(
+    'Failed to confirm E2E fixture cleanup'
+  );
+  const { runId, attemptId } = mocks.mutation.mock.calls[0][1];
+  const receipt = { success: true, runId, attemptId, retiredAt: 123 };
+  mocks.mutation.mockResolvedValueOnce(receipt);
+  expect(await seeder.cleanup()).toEqual(receipt);
   expect(mocks.mutation).toHaveBeenLastCalledWith(
-    'e2e/mutations:cleanupTestData',
-    expect.objectContaining({ verificationIdentifiers: ['test-token'] })
+    reference('cleanupFixtureAttempt'),
+    expect.objectContaining({ fixtureId: 'fixture-id' })
   );
 });
-it('cleanup failures fail verification and retain IDs for a retry', async () => {
+
+it('can retire an attempt when the runner loses the initial ownership response', async () => {
   mocks.mutation
-    .mockResolvedValueOnce({ token: 'test-token' })
-    .mockRejectedValueOnce(new Error('unavailable'))
-    .mockResolvedValueOnce(undefined);
+    .mockRejectedValueOnce(new Error('response lost'))
+    .mockResolvedValueOnce('fixture-id');
   const seeder = new ConvexSeeder();
-  await seeder.createMagicLinkToken('fixture@example.invalid');
-  await expect(seeder.cleanup()).rejects.toThrow(
-    'Failed to clean up E2E fixture data'
-  );
-  await seeder.cleanup();
-  expect(mocks.mutation).toHaveBeenLastCalledWith(
-    'e2e/mutations:cleanupTestData',
-    expect.objectContaining({ verificationIdentifiers: ['test-token'] })
-  );
+  await expect(seeder.getFixtureId()).rejects.toThrow('response lost');
+  expect(await seeder.getFixtureId()).toBe('fixture-id');
+  expect(mocks.mutation.mock.calls[1]).toEqual(mocks.mutation.mock.calls[0]);
 });
