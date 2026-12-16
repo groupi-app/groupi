@@ -1,0 +1,53 @@
+name: Advisory browser layout
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    name: Layout advisory / ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, mobile-chrome, mobile-safari]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare layout in a disposable local stack
+        env:
+          BROWSER: ${{ matrix.browser }}
+          PROOF_REVISION: ${{ github.sha }}
+          PROOF_RECEIPT: ${{ runner.temp }}/groupi-visual.json
+        run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run.sh "$BROWSER" normal visual
+      - name: Summarize layout observations
+        if: always()
+        env:
+          BROWSER: ${{ matrix.browser }}
+          PROOF_RECEIPT: ${{ runner.temp }}/groupi-visual.json
+        run: |
+          if [[ "$BROWSER" == mobile-* ]]; then
+            echo 'Advisory emulated mobile browser layout comparison.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Advisory desktop browser layout comparison.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$PROOF_RECEIPT" ]]; then
+            jq -r '"- Status: \(.status)", "- Fixture retirement: \(.fixtureRetired)", "- Storage discarded: \(.discarded)"' "$PROOF_RECEIPT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Layout receipt missing. Cleanup and results are unconfirmed.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain sanitized layout receipt
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: isolated-browser-visual-${{ matrix.browser }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/groupi-visual.json
+          if-no-files-found: error
+          retention-days: 7
