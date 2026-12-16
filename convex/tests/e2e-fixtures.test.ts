@@ -494,6 +494,21 @@ describe('native E2E fixtures', () => {
         ...seed,
         fixtureId,
       });
+      const session = await t.query(components.betterAuth.adapter.findOne, {
+        model: 'session',
+        where: [{ field: 'token', operator: 'eq', value: user.sessionToken }],
+      });
+      const actor = t.withIdentity({
+        subject: user.userId,
+        sessionId: session._id,
+      });
+      const groupId = await actor.mutation(api.groups.mutations.createGroup, {
+        name: 'Owned test group',
+      });
+      const { eventId } = await actor.mutation(
+        api.events.mutations.createEvent,
+        { title: 'Owned test event' }
+      );
       await expect(
         t.mutation(api.e2e.mutations.createTestSession, {
           ...seed,
@@ -523,8 +538,23 @@ describe('native E2E fixtures', () => {
       expect(second.receipts).toMatchObject([
         { success: true, runId: args.runId, attemptId: 'second' },
       ]);
-      expect(second.nextCursor).toBeNull();
-      expect(await t.run(ctx => ctx.db.get(user.personId))).toBeNull();
+      if (second.nextCursor) {
+        const end = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+          fixtureKey: FIXTURE_KEY,
+          runId: args.runId,
+          cursor: second.nextCursor,
+        });
+        expect(end).toEqual({ nextCursor: null, receipts: [] });
+      }
+      expect(
+        await t.run(async ctx =>
+          Promise.all([
+            ctx.db.get(user.personId),
+            ctx.db.get(groupId),
+            ctx.db.get(eventId),
+          ])
+        )
+      ).toEqual([null, null, null]);
     } finally {
       vi.unstubAllEnvs();
     }

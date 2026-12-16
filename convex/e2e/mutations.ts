@@ -293,6 +293,14 @@ export const redeemMobileFixture = mutation({
       throw new Error('Invalid or expired E2E login code');
     }
 
+    const { userId } = payload;
+    const ownership = await ctx.db
+      .query('e2eFixtureUsers')
+      .withIndex('by_userId', q => q.eq('userId', userId))
+      .unique();
+    if (!ownership) throw new Error('Invalid or expired E2E login code');
+    await requireAttempt(ctx, ownership.fixtureId);
+
     const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
       model: 'session',
       where: [{ field: 'token', operator: 'eq', value: payload.sessionToken }],
@@ -1158,6 +1166,8 @@ export const cleanupFixtureRunBatch = internalMutation({
   args: runCleanupArgs,
   returns: runCleanupResult,
   handler: async (ctx, { runId, cursor }) => {
+    if (process.env.GROUPI_TEST_RUN_ID !== runId)
+      throw new Error('Fixture run is unavailable');
     const attempts = await ctx.db
       .query('e2eFixtureAttempts')
       .withIndex('by_runId_and_attemptId', q => q.eq('runId', runId))
