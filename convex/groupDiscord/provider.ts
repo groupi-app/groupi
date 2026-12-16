@@ -1,4 +1,5 @@
 'use node';
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
 import type { ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 
@@ -11,6 +12,10 @@ export async function discordBot(
   path: string,
   init: RequestInit = {}
 ) {
+  if (deliveryCaptureConfig())
+    throw new ProviderFailure(
+      'Discord role management unavailable in isolated runs.'
+    );
   const route = `${init.method ?? 'GET'}:${path
     .split('?')[0]
     .replace(/\/members\/[^/]+/g, '/members/:identity')

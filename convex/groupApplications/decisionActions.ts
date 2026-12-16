@@ -1,4 +1,5 @@
 'use node';
+import { captureDelivery } from '../deliveryCapture/adapter';
 import { internalAction } from '../_generated/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
@@ -15,8 +16,18 @@ export const send = internalAction({
     let failed = false;
     for (const message of batch.messages) {
       try {
-        if (!process.env.RESEND_API_KEY) throw new Error('Sender unavailable');
         const { key, ...body } = message;
+        const captured = await captureDelivery(ctx, {
+          channel: 'email',
+          recipient: body.to,
+          message: JSON.stringify(body),
+        });
+        if (captured !== null) {
+          if (captured) delivered.push(key);
+          else failed = true;
+          continue;
+        }
+        if (!process.env.RESEND_API_KEY) throw new Error('Sender unavailable');
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
