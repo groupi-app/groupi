@@ -117,12 +117,7 @@ function readBrowserAttempts(run) {
         observations.push({
           ...readReceipt(artifact),
           jobConclusion: job?.conclusion,
-          runnerProbeFailed: job?.steps?.some(
-            step =>
-              step.name ===
-                'Check hosted Docker runner before executing candidate code' &&
-              step.conclusion === 'failure'
-          ),
+          jobSteps: job?.steps,
         });
       }
     }
@@ -280,7 +275,15 @@ function describeAttempt(attempt, index, browser, revision, policy) {
     revision,
     browser,
     policy,
-    runnerUnavailable: attempt.runnerProbeFailed === true,
+    runnerUnavailable:
+      attempt.jobSteps?.some(
+        step =>
+          (step.name === 'Record hosted Docker runner unavailable' &&
+            step.conclusion === 'success') ||
+          (step.name ===
+            'Check hosted Docker runner before executing candidate code' &&
+            step.conclusion === 'failure')
+      ) === true,
     exitCode: job === 'success',
   });
   if (result.status === 'unsafe')

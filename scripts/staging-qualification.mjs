@@ -114,10 +114,11 @@ function classifyBrowser(browser, entries, input, policy) {
       now: new Date(input.observedAt),
       policy,
     });
-    const passing = cleanBrowser.has(classification.status);
-    let status = classification.status;
+    const safetyBreach =
+      run.isolationConfirmed === false || run.captureConfirmed === false;
+    let status = safetyBreach ? 'safety-failure' : classification.status;
     if (
-      passing &&
+      cleanBrowser.has(status) &&
       (!inventoryConfirmed ||
         !run.jobSucceeded ||
         (classification.status === 'passed' &&

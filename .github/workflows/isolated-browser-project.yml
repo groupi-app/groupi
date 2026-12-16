@@ -70,6 +70,9 @@ jobs:
         id: docker
         continue-on-error: true
         run: timeout 30s docker info >/dev/null 2>&1
+      - name: Record hosted Docker runner unavailable
+        if: steps.docker.outcome == 'failure'
+        run: echo 'The Docker readiness check failed before candidate execution.'
       - name: Run selected project in a disposable local stack
         if: steps.docker.outcome == 'success'
         id: browser

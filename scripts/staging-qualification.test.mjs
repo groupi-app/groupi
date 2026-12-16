@@ -247,3 +247,37 @@ test('accepts the rollout smoke receipt and preserves independently proven compo
   rollout.reuseBackend = true;
   assert.equal(validateStagingReport(input).kind, 'documentation-reuse');
 });
+
+for (const field of ['isolationConfirmed', 'captureConfirmed']) {
+  test(`explicitly failed ${field} resets a superseded run while missing evidence cannot pass`, () => {
+    const input = completeInput();
+    const attempt = input.browsers.webkit[0];
+    delete attempt[field];
+    assert.equal(validateStagingReport(input).status, 'blocked');
+    attempt[field] = false;
+    input.superseded = true;
+    const failed = validateStagingReport(input);
+    assert.equal(failed.status, 'reset');
+    assert.equal(failed.desktop[2].attempts[0].status, 'safety-failure');
+  });
+
+  test(`a confirmed runner outage cannot mask failed ${field}`, () => {
+    const input = completeInput();
+    const attempt = input.browsers.webkit[0];
+    attempt.jobSucceeded = false;
+    attempt.infrastructureConfirmed = true;
+    Object.assign(attempt.receipt, {
+      status: 'runner-unavailable',
+      phase: 'runner-probe',
+      isolated: false,
+      captureVerified: false,
+      fixtureRetired: false,
+      inventory: { status: 'incomplete', expectedCases: [], cases: {} },
+    });
+    delete attempt.isolationConfirmed;
+    delete attempt.captureConfirmed;
+    assert.equal(validateStagingReport(input).status, 'pause');
+    attempt[field] = false;
+    assert.equal(validateStagingReport(input).status, 'reset');
+  });
+}
