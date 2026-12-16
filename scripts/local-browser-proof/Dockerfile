@@ -11,3 +11,4 @@ RUN pnpm --dir packages/web generate:tokens && pnpm --dir packages/web generate:
     && BETTER_AUTH_SECRET=build-placeholder-only pnpm --dir packages/web exec next build \
     && chown -R pwuser:pwuser /source/packages/web
 USER pwuser
+RUN test -r /source/package.json && test -r /source/convex/convex.config.ts
