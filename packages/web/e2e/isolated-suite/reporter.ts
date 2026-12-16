@@ -27,6 +27,29 @@ export default class SuiteReporter implements Reporter {
     console.log(
       'GROUPI_SUITE_CASE ' + JSON.stringify([id, result.retry, result.status])
     );
+    if (result.status === 'passed' || result.status === 'skipped') return;
+
+    const message = result.error?.message ?? '';
+    let category = 'other';
+    if (result.status === 'timedOut') category = 'timeout';
+    else if (result.status === 'interrupted') category = 'interrupted';
+    else if (message.includes('strict mode violation'))
+      category = 'strict-locator';
+    else if (message.includes('expect(')) category = 'assertion';
+
+    const location = result.error?.location;
+    const line =
+      location?.file === test.location.file
+        ? location.line
+        : test.location.line;
+    const phase =
+      result.annotations
+        .filter(annotation => annotation.type === 'suite-phase')
+        .at(-1)?.description ?? 'unknown';
+    console.log(
+      'GROUPI_SUITE_FAILURE ' +
+        JSON.stringify([id, result.retry, category, phase, line])
+    );
   }
 
   onEnd() {

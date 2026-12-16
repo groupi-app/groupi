@@ -1,3 +1,4 @@
+import { uniqueFailureDiagnostics } from '../local-browser-proof/failure-diagnostic.mjs';
 const hash = /^[a-f0-9]{64}$/;
 const statuses = [
   'passed',
@@ -160,7 +161,12 @@ export function classifyReceipt(
 
   const { inventory } = receipt;
   if (
-    !exactFields(inventory, ['status', 'expectedCases', 'cases']) ||
+    !exactFields(inventory, [
+      'status',
+      'expectedCases',
+      'cases',
+      ...(Object.hasOwn(inventory ?? {}, 'failures') ? ['failures'] : []),
+    ]) ||
     !['passed', 'flaky', 'failed', 'incomplete'].includes(inventory.status) ||
     !Array.isArray(inventory.expectedCases) ||
     inventory.expectedCases.some(
@@ -175,6 +181,10 @@ export function classifyReceipt(
   const ids = new Set(inventory.expectedCases);
   const entries = Object.entries(inventory.cases);
   if (
+    (Object.hasOwn(inventory, 'failures') &&
+      (!Array.isArray(inventory.failures) ||
+        uniqueFailureDiagnostics(inventory.failures, inventory.cases).length !==
+          inventory.failures.length)) ||
     ids.size !== inventory.expectedCases.length ||
     entries.some(
       ([id, attempts]) =>

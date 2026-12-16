@@ -81,6 +81,10 @@ if (safe) {
       `- Flaky executions: ${flakes}/${executed} (advisory target below 1%)`,
       `- Preparation: ${receipt.preparationSeconds}s. Startup: ${receipt.startupSeconds}s. Elapsed: ${receipt.elapsedSeconds}s.`,
       `- Isolation: ${receipt.isolated}. Delivery capture: ${receipt.captureVerified}. Fixture retired: ${receipt.fixtureRetired}. Stack discarded: ${receipt.discarded}.`,
+      ...(receipt.inventory.failures ?? []).map(
+        ([id, retry, category, phase, line]) =>
+          `- Case \`${id}\` attempt ${retry + 1}: ${category} during ${phase} (case source line ${line}).`
+      ),
       ...result.findings.map(
         finding =>
           `- Case \`${finding.caseId}\`: ${finding.kind}${finding.signature ? ` (${finding.signature})` : ''}${finding.issue ? ` (#${finding.issue})` : ''}`

@@ -48,7 +48,10 @@ test('switches between synthetic accounts and signs out', async ({
   unonboardedUser,
   seeder,
   signInPage,
-}) => {
+}, testInfo) => {
+  const phase = (description: string) =>
+    testInfo.annotations.push({ type: 'suite-phase', description });
+  phase('setup');
   await page.setViewportSize({ width: 1440, height: 1000 });
   await authenticateFixture(
     page,
@@ -57,6 +60,7 @@ test('switches between synthetic accounts and signs out', async ({
     seeder,
     '/events'
   );
+  phase('account-add');
   const profile = page.getByTestId('profile-dropdown').getByRole('button');
   await profile.click();
   await page.getByRole('button', { name: 'Switch Account' }).click();
@@ -70,6 +74,7 @@ test('switches between synthetic accounts and signs out', async ({
     seeder,
     '/onboarding'
   );
+  phase('account-onboard');
   const username = generateTestUsername('switcher');
   await page.locator('#username').fill(username);
   await page
@@ -77,6 +82,7 @@ test('switches between synthetic accounts and signs out', async ({
     .click();
   await expect(page).toHaveURL(/\/events$/);
 
+  phase('account-switch');
   await profile.click();
   await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Switch Account' }).click();
@@ -94,6 +100,7 @@ test('switches between synthetic accounts and signs out', async ({
       return (await response.json())?.user?.id === authenticatedUser.userId;
     })
     .toBe(true);
+  phase('account-sign-out');
   await page.reload();
 
   await profile.click();
