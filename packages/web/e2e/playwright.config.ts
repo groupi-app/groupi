@@ -1,15 +1,4 @@
 import { defineConfig, devices } from '@playwright/test';
-import dotenv from 'dotenv';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-// Get __dirname equivalent for ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Load environment variables from .env.local before tests run
-// This ensures test workers have access to CONVEX_URL and other env vars
-dotenv.config({ path: path.resolve(__dirname, '../.env.local') });
 
 /**
  * Playwright configuration for Groupi E2E tests.
@@ -54,19 +43,16 @@ export default defineConfig({
   // Shared settings for all projects
   use: {
     // Base URL for all tests
-    baseURL: process.env.E2E_BASE_URL || 'http://localhost:3000',
+    baseURL: process.env.E2E_BASE_URL,
 
     // Use data-test attribute for getByTestId (default is data-testid)
     testIdAttribute: 'data-test',
+    serviceWorkers: 'block',
 
-    // Collect trace when retrying the failed test
-    trace: 'on-first-retry',
-
-    // Capture screenshot on failure
-    screenshot: 'only-on-failure',
-
-    // Record video on failure
-    video: 'on-first-retry',
+    // Authentication requests can carry fixture credentials and session cookies.
+    trace: 'off',
+    screenshot: 'off',
+    video: 'off',
 
     // Navigation timeout
     navigationTimeout: 30000,

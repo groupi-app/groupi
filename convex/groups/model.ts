@@ -1,3 +1,4 @@
+import { recordFixtureContent } from '../e2e/ownership';
 import { handBackConnection } from '../groupDiscord/teardown';
 import { isEventComplete } from '../events/lifecycle';
 import { recordGroupMembershipDeparture } from '../groupEvents/departures';
@@ -130,6 +131,7 @@ export async function create(
     createdAt: now,
     updatedAt: now,
   });
+  await recordFixtureContent(ctx, personId, { groupId });
   await ctx.db.insert('groupMemberships', {
     groupId,
     personId,
@@ -273,6 +275,13 @@ export async function removeGroupMembershipsForPerson(
   await removeModerationForPerson(ctx, personId);
   await removeQuestionnairesForPerson(ctx, personId);
   await removeApplicationsForPerson(ctx, personId);
+  await removeDepartingGroupMemberships(ctx, personId);
+}
+
+export async function removeDepartingGroupMemberships(
+  ctx: MutationCtx,
+  personId: Id<'persons'>
+) {
   for await (const membership of ctx.db
     .query('groupMemberships')
     .withIndex('by_personId', q => q.eq('personId', personId))) {

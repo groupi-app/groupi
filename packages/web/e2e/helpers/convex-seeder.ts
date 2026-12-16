@@ -1,4 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { makeFunctionReference } from 'convex/server';
+import type { Id } from '../../../../convex/_generated/dataModel';
 import { ConvexHttpClient } from 'convex/browser';
+import { fixtureAuthConfig } from './fixture-auth';
 
 /**
  * Convex data seeder for E2E tests.
@@ -11,44 +15,38 @@ import { ConvexHttpClient } from 'convex/browser';
 export class ConvexSeeder {
   private client: ConvexHttpClient;
   private fixtureKey: string;
-  private createdIds: {
-    users: string[];
-    persons: string[];
-    events: string[];
-    posts: string[];
-    invites: string[];
-    memberships: string[];
-    verifications: string[];
-  };
+  private readonly runId =
+    process.env.GROUPI_TEST_RUN_ID ?? process.env.GITHUB_RUN_ID ?? randomUUID();
+  private readonly attemptId = randomUUID();
+  private fixtureIdPromise?: Promise<Id<'e2eFixtureAttempts'>>;
+  private started = false;
+
+  getFixtureId(): Promise<Id<'e2eFixtureAttempts'>> {
+    this.started = true;
+    this.fixtureIdPromise ??= this.client
+      .mutation(
+        makeFunctionReference<
+          'mutation',
+          { fixtureKey: string; runId: string; attemptId: string },
+          Id<'e2eFixtureAttempts'>
+        >('e2e/mutations:beginFixtureAttempt'),
+        {
+          fixtureKey: this.fixtureKey,
+          runId: this.runId,
+          attemptId: this.attemptId,
+        }
+      )
+      .catch((error: unknown) => {
+        this.fixtureIdPromise = undefined;
+        throw error;
+      });
+    return this.fixtureIdPromise;
+  }
 
   constructor() {
-    const convexUrl =
-      process.env.CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL;
-
-    if (!convexUrl) {
-      throw new Error(
-        'CONVEX_URL or NEXT_PUBLIC_CONVEX_URL environment variable is required'
-      );
-    }
-
-    const fixtureKey = process.env.E2E_FIXTURE_KEY;
-    if (!fixtureKey || fixtureKey.length < 32) {
-      throw new Error(
-        'E2E_FIXTURE_KEY with at least 32 characters is required for E2E fixtures'
-      );
-    }
-
-    this.client = new ConvexHttpClient(convexUrl);
-    this.fixtureKey = fixtureKey;
-    this.createdIds = {
-      users: [],
-      persons: [],
-      events: [],
-      posts: [],
-      invites: [],
-      memberships: [],
-      verifications: [],
-    };
+    const { api, key } = fixtureAuthConfig(process.env.E2E_BASE_URL);
+    this.client = new ConvexHttpClient(api);
+    this.fixtureKey = key;
   }
 
   /**
@@ -70,17 +68,13 @@ export class ConvexSeeder {
       'e2e/mutations:createTestSession' as any,
       {
         fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
         email: userData.email,
         name: userData.name || 'Test User',
         username: userData.username || userData.email.split('@')[0],
         skipPerson: userData.skipPerson || false,
       }
     );
-
-    this.createdIds.users.push(result.userId);
-    if (result.personId) {
-      this.createdIds.persons.push(result.personId);
-    }
 
     return result;
   }
@@ -95,14 +89,15 @@ export class ConvexSeeder {
       const result = await this.client.mutation(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         'e2e/mutations:createMagicLinkToken' as any,
-        { fixtureKey: this.fixtureKey, email }
+        {
+          fixtureKey: this.fixtureKey,
+          fixtureId: await this.getFixtureId(),
+          email,
+        }
       );
 
-      if (result?.token) this.createdIds.verifications.push(result.token);
-
       return result?.url ?? null;
-    } catch (error) {
-      console.warn('Failed to create magic link token:', error);
+    } catch {
       return null;
     }
   }
@@ -125,6 +120,7 @@ export class ConvexSeeder {
       'e2e/mutations:seedEvent' as any,
       {
         fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
         creatorPersonId: data.creatorPersonId,
         title: data.title,
         description: data.description || 'Test event description',
@@ -132,9 +128,6 @@ export class ConvexSeeder {
         chosenDateTime: data.chosenDateTime,
       }
     );
-
-    this.createdIds.events.push(result.eventId);
-    this.createdIds.memberships.push(result.membershipId);
 
     return result;
   }
@@ -153,10 +146,12 @@ export class ConvexSeeder {
     const result = await this.client.mutation(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       'e2e/mutations:seedPost' as any,
-      { fixtureKey: this.fixtureKey, ...data }
+      {
+        fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
+        ...data,
+      }
     );
-
-    this.createdIds.posts.push(result.postId);
 
     return result;
   }
@@ -176,10 +171,12 @@ export class ConvexSeeder {
     const result = await this.client.mutation(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       'e2e/mutations:seedInvite' as any,
-      { fixtureKey: this.fixtureKey, ...data }
+      {
+        fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
+        ...data,
+      }
     );
-
-    this.createdIds.invites.push(result.inviteId);
 
     return result;
   }
@@ -200,6 +197,7 @@ export class ConvexSeeder {
       'e2e/mutations:seedMembership' as any,
       {
         fixtureKey: this.fixtureKey,
+        fixtureId: await this.getFixtureId(),
         personId: data.personId,
         eventId: data.eventId,
         role: data.role || 'ATTENDEE',
@@ -207,61 +205,39 @@ export class ConvexSeeder {
       }
     );
 
-    this.createdIds.memberships.push(result.membershipId);
-
     return result;
   }
 
   /**
-   * Clean up all test data created by this seeder instance.
+   * Return a sanitized receipt for the run artifact.
    */
-  async cleanup(): Promise<void> {
-    if (Object.values(this.createdIds).every(ids => ids.length === 0)) {
-      return;
-    }
-
+  async cleanup() {
+    if (!this.started) return;
     try {
-      await this.client.mutation(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        'e2e/mutations:cleanupTestData' as any,
-        {
-          fixtureKey: this.fixtureKey,
-          userIds: this.createdIds.users,
-          personIds: this.createdIds.persons,
-          eventIds: this.createdIds.events,
-          postIds: this.createdIds.posts,
-          inviteIds: this.createdIds.invites,
-          membershipIds: this.createdIds.memberships,
-          verificationIdentifiers: this.createdIds.verifications,
-        }
+      const fixtureId = await this.getFixtureId();
+      const receipt = await this.client.mutation(
+        makeFunctionReference<
+          'mutation',
+          { fixtureKey: string; fixtureId: Id<'e2eFixtureAttempts'> },
+          {
+            success: true;
+            runId: string;
+            attemptId: string;
+            retiredAt: number;
+          }
+        >('e2e/mutations:cleanupFixtureAttempt'),
+        { fixtureKey: this.fixtureKey, fixtureId }
       );
-
-      // Reset tracking
-      this.createdIds = {
-        users: [],
-        persons: [],
-        events: [],
-        posts: [],
-        invites: [],
-        memberships: [],
-        verifications: [],
-      };
-    } catch (error) {
-      throw new Error('Failed to clean up E2E fixture data', { cause: error });
+      if (
+        receipt?.success !== true ||
+        receipt.runId !== this.runId ||
+        receipt.attemptId !== this.attemptId ||
+        !Number.isFinite(receipt.retiredAt)
+      )
+        throw new Error('Fixture retirement was not confirmed');
+      return receipt;
+    } catch {
+      throw new Error('Failed to confirm E2E fixture cleanup');
     }
-  }
-
-  /**
-   * Get the count of created resources (for debugging).
-   */
-  getCreatedCounts(): Record<string, number> {
-    return {
-      users: this.createdIds.users.length,
-      persons: this.createdIds.persons.length,
-      events: this.createdIds.events.length,
-      posts: this.createdIds.posts.length,
-      invites: this.createdIds.invites.length,
-      memberships: this.createdIds.memberships.length,
-    };
   }
 }

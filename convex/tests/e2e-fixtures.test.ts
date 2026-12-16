@@ -6,7 +6,7 @@ import { createTestInstance } from './test_helpers';
 
 // Avoid deep generated API instantiation in Convex test files.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
-const { api, components }: any = require('../_generated/api');
+const { api, components, internal }: any = require('../_generated/api');
 
 const FIXTURE_KEY = 'mobile-e2e-fixture-key-with-32-characters';
 const betterAuthModules = import.meta.glob('../betterAuth/**/*.ts');
@@ -58,30 +58,36 @@ describe('native E2E fixtures', () => {
       api.groups.mutations.createGroup,
       { name: 'Fixture audience' }
     );
-    const selected = await owner.auth.mutation(
-      api.events.mutations.createEvent,
-      { title: 'Selected fixture Event' }
-    );
+    const selected = await t.mutation(api.e2e.mutations.createMobileFixture, {
+      fixtureKey: FIXTURE_KEY,
+    });
     const retained = await owner.auth.mutation(
       api.events.mutations.createEvent,
       { title: 'Retained Event' }
     );
-    for (const eventId of [selected.eventId, retained.eventId])
-      await owner.auth.mutation(
-        api.groupEventAudiences.mutations.shareEventWithGroup,
-        { groupId, eventId }
-      );
+    await owner.auth.mutation(
+      api.groupEventAudiences.mutations.shareEventWithGroup,
+      { groupId, eventId: retained.eventId }
+    );
+    // Simulate an existing grant on the fixture-owned Event.
+    await t.run(async ctx => {
+      const grant = await ctx.db
+        .query('groupEventAudiences')
+        .withIndex('by_eventId', q => q.eq('eventId', retained.eventId))
+        .first();
+      if (!grant) throw new Error('Expected a control grant');
+      const { _id, _creationTime, ...data } = grant;
+      await ctx.db.insert('groupEventAudiences', {
+        ...data,
+        eventId: selected.eventId,
+      });
+    });
     expect(
-      await t.mutation(api.e2e.mutations.cleanupTestData, {
+      await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
         fixtureKey: FIXTURE_KEY,
-        userIds: [],
-        personIds: [],
-        eventIds: [selected.eventId],
-        postIds: [],
-        inviteIds: [],
-        membershipIds: [selected.membershipId],
+        fixtureId: selected.fixtureId,
       })
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
     expect(
       await t.run(ctx =>
         ctx.db
@@ -103,14 +109,91 @@ describe('native E2E fixtures', () => {
     ).not.toBeNull();
   });
 
+  it('removes an owned Group with active exclusions and leaves a shared Group consistently', async () => {
+    const t = createE2ETestInstance();
+    const owner = await createAuthAccount(t, 'retained-group-owner');
+    const sharedGroup = await owner.auth.mutation(
+      api.groups.mutations.createGroup,
+      {
+        name: 'Retained Group',
+      }
+    );
+    const fixture = await t.mutation(api.e2e.mutations.createMobileFixture, {
+      fixtureKey: FIXTURE_KEY,
+    });
+    await t.mutation(api.e2e.mutations.redeemMobileFixture, {
+      loginCode: fixture.loginCode,
+    });
+    const session = await t.query(components.betterAuth.adapter.findOne, {
+      model: 'session',
+      where: [{ field: 'userId', operator: 'eq', value: fixture.userId }],
+    });
+    const fixtureAuth = t.withIdentity({
+      subject: fixture.userId,
+      sessionId: session._id,
+    });
+    const ownedGroup = await fixtureAuth.mutation(
+      api.groups.mutations.createGroup,
+      {
+        name: 'Disposable Group',
+      }
+    );
+    const fixtureMembership = await t.run(async ctx => {
+      await ctx.db.patch(sharedGroup, { memberCount: 2 });
+      const now = Date.now();
+      await ctx.db.insert('communityExclusions', {
+        groupId: ownedGroup,
+        personId: owner.personId,
+        active: true,
+        generation: 1,
+        operationId: 'e2e-fixture-exclusion',
+        eventIds: [],
+        cleanup: 'complete',
+        conflicts: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      return ctx.db.insert('groupMemberships', {
+        groupId: sharedGroup,
+        personId: fixture.personId,
+        role: 'MEMBER',
+        joinedAt: now,
+      });
+    });
+
+    expect(
+      await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+        fixtureKey: FIXTURE_KEY,
+        fixtureId: fixture.fixtureId,
+      })
+    ).toMatchObject({ success: true });
+    expect(await t.run(ctx => ctx.db.get(ownedGroup))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(fixtureMembership))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(sharedGroup))).toMatchObject({
+      memberCount: 1,
+    });
+  });
+
   it('redeems a web fixture login and cleans up an unused web link', async () => {
     const t = createE2ETestInstance();
+    const fixtureId = await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
+      fixtureKey: FIXTURE_KEY,
+      runId: 'web',
+      attemptId: 'email',
+    });
+    const args = {
+      fixtureKey: FIXTURE_KEY,
+      fixtureId,
+      email: 'fixture-sign-in@example.invalid',
+    };
+    await t.mutation(api.e2e.mutations.createTestSession, {
+      ...args,
+      name: 'Fixture',
+      username: 'fixture-sign-in',
+    });
     const redeemable = await t.mutation(
       api.e2e.mutations.createMagicLinkToken,
-      {
-        fixtureKey: FIXTURE_KEY,
-        email: 'fixture-sign-in@example.test',
-      }
+      args
     );
     const link = new URL(redeemable.url);
     link.searchParams.set('callbackURL', '/events');
@@ -118,26 +201,85 @@ describe('native E2E fixtures', () => {
     expect(response.status).toBe(302);
     expect(response.headers.get('set-cookie')).toContain('session_token');
 
-    const unused = await t.mutation(api.e2e.mutations.createMagicLinkToken, {
+    const unused = await t.mutation(
+      api.e2e.mutations.createMagicLinkToken,
+      args
+    );
+    await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
       fixtureKey: FIXTURE_KEY,
-      email: 'unused-fixture-sign-in@example.test',
+      fixtureId,
     });
-    await t.mutation(api.e2e.mutations.cleanupTestData, {
-      fixtureKey: FIXTURE_KEY,
-      userIds: [],
-      personIds: [],
-      eventIds: [],
-      postIds: [],
-      inviteIds: [],
-      membershipIds: [],
-      verificationIdentifiers: [unused.token],
-    });
-
     const retiredLink = new URL(unused.url);
     retiredLink.searchParams.set('callbackURL', '/events');
     const retired = await t.fetch(retiredLink.pathname + retiredLink.search);
     expect(retired.headers.get('location')).toContain('error=INVALID_TOKEN');
     expect(retired.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('tracks Better Auth magic links for fixture users and preserves an unrelated live link', async () => {
+    const t = createE2ETestInstance();
+    const runId = 'auth-verifications';
+    vi.stubEnv('GROUPI_TEST_RUN_ID', runId);
+    vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() + 60_000));
+    vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
+    try {
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        {
+          fixtureKey: FIXTURE_KEY,
+          runId,
+          attemptId: 'normal-magic-link',
+        }
+      );
+      const email = 'fixture-auth-link@example.invalid';
+      await t.mutation(api.e2e.mutations.createTestSession, {
+        fixtureId,
+        fixtureKey: FIXTURE_KEY,
+        email,
+        name: 'Fixture',
+        username: 'fixture-auth-link',
+      });
+      const other = await createAuthAccount(t, 'unrelated-magic-link');
+      for (const recipient of [email, other.user.email]) {
+        const response = await t.fetch('/api/auth/sign-in/magic-link', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: process.env.SITE_URL!,
+          },
+          body: JSON.stringify({ email: recipient }),
+        });
+        expect(response.status).toBe(200);
+      }
+      const verifications = await t.query(
+        components.betterAuth.adapter.findMany,
+        {
+          model: 'verification',
+          paginationOpts: { cursor: null, numItems: 10 },
+        }
+      );
+      const owned = verifications.page.find(
+        (row: { value: string }) => JSON.parse(row.value).email === email
+      );
+      const control = verifications.page.find(
+        (row: { value: string }) =>
+          JSON.parse(row.value).email === other.user.email
+      );
+      expect(owned).toBeDefined();
+      expect(control).toBeDefined();
+
+      await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+        fixtureKey: FIXTURE_KEY,
+        fixtureId,
+      });
+      const remaining = await t.query(components.betterAuth.adapter.findMany, {
+        model: 'verification',
+        paginationOpts: { cursor: null, numItems: 10 },
+      });
+      expect(remaining.page).toMatchObject([{ _id: control._id }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('requires the preview-only fixture key before creating data', async () => {
@@ -196,15 +338,9 @@ describe('native E2E fixtures', () => {
       })
     ).rejects.toThrow('Invalid or expired E2E login code');
 
-    await t.mutation(api.e2e.mutations.cleanupTestData, {
+    await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
       fixtureKey: FIXTURE_KEY,
-      userIds: [fixture.userId],
-      personIds: [fixture.personId],
-      eventIds: [fixture.eventId],
-      postIds: [fixture.postId],
-      inviteIds: [],
-      membershipIds: [fixture.membershipId],
-      verificationIdentifiers: [fixture.loginCode],
+      fixtureId: fixture.fixtureId,
     });
 
     const deleted = await t.run(async ctx => ({
@@ -236,35 +372,19 @@ describe('native E2E fixtures', () => {
     const t = createE2ETestInstance();
     const roomsToClean = new Set<string>();
     try {
-      const ids = await t.run(async ctx => {
-        const own = await ctx.db.insert('persons', {
-          userId: 'fixture-presence-user',
-        });
-        const other = await ctx.db.insert('persons', {
-          userId: 'unlisted-presence-user',
-        });
-        const eventId = await ctx.db.insert('events', {
-          title: 'Owned fixture',
-          creatorId: own,
-          timezone: 'UTC',
-          potentialDateTimes: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        });
-        const postId = await ctx.db.insert('posts', {
-          eventId,
-          authorId: own,
-          title: 'Owned post',
-          content: 'Fixture',
-        });
-        const unlistedPostId = await ctx.db.insert('posts', {
-          eventId,
-          authorId: other,
-          title: 'Unlisted post',
-          content: 'Keep',
-        });
-        return { own, other, eventId, postId, unlistedPostId };
+      const own = await t.mutation(api.e2e.mutations.createMobileFixture, {
+        fixtureKey: FIXTURE_KEY,
       });
+      const other = await t.mutation(api.e2e.mutations.createMobileFixture, {
+        fixtureKey: FIXTURE_KEY,
+      });
+      const ids = {
+        own: own.personId,
+        other: other.personId,
+        eventId: own.eventId,
+        postId: own.postId,
+        unlistedPostId: other.postId,
+      };
       const heartbeat = (roomId: string, userId: string, sessionId: string) => {
         roomsToClean.add(roomId);
         return t.mutation(components.presence.public.heartbeat, {
@@ -324,6 +444,14 @@ describe('native E2E fixtures', () => {
         await ctx.db.delete(ids.postId);
         await ctx.db.delete(ids.eventId);
         await ctx.db.delete(ids.own);
+        await ctx.db.insert('personPresence', {
+          personId: ids.own,
+          lastSeen: Date.now(),
+        });
+        await ctx.db.insert('personPresence', {
+          personId: ids.other,
+          lastSeen: Date.now(),
+        });
       });
       const list = (roomId: string) =>
         t.query(components.presence.public.listRoom, { roomId });
@@ -332,17 +460,9 @@ describe('native E2E fixtures', () => {
       const retainedBefore = await list(unlistedRoom),
         appBefore = await list('app'),
         registryBefore = await registry();
-      const args = {
-        fixtureKey: FIXTURE_KEY,
-        userIds: [],
-        personIds: [ids.own],
-        eventIds: [ids.eventId],
-        postIds: [ids.postId],
-        inviteIds: [],
-        membershipIds: [],
-      };
+      const args = { fixtureKey: FIXTURE_KEY, fixtureId: own.fixtureId };
       await expect(
-        t.mutation(api.e2e.mutations.cleanupTestData, {
+        t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
           ...args,
           fixtureKey: 'wrong-fixture-key',
         })
@@ -352,21 +472,27 @@ describe('native E2E fixtures', () => {
       expect(await registry()).toEqual(registryBefore);
       expect(await list('post:new')).toHaveLength(1);
       expect(await list('event:new')).toHaveLength(1);
-      await t.mutation(api.e2e.mutations.cleanupTestData, {
-        ...args,
-        personIds: ['new'],
-        eventIds: ['new', ids.own],
-        postIds: ['new', ids.eventId],
-      });
-      expect(await list(postRoom)).toHaveLength(2);
-      expect(await list('app')).toEqual(appBefore);
-      expect(await registry()).toEqual(registryBefore);
-      expect(await list('post:new')).toHaveLength(1);
-      expect(await list('event:new')).toHaveLength(1);
-      await t.mutation(api.e2e.mutations.cleanupTestData, args);
+      await expect(
+        t.mutation(api.e2e.mutations.seedPost, {
+          ...args,
+          eventId: other.eventId,
+          authorPersonId: ids.own,
+          title: 'Wrong run',
+          content: 'Wrong run',
+        })
+      ).rejects.toThrow('outside this fixture attempt');
+      const receipt = await t.mutation(
+        api.e2e.mutations.cleanupFixtureAttempt,
+        args
+      );
+      expect(
+        await t.run(ctx => ctx.db.query('personPresence').collect())
+      ).toMatchObject([{ personId: ids.other }]);
       expect(await list(postRoom)).toEqual([]);
       expect(await list(eventRoom)).toEqual([]);
-      expect(await list(unlistedRoom)).toEqual(retainedBefore);
+      expect(await list(unlistedRoom)).toEqual(
+        retainedBefore.filter(row => row.userId !== ids.own)
+      );
       expect(await list('app')).toEqual(
         appBefore.filter(row => row.userId === ids.other)
       );
@@ -384,7 +510,9 @@ describe('native E2E fixtures', () => {
         retained: await list(unlistedRoom),
         registry: await registry(),
       };
-      await t.mutation(api.e2e.mutations.cleanupTestData, args);
+      expect(
+        await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, args)
+      ).toEqual(receipt);
       expect({
         app: await list('app'),
         retained: await list(unlistedRoom),
@@ -415,7 +543,10 @@ describe('native E2E fixtures', () => {
         ids.own,
         'owned-user-unlisted-room'
       );
-      expect(preservedUnlisted).toEqual(retainedToken);
+      expect(preservedUnlisted.roomToken).toBe(retainedToken.roomToken);
+      expect(preservedUnlisted.sessionToken).not.toBe(
+        retainedToken.sessionToken
+      );
     } finally {
       // Cancel heartbeat leases through the component API before restoring timers.
       // Running the component's timeout job cancels itself, which convex-test
@@ -433,6 +564,211 @@ describe('native E2E fixtures', () => {
       await t.finishInProgressScheduledFunctions();
       vi.clearAllTimers();
       vi.useRealTimers();
+    }
+  });
+  it('recovers an abandoned attempt at expiry after a failed cleanup request', async () => {
+    const t = createE2ETestInstance();
+    vi.useFakeTimers();
+    try {
+      const fixture = await t.mutation(api.e2e.mutations.createMobileFixture, {
+        fixtureKey: FIXTURE_KEY,
+      });
+      await expect(
+        t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+          fixtureKey: 'invalid',
+          fixtureId: fixture.fixtureId,
+        })
+      ).rejects.toThrow('unavailable');
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      await t.action(internal.e2e.mutations.recoverExpiredFixtures, {});
+      expect(await t.run(ctx => ctx.db.get(fixture.personId))).toBeNull();
+      expect(
+        await t.mutation(api.e2e.mutations.cleanupFixtureAttempt, {
+          fixtureKey: FIXTURE_KEY,
+          fixtureId: fixture.fixtureId,
+        })
+      ).toMatchObject({ success: true, retiredAt: Date.now() });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('continues job retirement after an attempt fails and retries it after recovery', async () => {
+    const t = createE2ETestInstance();
+    const runId = 'cleanup-failure';
+    vi.stubEnv('GROUPI_TEST_RUN_ID', runId);
+    vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() + 60_000));
+    vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
+    try {
+      const args = { fixtureKey: FIXTURE_KEY, runId };
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        {
+          ...args,
+          attemptId: 'first',
+        }
+      );
+      const user = await t.mutation(api.e2e.mutations.createTestSession, {
+        fixtureId,
+        fixtureKey: FIXTURE_KEY,
+        email: 'cleanup-failure@example.invalid',
+        name: 'Fixture',
+        username: 'cleanup-failure',
+      });
+      const now = Date.now();
+      const addSession = (index: number) =>
+        t.mutation(components.betterAuth.adapter.create, {
+          input: {
+            model: 'session',
+            data: {
+              userId: user.userId,
+              token: `fixture-extra-session-${index}`,
+              expiresAt: now + 60_000,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        });
+      let extraSessionId: string | undefined;
+      for (let index = 0; index < 100; index++) {
+        const session = await addSession(index);
+        extraSessionId = session._id;
+      }
+      await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
+        ...args,
+        attemptId: 'second',
+      });
+      const failed = await t.action(api.e2e.mutations.cleanupFixtureRun, args);
+      expect(failed).toMatchObject({
+        receipts: [],
+        unconfirmedAttemptIds: ['first'],
+        nextCursor: expect.any(String),
+      });
+      expect(await t.run(ctx => ctx.db.get(user.personId))).not.toBeNull();
+      const next = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+        ...args,
+        cursor: failed.nextCursor,
+      });
+      expect(next.receipts).toMatchObject([{ attemptId: 'second' }]);
+      await t.mutation(components.betterAuth.adapter.deleteOne, {
+        input: {
+          model: 'session',
+          where: [{ field: '_id', operator: 'eq', value: extraSessionId }],
+        },
+      });
+      const recovered = await t.action(
+        api.e2e.mutations.cleanupFixtureRun,
+        args
+      );
+      expect(recovered).toMatchObject({
+        receipts: [{ attemptId: 'first', success: true }],
+        unconfirmedAttemptIds: [],
+      });
+      expect(await t.run(ctx => ctx.db.get(user.personId))).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('scopes hosted attempts to an active capture run and retires the whole run in pages', async () => {
+    const t = createE2ETestInstance();
+    const args = {
+      fixtureKey: FIXTURE_KEY,
+      runId: 'hosted-run',
+      attemptId: 'first',
+    };
+    vi.stubEnv('GROUPI_TEST_RUN_ID', args.runId);
+    vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() + 60_000));
+    vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', undefined);
+    try {
+      await expect(
+        t.mutation(api.e2e.mutations.beginFixtureAttempt, args)
+      ).rejects.toThrow('Isolated delivery');
+      vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        args
+      );
+      const otherId = await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
+        ...args,
+        attemptId: 'second',
+      });
+      const seed = {
+        fixtureKey: FIXTURE_KEY,
+        email: 'hosted@example.invalid',
+        name: 'Fixture',
+        username: 'hosted-fixture',
+      };
+      const user = await t.mutation(api.e2e.mutations.createTestSession, {
+        ...seed,
+        fixtureId,
+      });
+      const session = await t.query(components.betterAuth.adapter.findOne, {
+        model: 'session',
+        where: [{ field: 'token', operator: 'eq', value: user.sessionToken }],
+      });
+      const actor = t.withIdentity({
+        subject: user.userId,
+        sessionId: session._id,
+      });
+      const groupId = await actor.mutation(api.groups.mutations.createGroup, {
+        name: 'Owned test group',
+      });
+      const { eventId } = await actor.mutation(
+        api.events.mutations.createEvent,
+        { title: 'Owned test event' }
+      );
+      await expect(
+        t.mutation(api.e2e.mutations.createTestSession, {
+          ...seed,
+          fixtureId: otherId,
+        })
+      ).rejects.toThrow('outside this fixture attempt');
+      await expect(
+        t.action(api.e2e.mutations.cleanupFixtureRun, {
+          fixtureKey: FIXTURE_KEY,
+          runId: 'other',
+        })
+      ).rejects.toThrow('unavailable');
+      vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() - 1));
+      const first = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+        fixtureKey: FIXTURE_KEY,
+        runId: args.runId,
+      });
+      expect(first.receipts).toMatchObject([
+        { success: true, runId: args.runId, attemptId: 'first' },
+      ]);
+      expect(first.nextCursor).not.toBeNull();
+      const second = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+        fixtureKey: FIXTURE_KEY,
+        runId: args.runId,
+        cursor: first.nextCursor,
+      });
+      expect(second.receipts).toMatchObject([
+        { success: true, runId: args.runId, attemptId: 'second' },
+      ]);
+      if (second.nextCursor) {
+        const end = await t.action(api.e2e.mutations.cleanupFixtureRun, {
+          fixtureKey: FIXTURE_KEY,
+          runId: args.runId,
+          cursor: second.nextCursor,
+        });
+        expect(end).toEqual({
+          nextCursor: null,
+          receipts: [],
+          unconfirmedAttemptIds: [],
+        });
+      }
+      expect(
+        await t.run(async ctx =>
+          Promise.all([
+            ctx.db.get(user.personId),
+            ctx.db.get(groupId),
+            ctx.db.get(eventId),
+          ])
+        )
+      ).toEqual([null, null, null]);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

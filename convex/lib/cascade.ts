@@ -169,5 +169,5 @@ export async function cascadeDeleteEventData(
 
   await deleteEventApplications(ctx, eventId);
   await deleteEventParticipationRevisions(ctx, eventId);
-  await ctx.db.delete(eventId);
+  if (await ctx.db.get(eventId)) await ctx.db.delete(eventId);
 }
