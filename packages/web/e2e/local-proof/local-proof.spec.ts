@@ -9,6 +9,7 @@ import { SignInPage } from '../page-objects/sign-in.page';
 import { selectFutureEventDate } from '../helpers/select-future-event-date';
 import {
   classifyObserverTitle,
+  classifyObserverView,
   observeEventHeader,
   observeObserverErrors,
 } from './observe-event-header';
@@ -199,6 +200,10 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
             'Local proof Event',
             'Updated local proof Event'
           ))
+      );
+      console.log(
+        'GROUPI_PROOF_OBSERVER_VIEW_' +
+          (await classifyObserverView(observer, event))
       );
       // Keep a live update failure red. Check persistence for diagnosis only.
       await observer.reload({ waitUntil: 'domcontentloaded' });

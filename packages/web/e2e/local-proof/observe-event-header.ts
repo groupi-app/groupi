@@ -90,16 +90,20 @@ export function observeEventHeader(
 
 export function observeObserverErrors(page: Page) {
   let category = 'NONE';
-  page.on('pageerror', error => {
-    if (/maximum update depth|Minified React error #185/i.test(error.message))
+  function record(message: string) {
+    if (/maximum update depth|Minified React error #185/i.test(message))
       category = 'REACT_DEPTH';
     else if (
       /transition.+(invalid|version|unexpected|out of order|mismatch)|invalid transition/i.test(
-        error.message
+        message
       )
     )
       category = 'TRANSITION';
     else if (category === 'NONE') category = 'OTHER';
+  }
+  page.on('pageerror', error => record(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') record(message.text());
   });
   return () => category;
 }
@@ -121,6 +125,27 @@ export async function classifyObserverTitle(
       },
       [originalTitle, updatedTitle]
     );
+  } catch {
+    return 'UNAVAILABLE';
+  }
+}
+
+export async function classifyObserverView(page: Page, event: string) {
+  try {
+    const url = new URL(page.url());
+    const expected = new URL(event);
+    if (url.origin !== expected.origin) return 'OTHER_ROUTE';
+    if (url.pathname === '/sign-in') return 'SIGN_IN';
+    if (url.pathname === '/onboarding') return 'ONBOARDING';
+    if (url.pathname === '/events') return 'EVENT_LIST';
+    if (url.pathname.startsWith(expected.pathname + '/'))
+      return 'EVENT_SUBPAGE';
+    if (url.pathname !== expected.pathname) return 'OTHER_ROUTE';
+    if (await page.getByText('Redirecting to events…', { exact: true }).count())
+      return 'EVENT_REDIRECT';
+    if (await page.getByText('Loading event…', { exact: true }).count())
+      return 'EVENT_LOADING';
+    return 'EVENT_ROUTE';
   } catch {
     return 'UNAVAILABLE';
   }
