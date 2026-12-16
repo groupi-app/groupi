@@ -16,6 +16,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
 }) => {
   test.setTimeout(120_000);
   const { origin } = fixtureAuthConfig(baseURL);
+  console.log('GROUPI_PROOF_STEP_AUTH');
   const auth = new SignInPage(page);
   await page.goto('/sign-in');
   await auth.emailInput.fill('local-proof@test.groupi.gg');
@@ -24,6 +25,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   await auth.magicLinkButton.press('Enter');
   await expect(page.getByText(/sign-in link sent/i).first()).toBeVisible();
 
+  console.log('GROUPI_PROOF_STEP_ONBOARDING');
   const onboarding = new OnboardingPage(creator);
   await creator.goto('/onboarding');
   await onboarding.fillProfile({ username: 'localproof', name: 'Local Proof' });
@@ -56,6 +58,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     throw new Error('Induced browser proof failure');
   }
 
+  console.log('GROUPI_PROOF_STEP_CREATE');
   await creator.goto('/create');
   await creator.getByTestId('new-event-title').fill('Local proof Event');
   await creator.getByTestId('new-event-next-button').click();
@@ -80,6 +83,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     'Local proof Event'
   );
 
+  console.log('GROUPI_PROOF_STEP_SYNC');
   const observerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
     const observer = await observerContext.newPage();
@@ -108,6 +112,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     await observerContext.close();
   }
 
+  console.log('GROUPI_PROOF_STEP_INVITE');
   await creator.goto(event + '/invite');
   await creator.getByRole('button', { name: 'Invite', exact: true }).click();
   const invite = creator.getByRole('dialog');
