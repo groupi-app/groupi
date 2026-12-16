@@ -59,3 +59,24 @@ test('retains cases from other partitions after a failure or interrupted stack',
   equal(report.discarded, false);
   deepEqual(report.inventory.cases[ids[2]], ['passed']);
 });
+
+test('preserves a browser process failure even when all reported cases passed', () => {
+  const results = partitions();
+  results[0].receipt.status = 'application-failure';
+  results[0].receipt.suiteExitCode = 2;
+  const report = mergeSuiteReceipts(results, 'firefox', revision, 1);
+  equal(report.status, 'application-failure');
+  equal(report.phase, 'browser');
+  equal(report.inventory.status, 'passed');
+  equal(report.suiteExitCode, 2);
+});
+
+test('retains valid sibling cases when a partition receipt has malformed inventory', () => {
+  const results = partitions();
+  results[0].receipt.inventory.expectedCases = {};
+  results[1].receipt.inventory.cases = [];
+  const report = mergeSuiteReceipts(results, 'firefox', revision, 1);
+  equal(report.status, 'incomplete');
+  deepEqual(report.inventory.expectedCases, ids);
+  deepEqual(report.inventory.cases, { [ids[2]]: ['passed'] });
+});

@@ -59,19 +59,30 @@ export function mergeSuiteReceipts(results, browser, revision, code) {
     const inventory = receipt?.inventory;
     if (
       !validExpected(full) ||
-      JSON.stringify(full.slice().sort()) !== baseline ||
-      !validExpected(inventory?.expectedCases) ||
-      inventory.status === 'incomplete'
+      JSON.stringify(full.slice().sort()) !== baseline
     ) {
       valid = false;
     }
-    for (const id of inventory?.expectedCases ?? []) {
+    if (
+      !validExpected(inventory?.expectedCases) ||
+      !inventory.cases ||
+      typeof inventory.cases !== 'object' ||
+      Array.isArray(inventory.cases)
+    ) {
+      valid = false;
+      continue;
+    }
+    if (!['passed', 'failed', 'flaky'].includes(inventory.status))
+      valid = false;
+    for (const id of inventory.expectedCases) {
       if (selected.has(id)) valid = false;
       selected.add(id);
     }
-    for (const [id, attempts] of Object.entries(inventory?.cases ?? {})) {
-      if (observed.has(id) || !inventory.expectedCases.includes(id))
+    for (const [id, attempts] of Object.entries(inventory.cases)) {
+      if (observed.has(id) || !inventory.expectedCases.includes(id)) {
         valid = false;
+        continue;
+      }
       observed.set(id, attempts);
     }
   }
@@ -96,7 +107,8 @@ export function mergeSuiteReceipts(results, browser, revision, code) {
     receipts.reduce((total, receipt) => total + (receipt?.[field] ?? 0), 0);
   const blocked = receipts.find(
     receipt =>
-      receipt && receipt.phase !== 'browser' && receipt.status !== 'passed'
+      receipt &&
+      !['passed', 'failed', 'flaky', 'incomplete'].includes(receipt.status)
   );
   return {
     ...template,
