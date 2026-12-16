@@ -40,4 +40,6 @@ crons.interval(
   {}
 );
 
+crons.interval('recover abandoned E2E fixtures', { minutes: 30 }, internal.e2e.mutations.recoverExpiredFixtures, {});
+
 export default crons;

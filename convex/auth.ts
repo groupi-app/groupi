@@ -1,3 +1,4 @@
+import { recordFixturePerson } from './e2e/ownership';
 import {
   groupEventAccessForPerson,
   hasCurrentGroupEventParticipation,
@@ -98,6 +99,7 @@ async function initializePersonForUser(ctx: MutationCtx, userId: string) {
   if (existing) return;
   const now = Date.now();
   const personId = await ctx.db.insert('persons', { userId, updatedAt: now });
+  await recordFixturePerson(ctx, userId, personId);
   await ctx.db.insert('personSettings', { personId, updatedAt: now });
 }
 
@@ -995,6 +997,7 @@ export async function ensurePersonRecord(ctx: MutationCtx, userId: string) {
       userId: userId,
       updatedAt: now,
     });
+    await recordFixturePerson(ctx, userId, personId);
     person = await ctx.db.get(personId);
 
     // Create default settings

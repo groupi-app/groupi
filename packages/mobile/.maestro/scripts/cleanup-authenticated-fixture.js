@@ -6,16 +6,10 @@ if (output.authenticatedFixture) {
   var response = http.post(convexUrl + '/api/mutation', {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      path: 'e2e/mutations:cleanupTestData',
+      path: 'e2e/mutations:cleanupFixtureAttempt',
       args: {
         fixtureKey: E2E_FIXTURE_KEY,
-        userIds: [fixture.userId],
-        personIds: [fixture.personId],
-        eventIds: [fixture.eventId],
-        postIds: [fixture.postId],
-        inviteIds: [],
-        membershipIds: [fixture.membershipId],
-        verificationIdentifiers: [fixture.loginCode],
+        fixtureId: fixture.fixtureId,
       },
       format: 'json',
     }),
