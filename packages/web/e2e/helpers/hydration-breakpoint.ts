@@ -40,7 +40,11 @@ export async function observeHydrationRegion(page: Page, origin: string) {
   const locations = await productionBreakpoints;
   if (!locations.length) return undefined;
 
-  const session = await page.context().newCDPSession(page);
+  const session = await page
+    .context()
+    .newCDPSession(page)
+    .catch(() => undefined);
+  if (!session) return undefined;
   let region: Region | undefined;
 
   session.on('Debugger.paused', event => {
@@ -73,13 +77,18 @@ export async function observeHydrationRegion(page: Page, origin: string) {
     })().catch(() => undefined);
   });
 
-  await session.send('Debugger.enable');
-  for (const { path, lineNumber, columnNumber } of locations) {
-    await session.send('Debugger.setBreakpointByUrl', {
-      url: new URL('/_next/static/chunks/' + path, origin).href,
-      lineNumber,
-      columnNumber,
-    });
+  try {
+    await session.send('Debugger.enable');
+    for (const { path, lineNumber, columnNumber } of locations) {
+      await session.send('Debugger.setBreakpointByUrl', {
+        url: new URL('/_next/static/chunks/' + path, origin).href,
+        lineNumber,
+        columnNumber,
+      });
+    }
+  } catch {
+    await session.detach().catch(() => undefined);
+    return undefined;
   }
   return () => {
     const observed = region;
