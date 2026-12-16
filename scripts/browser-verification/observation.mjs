@@ -60,6 +60,49 @@ const retryStatuses = new Set([
 const caseStatuses = new Set(['expected', 'unexpected', 'flaky', 'skipped']);
 const specPath = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.spec\.ts$/;
 
+function caseKey(browser, spec) {
+  if (
+    !specPath.test(spec.file) ||
+    !positiveInteger(spec.line) ||
+    typeof spec.title !== 'string'
+  )
+    throw new Error('Invalid browser case');
+  return createHash('sha256')
+    .update(JSON.stringify([browser, spec.file, spec.line, spec.title]))
+    .digest('hex');
+}
+
+export function assessHarnessRun(
+  browser,
+  { inventory, report, exitCode },
+  exceptions
+) {
+  const result = assessBrowser(browser, report, exceptions);
+  if (result.status !== 'clean') return result;
+  const incomplete = { ...result, status: 'infrastructure' };
+  try {
+    if (exitCode !== 0 || inventory.errors?.length !== 0) return incomplete;
+    const required = new Set();
+    for (const spec of walk(inventory.suites)) {
+      const key = caseKey(browser, spec);
+      if (
+        spec.tests.length !== 1 ||
+        spec.tests[0].projectName !== browser ||
+        required.has(key)
+      )
+        return incomplete;
+      required.add(key);
+    }
+    return required.size === result.cases.length &&
+      result.cases.every(({ key }) => required.delete(key)) &&
+      !required.size
+      ? result
+      : incomplete;
+  } catch {
+    return incomplete;
+  }
+}
+
 export function assessBrowser(
   browser,
   raw,
@@ -71,8 +114,7 @@ export function assessBrowser(
   try {
     if (!browsers.includes(browser) || raw.errors?.length !== 0) return infra;
     for (const spec of walk(raw.suites)) {
-      if (!specPath.test(spec.file) || !positiveInteger(spec.line))
-        return infra;
+      const key = caseKey(browser, spec);
       for (const entry of spec.tests) {
         if (
           entry.projectName !== browser ||
@@ -84,9 +126,6 @@ export function assessBrowser(
           )
         )
           return infra;
-        const key = createHash('sha256')
-          .update(JSON.stringify([browser, spec.file, spec.line, spec.title]))
-          .digest('hex');
         const attempts = entry.results.map(result => result.status);
         const result = {
           key,

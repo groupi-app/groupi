@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import {
   admitEvent,
   assessBrowser,
+  assessHarnessRun,
   browsers,
   qualifyingStreak,
   reportStatus,
@@ -107,7 +108,6 @@ async function doBrowser(browser, sandbox, archive, preview) {
     env: {
       CI: 'true',
       GROUPI_BROWSER: browser,
-      PLAYWRIGHT_JSON_OUTPUT_FILE: '/tmp/raw.json',
       PLAYWRIGHT_BROWSERS_PATH: '/tmp/browsers',
       E2E_TESTING: 'true',
       E2E_FIXTURE_KEY: preview.credentials.fixtureKey,
@@ -125,12 +125,19 @@ async function doBrowser(browser, sandbox, archive, preview) {
       done
       /usr/local/bin/pnpm install --frozen-lockfile --ignore-scripts >&2
       /usr/local/bin/pnpm --filter @groupi/web exec playwright install "$GROUPI_BROWSER" >&2
-      /usr/local/bin/pnpm e2e --project="$GROUPI_BROWSER" --reporter=json --output=/tmp/results >&2 || true
-      cat /tmp/raw.json`,
+      PLAYWRIGHT_JSON_OUTPUT_FILE=/tmp/inventory.json /usr/local/bin/pnpm e2e --project="$GROUPI_BROWSER" --list --reporter=json >&2
+      exit_code=0
+      PLAYWRIGHT_JSON_OUTPUT_FILE=/tmp/raw.json /usr/local/bin/pnpm e2e --project="$GROUPI_BROWSER" --reporter=json --output=/tmp/results >&2 || exit_code=$?
+      printf '{"exitCode":%s,"inventory":' "$exit_code"
+      cat /tmp/inventory.json
+      printf ',"report":'
+      cat /tmp/raw.json
+      printf '}'
+      `,
   });
   browserProcesses.add(job.stop);
   try {
-    return assessBrowser(browser, JSON.parse(await job.result), exceptions);
+    return assessHarnessRun(browser, JSON.parse(await job.result), exceptions);
   } catch {
     return assessBrowser(browser, {});
   } finally {
@@ -147,6 +154,9 @@ function publish(report) {
       '## Isolated browser verification (observation)',
       '',
       'Revision `' + report.revision + '`',
+      ...(report.harnessRevision
+        ? ['Test harness `' + report.harnessRevision + '`']
+        : []),
       'Result **' +
         report.status +
         '** · Environment **' +
@@ -185,7 +195,7 @@ function publish(report) {
           .map(entry => {
             const link =
               'https://github.com/groupi-app/groupi/blob/' +
-              report.revision +
+              (report.harnessRevision ?? report.revision) +
               '/packages/web/e2e/' +
               (entry.file.startsWith('specs/') ? '' : 'specs/') +
               entry.file +
@@ -251,6 +261,7 @@ async function observe(claim, config, db) {
     requestId: claim.id,
     revision: claim.revision,
     sourceTree: git(['rev-parse', claim.revision + '^{tree}']),
+    harnessRevision: git(['rev-parse', 'HEAD']),
     kind: claim.kind,
     runId: null,
     environment: 'not-provisioned',
@@ -264,8 +275,8 @@ async function observe(claim, config, db) {
     const request = join(scratch, 'request.json');
     const handoff = join(scratch, 'preview.json');
     const sandbox = sandboxConfig(config);
-    const archive = join(scratch, 'source.tar');
-    git(['archive', '--format=tar', '-o', archive, claim.revision]);
+    const archive = join(scratch, 'harness.tar');
+    git(['archive', '--format=tar', '-o', archive, report.harnessRevision]);
     if (canceled) return;
 
     // Import only the already-authorized object from the local trusted checkout.

@@ -44,7 +44,12 @@ PID and filesystem namespaces. The container has no host mounts, runs without
 capabilities, and has a read-only image plus private temporary storage.
 The deployment sandbox uses the image's pinned Convex CLI and receives only
 the short-lived deploy key for its exact backend. Browser sandboxes receive
-only the disposable fixture key and origins. Configure a host timer to remove
+only the disposable fixture key and origins. They run the test harness at the
+trusted worker checkout revision against the candidate services. For each
+browser the harness must report every journey from its own Playwright list and
+exit successfully. Add or update journeys through the protected worker checkout
+before relying on them in candidate reports. Reports record both the deployed
+candidate revision and the tested harness revision. Configure a host timer to remove
 stale `groupi-candidate-*` containers after an abrupt coordinator termination.
 Missing sandbox configuration or container execution fails verification.
 

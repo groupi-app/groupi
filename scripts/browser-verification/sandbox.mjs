@@ -36,7 +36,7 @@ export function runCandidate({ sandbox, archive, script, env, timeout }) {
     '--memory=8g',
     '--shm-size=512m',
     '--tmpfs',
-    '/tmp:rw,nosuid,nodev,size=6g,mode=1777',
+    '/tmp:rw,exec,nosuid,nodev,size=6g,mode=1777',
     '--entrypoint',
     '/bin/sh',
     ...Object.keys(env).map(key => '--env=' + key),

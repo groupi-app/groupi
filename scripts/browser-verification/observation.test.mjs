@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   admitEvent,
   assessBrowser,
+  assessHarnessRun,
   reportStatus,
   qualifyingStreak,
 } from './observation.mjs';
@@ -172,4 +173,36 @@ test('cleanup and isolation take priority and only distinct clean staging revisi
       0
     );
   }
+});
+
+test('a clean browser run must cover the complete trusted inventory and exit successfully', () => {
+  const passed = browserResult('expected', [{ retry: 0, status: 'passed' }]);
+  const listed = structuredClone(passed);
+  const spec = listed.suites[0].specs[0];
+  listed.suites[0].specs.push({ ...spec, title: 'Another required journey' });
+  const full = structuredClone(passed);
+  full.suites[0].specs.push({
+    ...full.suites[0].specs[0],
+    title: 'Another required journey',
+  });
+  for (const [report, exitCode, status] of [
+    [full, 0, 'clean'],
+    [passed, 0, 'infrastructure'],
+    [full, 1, 'infrastructure'],
+  ]) {
+    assert.equal(
+      assessHarnessRun('webkit', { inventory: listed, report, exitCode })
+        .status,
+      status
+    );
+  }
+  const failed = browserResult('unexpected', [{ retry: 0, status: 'failed' }]);
+  assert.equal(
+    assessHarnessRun('webkit', {
+      inventory: listed,
+      report: failed,
+      exitCode: 1,
+    }).status,
+    'product-failure'
+  );
 });
