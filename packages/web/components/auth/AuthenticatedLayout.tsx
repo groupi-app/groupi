@@ -1,5 +1,6 @@
 'use client';
 
+import { useHydrated } from '@/hooks/use-hydrated';
 import { useSession } from '@/lib/auth-client';
 import { useConvexAuth } from 'convex/react';
 import { useRouter, usePathname } from 'next/navigation';
@@ -44,6 +45,7 @@ export function AuthenticatedLayout({
   skipOnboardingCheck = false,
   loadingFallback = <AuthLoadingSpinner />,
 }: AuthenticatedLayoutProps) {
+  const hydrated = useHydrated();
   const { data: session, isPending } = useSession();
   const { isLoading: isConvexAuthLoading } = useConvexAuth();
   const router = useRouter();
@@ -55,15 +57,15 @@ export function AuthenticatedLayout({
   const { data: needsOnboarding } = useNeedsOnboardingFromContext();
 
   useEffect(() => {
-    if (!isPending && !isAuthenticated) {
+    if (hydrated && !isPending && !isAuthenticated) {
       // Preserve the intended destination for post-login redirect
       const returnUrl = encodeURIComponent(pathname);
       router.push(`${redirectTo}?returnUrl=${returnUrl}`);
     }
-  }, [isAuthenticated, isPending, router, redirectTo, pathname]);
+  }, [hydrated, isAuthenticated, isPending, router, redirectTo, pathname]);
 
-  // Show loading spinner while checking auth status
-  if (isPending) {
+  // Match the server shell even if auth resolved before this boundary hydrated.
+  if (!hydrated || isPending) {
     return <>{loadingFallback}</>;
   }
 

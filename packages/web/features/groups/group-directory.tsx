@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useConvexAuth } from 'convex/react';
+import { useRouteAuth } from '@/hooks/convex/use-route-auth';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ export function GroupDirectory() {
 }
 
 function DirectoryContent() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useRouteAuth();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const invited = searchParams.get('tab') === 'invited';

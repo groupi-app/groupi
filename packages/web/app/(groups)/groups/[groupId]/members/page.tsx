@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useConvexAuth } from 'convex/react';
+import { useRouteAuth } from '@/hooks/convex/use-route-auth';
 import type { Id } from '@/convex/_generated/dataModel';
 import { GroupMemberRoster } from '@/components/organisms/group-member-roster';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { useGroup } from '@/hooks/convex/use-groups';
 
 export default function GroupMembersPage() {
   const { groupId } = useParams<{ groupId: Id<'groups'> }>();
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useRouteAuth();
   const groupHref = `/groups/${groupId}`;
   if (isLoading) return <p role='status'>Loading members…</p>;
   return (

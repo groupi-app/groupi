@@ -4,7 +4,7 @@ import { Navigation } from './navigation';
 import { OnboardingNav } from './onboarding-nav';
 import { useGlobalUser } from '@/context/global-user-context';
 import { usePathname } from 'next/navigation';
-import { useSyncExternalStore } from 'react';
+import { useHydrated } from '@/hooks/use-hydrated';
 
 type NavItem = {
   href: string;
@@ -12,21 +12,13 @@ type NavItem = {
   disabled?: boolean;
 };
 
-const subscribeToHydration = () => () => {};
-const getClientSnapshot = () => true;
-const getServerSnapshot = () => false;
-
 /**
  * Wrapper for Navigation that handles onboarding state
  * Shows minimal nav during onboarding, full nav after completion
  */
 export function NavigationWrapper({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
-  const hydrated = useSyncExternalStore(
-    subscribeToHydration,
-    getClientSnapshot,
-    getServerSnapshot
-  );
+  const hydrated = useHydrated();
 
   // Use global user context instead of direct queries
   const { session, isSessionPending, needsOnboarding } = useGlobalUser();
