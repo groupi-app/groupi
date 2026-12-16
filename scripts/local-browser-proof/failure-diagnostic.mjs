@@ -13,6 +13,15 @@ const categories = [
   ...['shell', 'header', 'main', 'footer', 'unknown'].map(
     region => `page-hydration-html-${region}`
   ),
+  ...[
+    'preserved',
+    'header',
+    'main',
+    'footer',
+    'mixed',
+    'replaced',
+    'unobserved',
+  ].map(mask => `page-hydration-html-dom-${mask}`),
   'page-hydration-boundary',
   'page-hydration-root',
   'page-service-worker',

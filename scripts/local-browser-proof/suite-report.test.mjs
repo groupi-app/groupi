@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accountForSuite } from './suite-report.mjs';
+import { validFailureDiagnostic } from './failure-diagnostic.mjs';
 
 const first = 'a'.repeat(64);
 const second = 'b'.repeat(64);
@@ -83,4 +84,19 @@ test('preserves streamed attempts after Playwright exits before its final report
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('accepts fixed shell recovery categories and excludes unrecognized observations', () => {
+  const outcomes = { [first]: ['failed'] };
+  const attempt = [
+    first,
+    0,
+    'page-hydration-html-dom-preserved',
+    'shared-post',
+    123,
+    'event-post',
+  ];
+  assert.equal(validFailureDiagnostic(attempt, outcomes), true);
+  attempt[2] = 'page-hydration-html-dom-private-node';
+  assert.equal(validFailureDiagnostic(attempt, outcomes), false);
 });

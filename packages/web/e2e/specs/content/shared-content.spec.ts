@@ -8,6 +8,7 @@ import type { api as generatedApi } from '../../../../../convex/_generated/api';
 const api = anyApi as unknown as typeof generatedApi;
 import type { Id } from '../../../../../convex/_generated/dataModel';
 import { observeHydrationRegion } from '../../helpers/hydration-breakpoint';
+import { observeHydrationShell } from '../../helpers/hydration-shell';
 import { ConvexSeeder } from '../../helpers/convex-seeder';
 import {
   authenticateFixture,
@@ -408,13 +409,25 @@ for (const { narrow, journey } of [
       route.abort('blockedbyclient')
     );
     let firstPageError:
-      | { category: string; phase: string; route: string }
+      | {
+          category: string;
+          phase: string;
+          route: string;
+          shellMask?: Awaited<ReturnType<typeof observeHydrationShell>>;
+        }
       | undefined;
     const watchPageErrors = async (observedPage: Page) => {
+      const shellMask =
+        testInfo.retry === 0 &&
+        testInfo.config.metadata.hydrationDiagnostics === true &&
+        testInfo.project.name === 'chromium' &&
+        baseURL
+          ? await observeHydrationShell(observedPage, new URL(baseURL).origin)
+          : undefined;
       const takeRegion =
         (process.env.GROUPI_HYDRATION_DIAGNOSTIC === '1' ||
           (testInfo.retry > 0 &&
-            testInfo.config.metadata.hydrationDiagnosticsOnRetry === true)) &&
+            testInfo.config.metadata.hydrationDiagnostics === true)) &&
         testInfo.project.name === 'chromium' &&
         baseURL
           ? await observeHydrationRegion(observedPage, new URL(baseURL).origin)
@@ -430,6 +443,7 @@ for (const { narrow, journey } of [
               : category,
           phase: currentPhase,
           route: pageErrorRoute(observedPage.url()),
+          shellMask,
         };
       });
     };
@@ -620,14 +634,19 @@ for (const { narrow, journey } of [
         ).toBeVisible();
       }
       phase(firstPageError?.phase ?? 'shared-page-health');
-      if (firstPageError)
+      if (firstPageError) {
+        const mask = firstPageError.shellMask?.();
         testInfo.annotations.push(
           {
             type: 'suite-error-category',
-            description: firstPageError.category,
+            description:
+              firstPageError.category === 'page-hydration-html' && mask
+                ? `${firstPageError.category}-dom-${mask}`
+                : firstPageError.category,
           },
           { type: 'suite-error-route', description: firstPageError.route }
         );
+      }
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
       await retireFixtures();
