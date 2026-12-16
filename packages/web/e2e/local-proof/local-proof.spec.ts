@@ -30,6 +30,28 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   await onboarding.continueButton.click();
   await expect(creator).toHaveURL(new URL('/events', origin).href);
 
+  const scenario = process.env.GROUPI_LOCAL_PROOF;
+  if (scenario === 'backend-failure' || scenario === 'cancelled') {
+    console.log('GROUPI_PROOF_READY_FOR_DRILL');
+    await expect
+      .poll(
+        async () => {
+          try {
+            const response = await creator.request.get(
+              'http://localhost:3211/api/v2/health',
+              { timeout: 1000 }
+            );
+            return response.ok();
+          } catch {
+            return false;
+          }
+        },
+        { timeout: 45_000 }
+      )
+      .toBe(false);
+    throw new Error('Observed isolated backend outage');
+  }
+
   if (process.env.GROUPI_LOCAL_PROOF === 'application-failure') {
     throw new Error('Induced browser proof failure');
   }
@@ -85,4 +107,17 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   } finally {
     await observerContext.close();
   }
+
+  await creator.goto(event + '/invite');
+  await creator.getByRole('button', { name: 'Invite', exact: true }).click();
+  const invite = creator.getByRole('dialog');
+  await invite.getByRole('tab', { name: 'Email', exact: true }).click();
+  await invite
+    .locator('#manual-email')
+    .fill('local-proof-invite@test.groupi.gg');
+  await invite.getByRole('button', { name: 'Add to list' }).click();
+  await invite.getByRole('button', { name: 'Send (1)', exact: true }).click();
+  await expect(
+    invite.getByRole('button', { name: 'Send', exact: true })
+  ).toBeDisabled();
 });

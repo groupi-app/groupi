@@ -31,3 +31,31 @@ On Linux, commit the changes, then run
 `PROOF_RECEIPT=/tmp/groupi-proof.json bash scripts/local-browser-proof/run.sh chromium normal`.
 Check the receipt contract with
 `node --test scripts/local-browser-proof/receipt.test.mjs`.
+
+## Full suite observations
+
+**Isolated browser suite** runs the three desktop projects on PRs to `test`
+and `main` and on pushes to `test`. Pushes to `test` also run the two advisory
+mobile emulations. Dispatch with a full commit SHA that contains this harness,
+and choose the desktop matrix, all projects, or one project. Manual attempts
+and mobile emulations carry the diagnostic-only flag. The fast CI workflow
+runs independently.
+
+Each job compares Playwright's list-only inventory to the completed attempts
+from the same checkout and project. Skips, missing cases, and recovered passes
+fail the desktop observation. The fixtures populate synthetic data and use
+fresh fixture attempts and sessions on retries. The receipt exposes case ID
+hashes and outcome enums. Playwright output, auth state, network traffic,
+screenshots, traces and video are excluded from the artifact.
+
+Each resulting `groupi-browser.json` is an untrusted candidate observation
+with `releaseEligible: false`. A trusted consumer must independently resolve
+the expected source, inventory, workflow, and result before using it as
+release evidence. Missing receipts or unconfirmed cleanup require a fresh
+attempt. Actual hosted cancellation and artifact retention need verification
+on GitHub; runner disposal is the containment fallback.
+
+Verify the contract locally with
+`node --test scripts/local-browser-proof/{receipt,suite-report}.test.mjs`.
+On Linux with Docker, run the suite from a committed source via
+`bash scripts/local-browser-proof/run.sh chromium normal suite`.

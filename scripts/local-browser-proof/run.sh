@@ -4,15 +4,24 @@ umask 077
 
 browser=${1:-chromium}
 scenario=${2:-normal}
-case "$browser" in chromium|firefox|webkit) ;; *) exit 64 ;; esac
+mode=${3:-proof}
+case "$mode:$browser" in
+  proof:chromium|proof:firefox|proof:webkit) ;;
+  suite:*|visual:*)
+    case "$browser" in chromium|firefox|webkit|mobile-chrome|mobile-safari) ;; *) exit 64 ;; esac
+    ;;
+  *) exit 64 ;;
+esac
 case "$scenario" in normal|application-failure|backend-failure|cancelled) ;; *) exit 64 ;; esac
+[[ "$mode" == proof || "$scenario" == normal ]] || exit 64
 [[ "$(uname -s)" == Linux ]] && command -v docker >/dev/null || {
   echo 'Local proof requires Linux and Docker' >&2
   exit 69
 }
 cd "$(git rev-parse --show-toplevel)"
 revision=$(git rev-parse HEAD)
-[[ -z ${GITHUB_SHA:-} || "$revision" == "$GITHUB_SHA" ]] 2>/dev/null || exit 65
+expected_revision=${PROOF_REVISION:-${GITHUB_SHA:-$revision}}
+[[ "$revision" == "$expected_revision" ]] || exit 65
 receipt=${PROOF_RECEIPT:-/tmp/groupi-proof-$browser.json}
 rm -f "$receipt"
 scratch=$(mktemp -d)
@@ -26,30 +35,49 @@ client="$prefix-client"
 stage=preparation-failure
 isolated=false capture=false fixture=false discarded=false
 started=$SECONDS
-startup=0
+startup=0 preparation=0
+inventory='{"status":"incomplete","expectedCases":[],"cases":{}}'
+diagnostic=${PROOF_DIAGNOSTIC_ONLY:-false}
+[[ "$diagnostic" == true || "$diagnostic" == false ]] || exit 64
+if [[ "$mode" == visual ]]; then diagnostic=true; fi
 injected=false
 
 finish() {
   result=$?
   trap '' INT TERM
   trap - EXIT
+  if [[ "$mode" != proof ]]; then
+    for name in "$browser_client" "$client" "$prefix-admin" "$web"; do
+      docker rm -fv "$name" >/dev/null 2>&1 || true
+    done
+    inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual")
+    if [[ "$isolated" == true && -n ${run_args:-} ]]; then
+      if admin cleanup-fixtures "$prefix" >/dev/null 2>&1; then fixture=true; fi
+      if ! admin cleanup-delivery "$prefix" >/dev/null 2>&1; then capture=false; fi
+    fi
+  fi
   for name in "$browser_client" "$client" "$prefix-admin" "$web" "$backend" "$network"; do
     docker rm -fv "$name" >/dev/null 2>&1 || true
   done
-  if remaining=$(docker ps -aq --filter "label=groupi.proof=$prefix") && [[ -z "$remaining" ]]; then
-    discarded=true
-  fi
   docker image rm "$build" >/dev/null 2>&1 || true
   rm -rf "$scratch"
+  if remaining=$(docker ps -aq --filter "label=groupi.proof=$prefix") &&
+    [[ -z "$remaining" && ! -e "$scratch" ]] &&
+    images=$(docker image ls -q "$build") && [[ -z "$images" ]]; then
+    discarded=true
+  fi
   jq -n --arg revision "$revision" --arg browser "$browser" --arg scenario "$scenario" \
-    --arg status "$stage" --argjson elapsedSeconds "$((SECONDS - started))" \
+    --arg status "$stage" --arg mode "$mode" --arg attempt "$prefix" \
+    --argjson inventory "$inventory" --argjson diagnosticOnly "$diagnostic" \
+    --argjson preparationSeconds "$preparation" --argjson elapsedSeconds "$((SECONDS - started))" \
     --argjson injected "$injected" --argjson startupSeconds "$startup" --argjson isolated "$isolated" \
     --argjson captureVerified "$capture" --argjson fixtureRetired "$fixture" \
     --argjson discarded "$discarded" --argjson diskAvailableKiB "$(df -Pk . | awk 'NR==2{print $4}')" \
     '{ $revision, $browser, $scenario, $status, $elapsedSeconds, $startupSeconds,
+       $mode, $attempt, $diagnosticOnly, $inventory, $preparationSeconds,
        $isolated, $injected, $captureVerified, $fixtureRetired, $discarded, $diskAvailableKiB,
        releaseEligible: false }' > "$receipt"
-  cat "$receipt"
+  jq 'del(.inventory)' "$receipt"
   if [[ $result == 0 ]]; then
     node --input-type=module -e '
       import { readFileSync } from "node:fs";
@@ -72,6 +100,7 @@ docker pull "$backend_image" >/dev/null
 docker pull "$supervisor_image" >/dev/null
 admin_script=$(<scripts/local-browser-proof/admin.mjs)
 boot_started=$SECONDS
+preparation=$((boot_started - started))
 
 stage=isolation-failure
 docker run -d --name "$network" --label "groupi.proof=$prefix" \
@@ -91,7 +120,7 @@ docker run -d --name "$backend" "${sandbox[@]}" \
   "$backend_image" >/dev/null
 
 runtime() {
-  docker run --rm "${sandbox[@]}" --name "$client" "$@"
+  timeout --kill-after=3s 30s docker run --rm "${sandbox[@]}" --name "$client" "$@"
 }
 ready() {
   runtime "$supervisor_image" node -e '
@@ -138,6 +167,7 @@ admin push < "$scratch/push.json" >/dev/null 2>&1
 wait_ready http://localhost:3211/api/v2/health
 admin run deliveryCapture/queries:proof "$run_args" 2>/dev/null |
   jq -e --arg run "$prefix" '.runId == $run and (.channels | sort) == ["discord","email","push","webhook"]' >/dev/null
+if [[ "$mode" != proof ]]; then capture=true; fi
 
 stage=application-failure
 runtime_env=(-e E2E_TESTING=true -e E2E_BASE_URL=http://localhost:3000 -e E2E_FIXTURE_KEY \
@@ -147,32 +177,90 @@ docker run -d --name "$web" "${sandbox[@]}" "${runtime_env[@]}" "$build" \
 wait_ready http://localhost:3000
 wait_ready http://localhost:3000/api/auth/get-session
 startup=$((SECONDS - boot_started))
+(( startup <= 600 ))
 
-case "$scenario" in
-  backend-failure) docker stop -t 2 "$backend" >/dev/null; injected=true ;;
-  cancelled) injected=true; kill -TERM "$$" ;;
-esac
-
-proof_code=0
-proof_output=$(runtime "${runtime_env[@]}" -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" \
-  --shm-size 1g "$build" pnpm --dir packages/web exec playwright test \
-  --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
-  awk '$0 == "GROUPI_PROOF_FIXTURE_RETIRED" || $0 == "GROUPI_PROOF_INJECTED"') || proof_code=$?
-if [[ "$proof_output" == *GROUPI_PROOF_INJECTED* && "$scenario" == application-failure ]]; then
-  injected=true
+if [[ "$mode" != proof ]]; then
+  config=e2e/isolated-suite/playwright.config.ts
+  if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
+  suite_playwright() {
+    docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" -e CI=true \
+      --shm-size 1g "$build" pnpm --dir packages/web exec playwright test \
+      --config "$config" --project "$browser" "$@"
+  }
+  suite_playwright --list >"$scratch/expected" 2>/dev/null
+  suite_code=0
+  suite_playwright >"$scratch/actual" 2>/dev/null &
+  wait "$!" || suite_code=$?
+  inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual")
+  stage=$(jq -r .status <<<"$inventory")
+  if (( suite_code != 0 )) && [[ "$stage" == passed ]]; then stage=application-failure; fi
+  [[ "$stage" == passed ]]
+  exit
 fi
-if [[ "$proof_output" == *GROUPI_PROOF_FIXTURE_RETIRED* ]]; then
-  if fixture_id=$(admin run e2e/mutations:listFixtureRunAttempts "$run_args" 2>/dev/null |
-    jq -er 'select((.attempts | length) == 1) | .attempts[0]._id'); then
-    retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args")
-    if admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |
-      jq -e --arg run "$prefix" '.success == true and .runId == $run and (.retiredAt | type) == "number"' >/dev/null; then
-      fixture=true
+
+retire_fixtures() {
+  local cursor=null page page_args fixture_id retire_args page_number total=0
+  for ((page_number=0; page_number<50; page_number++)); do
+    page_args=$(jq -c --argjson cursor "$cursor" '. + {$cursor}' <<< "$run_args") || return
+    page=$(admin run e2e/mutations:listFixtureRunAttempts "$page_args" 2>/dev/null) || return
+    while IFS= read -r fixture_id; do
+      retire_args=$(jq -c --arg fixtureId "$fixture_id" '. + {$fixtureId}' <<< "$run_args") || return
+      admin run e2e/mutations:retireFixtureRunAttempt "$retire_args" 2>/dev/null |
+        jq -e --arg run "$prefix" '.success == true and .runId == $run and (.retiredAt | type) == "number"' >/dev/null || return
+      total=$((total + 1))
+    done < <(jq -r '.attempts[]._id' <<< "$page")
+    cursor=$(jq -c '.nextCursor' <<< "$page") || return
+    if [[ "$cursor" == null ]]; then
+      ((total > 0))
+      return
     fi
+  done
+  return 1
+}
+
+run_browser() {
+  docker run --rm "${sandbox[@]}" --name "$browser_client" "${runtime_env[@]}" \
+    -e CI=true -e GROUPI_LOCAL_PROOF="$scenario" --shm-size 1g "$build" \
+    pnpm --dir packages/web exec playwright test \
+    --config e2e/local-proof/playwright.config.ts --project "$browser" 2>/dev/null |
+    awk '/^GROUPI_PROOF_(FIXTURE_RETIRED|INJECTED|READY_FOR_DRILL|OBSERVED_BACKEND_OUTAGE)$/ {print; fflush()}'
+}
+
+proof_log="$scratch/proof-markers"
+run_browser > "$proof_log" &
+proof_pid=$!
+if [[ "$scenario" == backend-failure || "$scenario" == cancelled ]]; then
+  drill_started=$SECONDS
+  until grep -qx GROUPI_PROOF_READY_FOR_DRILL "$proof_log"; do
+    kill -0 "$proof_pid" 2>/dev/null && (( SECONDS - drill_started < 120 )) || exit 1
+    sleep 1
+  done
+  admin run e2e/mutations:listFixtureRunAttempts "$run_args" 2>/dev/null |
+    jq -e '(.attempts | length) > 0' >/dev/null
+  if [[ "$scenario" == backend-failure ]]; then
+    docker stop -t 2 "$backend" >/dev/null
+  else
+    docker stop -t 2 "$browser_client" >/dev/null
+    wait "$proof_pid" || true
+    if retire_fixtures; then fixture=true; fi
+    injected=true
+    kill -TERM "$$"
   fi
 fi
+
+proof_code=0
+wait "$proof_pid" || proof_code=$?
+if grep -qx GROUPI_PROOF_INJECTED "$proof_log" && [[ "$scenario" == application-failure ]]; then
+  injected=true
+fi
+if grep -qx GROUPI_PROOF_FIXTURE_RETIRED "$proof_log" && retire_fixtures; then
+  fixture=true
+fi
 if (( proof_code != 0 )); then
-  if ! ready http://localhost:3210/version || ! ready http://localhost:3211/api/v2/health; then
+  if grep -qx GROUPI_PROOF_OBSERVED_BACKEND_OUTAGE "$proof_log" && [[ "$scenario" == backend-failure ]]; then
+    stage=backend-failure
+    injected=true
+  elif ! ready http://localhost:3210/version || ! ready http://localhost:3211/api/v2/health; then
     stage=backend-failure
   fi
   exit 1
@@ -180,8 +268,15 @@ fi
 
 stage=capture-failure
 list_args=$(jq -c '. + {paginationOpts:{cursor:null,numItems:20}}' <<< "$run_args")
-admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
-  jq -e --arg run "$prefix" '.isDone and any(.page[]; .runId == $run and .channel == "email" and .recipient == "local-proof@test.groupi.gg")' >/dev/null
+capture_started=$SECONDS
+until admin run deliveryCapture/queries:list "$list_args" 2>/dev/null |
+  jq -e --arg run "$prefix" '
+    .isDone and ([.page[] | select(.runId == $run and .channel == "email") | .recipient] |
+    index("local-proof@test.groupi.gg") != null and index("local-proof-invite@test.groupi.gg") != null)
+  ' >/dev/null; do
+  ((SECONDS - capture_started < 20)) || exit 1
+  sleep 1
+done
 capture=true
 admin run deliveryCapture/mutations:retire "$run_args" 2>/dev/null |
   jq -e '.complete == true' >/dev/null

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 
 const key = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY;
 if (!key) throw new Error('Local admin authorization is missing');
@@ -14,6 +15,12 @@ async function post(path, data, compressed = false) {
       Authorization: 'Convex ' + key,
       'Content-Type': 'application/json',
       'Convex-Client': 'npm-1.43.0',
+      traceparent:
+        '00-' +
+        randomBytes(16).toString('hex') +
+        '-' +
+        randomBytes(8).toString('hex') +
+        '-01',
       ...(compressed ? { 'Content-Encoding': 'br' } : {}),
     },
     body: compressed ? brotliCompressSync(json) : json,
@@ -24,6 +31,17 @@ async function post(path, data, compressed = false) {
     );
   const body = await response.text();
   return body ? JSON.parse(body) : null;
+}
+
+async function run(path, args) {
+  const result = await post('/api/function', {
+    path,
+    args,
+    format: 'convex_encoded_json',
+  });
+  if (result.status !== 'success')
+    throw new Error('Local proof function failed');
+  return result.value;
 }
 
 const [operation, name, args] = process.argv.slice(1);
@@ -78,15 +96,47 @@ switch (operation) {
     );
     break;
   }
-  case 'run': {
-    const result = await post('/api/function', {
-      path: name,
-      args: JSON.parse(args),
-      format: 'convex_encoded_json',
-    });
-    if (result.status !== 'success')
-      throw new Error('Local proof function failed');
-    console.log(JSON.stringify(result.value));
+  case 'run':
+    console.log(JSON.stringify(await run(name, JSON.parse(args))));
+    break;
+  case 'cleanup-fixtures': {
+    const cursors = new Set();
+    let confirmed = true;
+    let cursor = null;
+    do {
+      const page = await run('e2e/mutations:cleanupFixtureRun', {
+        runId: name,
+        fixtureKey: process.env.E2E_FIXTURE_KEY,
+        cursor,
+      });
+      if (
+        page.unconfirmedAttemptIds.length ||
+        !page.receipts.every(
+          receipt =>
+            receipt.runId === name &&
+            receipt.success === true &&
+            Number.isFinite(receipt.retiredAt)
+        )
+      ) {
+        confirmed = false;
+      }
+      cursor = page.nextCursor;
+      if (cursors.has(cursor))
+        throw new Error('Fixture cleanup cursor repeated');
+      cursors.add(cursor);
+    } while (cursor !== null);
+    if (!confirmed) throw new Error('Fixture cleanup was incomplete');
+    break;
+  }
+  case 'cleanup-delivery': {
+    while (true) {
+      const page = await run('deliveryCapture/mutations:retire', {
+        runId: name,
+      });
+      if (page.complete === true) break;
+      if (page.complete !== false || !(page.removed > 0))
+        throw new Error('Delivery cleanup was incomplete');
+    }
     break;
   }
   default:
