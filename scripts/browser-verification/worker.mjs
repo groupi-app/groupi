@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { openLifecycle } from './lifecycle.mjs';
 import { makeProviders } from './providers.mjs';
+import { runCandidate, sandboxConfig } from './sandbox.mjs';
 
 process.umask(0o077);
 
@@ -23,7 +23,7 @@ function run(command, args, cwd, env) {
   });
 }
 
-function pushBackend({ run: lease, backend, deployKey }) {
+async function pushBackend({ run: lease, backend, deployKey }) {
   const checkout = mkdtempSync(join(tmpdir(), 'groupi-disposable-'));
   try {
     const archive = join(checkout, 'source.tar');
@@ -33,33 +33,23 @@ function pushBackend({ run: lease, backend, deployKey }) {
       config.repository,
       cleanEnv
     );
-    run('tar', ['-xf', archive], checkout, cleanEnv);
-    const moduleName = 'convex/disposableVerificationRevision.ts';
-    writeFileSync(
-      join(checkout, moduleName),
-      "import { internalQuery } from './_generated/server';\n" +
-        `export const read = internalQuery({ args: {}, handler: () => '${lease.revision}' });\n`,
-      { flag: 'wx' }
-    );
-    run(
-      'corepack',
-      ['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts'],
-      checkout,
-      cleanEnv
-    );
-    if (['.env', '.env.local'].some(name => existsSync(join(checkout, name)))) {
-      throw new Error('Deployment checkout contains a target environment file');
-    }
-    run(
-      'corepack',
-      ['pnpm', 'exec', 'convex', 'deploy', '--typecheck', 'disable'],
-      checkout,
-      {
-        ...cleanEnv,
+    await runCandidate({
+      sandbox: sandboxConfig(config),
+      archive,
+      timeout: 10 * 60 * 1000,
+      env: {
+        CI: 'true',
+        GROUPI_SOURCE_REVISION: lease.revision,
         CONVEX_SELF_HOSTED_URL: backend.origin,
         CONVEX_SELF_HOSTED_ADMIN_KEY: deployKey,
-      }
-    );
+      },
+      script: `export HOME=/tmp/home COREPACK_HOME=/opt/corepack COREPACK_ENABLE_PROJECT_SPEC=0
+        test ! -e .env && test ! -e .env.local
+        set -C
+        printf "import { internalQuery } from './_generated/server';\\nexport const read = internalQuery({ args: {}, handler: () => '%s' });\\n" "$GROUPI_SOURCE_REVISION" > convex/disposableVerificationRevision.ts
+        /usr/local/bin/pnpm install --frozen-lockfile --ignore-scripts >&2
+        /opt/tools/convex deploy --typecheck disable >&2`,
+    }).result;
   } finally {
     rmSync(checkout, { recursive: true, force: true });
   }

@@ -9,7 +9,7 @@ provider credentials to an arbitrary PR checkout.
 
 ## Setup
 
-Use Node 24, Git, tar, Corepack and util-linux. Set
+Use Node 24, Git, Docker and util-linux. Set
 `GROUPI_VERIFICATION_CONFIG` to an absolute path to a private JSON file with the
 following keys.
 
@@ -18,6 +18,35 @@ following keys.
 - `projects.backend` is the numeric Convex project ID as a string.
 - `projects.web`, `teamId`, and `webName` identify the Vercel project and team.
 - `repositoryId` is the GitHub repository's numeric ID as a string.
+- `sandbox.image` is the reviewed image's fully qualified digest reference.
+- `sandbox.network` is a dedicated bridge named `groupi-verification-*`.
+
+Build the sandbox from the trusted checkout and publish it to a registry the
+runner can pull from. Set `BASE_IMAGE` to a reviewed Debian Bookworm Node 22
+image digest and `SANDBOX_TAG` to the registry tag for the resulting image.
+
+```sh
+docker build --build-arg BASE_IMAGE="$BASE_IMAGE" -f scripts/browser-verification/Sandbox.Dockerfile -t "$SANDBOX_TAG" .
+docker push "$SANDBOX_TAG"
+docker pull "$SANDBOX_DIGEST"
+docker network create groupi-verification-egress
+```
+
+Set `SANDBOX_DIGEST` to the pushed digest reference, and configure the worker to
+use it without pulling during a run. Use a dedicated Linux host with Docker's
+default confinement and no TCP Docker API. Apply network policy to the named
+bridge before enabling the worker. Block access from the bridge to the host,
+local and private networks, cloud metadata endpoints, and other candidate
+containers. Permit the package and browser registries and the disposable
+provider endpoints needed by the jobs. Verify those rules from the bridge after
+host reboots. Candidate processes receive source over stdin and have private
+PID and filesystem namespaces. The container has no host mounts, runs without
+capabilities, and has a read-only image plus private temporary storage.
+The deployment sandbox uses the image's pinned Convex CLI and receives only
+the short-lived deploy key for its exact backend. Browser sandboxes receive
+only the disposable fixture key and origins. Configure a host timer to remove
+stale `groupi-candidate-*` containers after an abrupt coordinator termination.
+Missing sandbox configuration or container execution fails verification.
 
 Use separate disposable projects with no real data, no production credentials,
 no attached delivery integrations and no shared environment variables. Configure
@@ -78,8 +107,7 @@ Before setting the repository variable `GROUPI_BROWSER_OBSERVATION_ENABLED` to
 to `groupi-app/groupi/.github/workflows/browser-observation-worker.yml@refs/heads/main`.
 The event workflow calls the reusable worker explicitly at `main`, including
 when GitHub loads the event workflow at the staging deployment commit.
-Use a single dedicated runner with the worker setup above and preinstalled Linux
-Playwright system dependencies. Keep `main`, `test`, and `verification-candidate` protected. Restrict candidate ref updates to maintainers authorized to approve release source. The
+Use a single dedicated runner with the sandbox setup above. Keep `main`, `test`, and `verification-candidate` protected. Restrict candidate ref updates to maintainers authorized to approve release source. The
 runner service and independent sweep timer need the private configuration and
 disposable provider credentials. Verify the staging integration's deployment and
 status publisher IDs, set `GROUPI_STAGING_DEPLOYMENT_ACTOR_ID` to their shared
