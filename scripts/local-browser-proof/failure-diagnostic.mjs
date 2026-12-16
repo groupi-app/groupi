@@ -31,6 +31,8 @@ const categories = [
   'page-reference',
   'page-type',
   'page-runtime',
+  'page-react-depth',
+  'page-react-minified',
   'other',
 ];
 const phases = [
@@ -100,9 +102,17 @@ const routes = [
   ),
 ];
 
+const hydrationSites = [
+  'host-element',
+  'host-text',
+  'boundary-marker',
+  'form-marker',
+  'unclaimed-node',
+];
+
 export function validFailureDiagnostic(entry, cases) {
-  if (!Array.isArray(entry) || ![5, 6].includes(entry.length)) return false;
-  const [caseId, retry, category, phase, line, route] = entry;
+  if (!Array.isArray(entry) || ![5, 6, 7].includes(entry.length)) return false;
+  const [caseId, retry, category, phase, line, route, callSite] = entry;
   return (
     typeof caseId === 'string' &&
     /^[a-f0-9]{64}$/.test(caseId) &&
@@ -116,7 +126,10 @@ export function validFailureDiagnostic(entry, cases) {
     line >= 1 &&
     line <= 100_000 &&
     (entry.length === 5 ||
-      (category.startsWith('page-') && routes.includes(route)))
+      (category.startsWith('page-') && routes.includes(route))) &&
+    (entry.length < 7 ||
+      (category.startsWith('page-hydration') &&
+        hydrationSites.includes(callSite)))
   );
 }
 

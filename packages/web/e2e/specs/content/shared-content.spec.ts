@@ -9,6 +9,7 @@ const api = anyApi as unknown as typeof generatedApi;
 import type { Id } from '../../../../../convex/_generated/dataModel';
 import { observeHydrationRegion } from '../../helpers/hydration-breakpoint';
 import { observeHydrationShell } from '../../helpers/hydration-shell';
+import { observeHydrationCallSite } from '../../helpers/hydration-error-source';
 import { ConvexSeeder } from '../../helpers/convex-seeder';
 import {
   authenticateFixture,
@@ -40,6 +41,12 @@ function pageErrorCategory(error: Error) {
     return 'page-hydration-root';
   if (/hydration|minified react error #(418|421|425)\b/i.test(message))
     return 'page-hydration';
+  if (
+    /minified react error #185\b|maximum update depth exceeded/i.test(message)
+  )
+    return 'page-react-depth';
+  if (/minified react error #\d+\b/i.test(message))
+    return 'page-react-minified';
   if (/service worker|serviceworker/i.test(message))
     return 'page-service-worker';
   if (/content security policy|violates.* csp/i.test(message))
@@ -414,6 +421,7 @@ for (const { narrow, journey } of [
           phase: string;
           route: string;
           shellMask?: Awaited<ReturnType<typeof observeHydrationShell>>;
+          callSite?: ReturnType<typeof observeHydrationCallSite>;
         }
       | undefined;
     const watchPageErrors = async (observedPage: Page) => {
@@ -444,6 +452,12 @@ for (const { narrow, journey } of [
           phase: currentPhase,
           route: pageErrorRoute(observedPage.url()),
           shellMask,
+          callSite:
+            category.startsWith('page-hydration') &&
+            testInfo.config.metadata.hydrationDiagnostics === true &&
+            baseURL
+              ? observeHydrationCallSite(error.stack, new URL(baseURL).origin)
+              : undefined,
         };
       });
     };
@@ -646,6 +660,11 @@ for (const { narrow, journey } of [
           },
           { type: 'suite-error-route', description: firstPageError.route }
         );
+        if (firstPageError.callSite)
+          testInfo.annotations.push({
+            type: 'suite-hydration-call-site',
+            description: firstPageError.callSite,
+          });
       }
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
