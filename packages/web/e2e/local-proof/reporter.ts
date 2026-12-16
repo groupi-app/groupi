@@ -8,11 +8,13 @@ import type {
 export default class ProofReporter implements Reporter {
   private retired = false;
   private passed = false;
+  private count = 0;
 
   onTestEnd(_test: TestCase, result: TestResult) {
+    this.count++;
     if (
-      result.errors.some(
-        error => error.message === 'Error: Induced browser proof failure'
+      result.errors.some(error =>
+        error.message?.includes('Induced browser proof failure')
       )
     ) {
       console.log('GROUPI_PROOF_INJECTED');
@@ -35,8 +37,11 @@ export default class ProofReporter implements Reporter {
 
   onEnd(result: FullResult) {
     if (this.retired) console.log('GROUPI_PROOF_FIXTURE_RETIRED');
-    if (result.status === 'passed' && (!this.retired || !this.passed)) {
-      return { status: 'failed' as const };
+    if (
+      result.status === 'passed' &&
+      (this.count !== 1 || !this.retired || !this.passed)
+    ) {
+      return Promise.resolve({ status: 'failed' as const });
     }
   }
 }
