@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   cleanup: vi.fn(),
@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
     string,
     (
       dependencies: Record<string, unknown>,
-      use: () => Promise<void>
+      use: (value: unknown) => Promise<void>,
+      testInfo?: { attach: () => Promise<void> }
     ) => Promise<void>
   >,
 }));
+
 vi.mock('@playwright/test', () => ({
   test: {
     extend: (fixtures: typeof mocks.fixtures) => {
@@ -20,161 +22,201 @@ vi.mock('@playwright/test', () => ({
   },
   expect: {},
 }));
+
 vi.mock('../e2e/helpers/convex-seeder', () => ({
   ConvexSeeder: class {
     cleanup = mocks.cleanup;
     createMagicLinkToken = mocks.createMagicLinkToken;
+    getFixtureId = async () => 'fixture-attempt';
   },
 }));
+
 import '../e2e/fixtures/base.fixture';
 
-describe('authenticated fixture prerequisites', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.cleanup.mockResolvedValue(undefined);
-    mocks.createMagicLinkToken.mockResolvedValue(null);
-  });
-  for (const name of ['authenticatedContext', 'unonboardedContext']) {
-    it(`${name} fails and releases resources when authentication is unavailable`, async () => {
-      const page = {
-        on: vi.fn(),
-        request: { post: vi.fn().mockResolvedValue({ ok: () => false }) },
-        close: vi.fn(),
-      };
-      const context = {
-        newPage: vi.fn().mockResolvedValue(page),
-        close: vi.fn(),
-      };
-      const use = vi.fn();
-      await expect(
-        mocks.fixtures[name](
-          {
-            browser: { newContext: vi.fn().mockResolvedValue(context) },
-            baseURL: 'https://test.groupi.gg',
-            authenticatedUser: { email: 'fixture@example.invalid' },
-            unonboardedUser: { email: 'fixture@example.invalid' },
-          },
-          use
-        )
-      ).rejects.toThrow('fixture setup failed');
-      expect(use).not.toHaveBeenCalled();
-      expect(mocks.cleanup).toHaveBeenCalledOnce();
-      expect(context.close).toHaveBeenCalledOnce();
-    });
-  }
-  it('closes the context even when test execution and cleanup fail', async () => {
-    const page = {
-      on: vi.fn(),
-      request: {
-        get: vi.fn().mockResolvedValue({
-          ok: () => true,
-          json: async () => ({
-            session: { id: 'session', userId: 'user' },
-            user: { id: 'user', email: 'fixture@example.invalid' },
-          }),
-        }),
-        post: vi.fn().mockResolvedValue({
-          ok: () => true,
-          json: async () => ({
-            magicLinkUrl: 'https://test.groupi.gg/login',
-          }),
-        }),
-      },
-      url: () => 'https://test.groupi.gg/events',
-      goto: vi.fn(),
-      waitForURL: vi.fn(),
-      close: vi.fn(),
-    };
-    const context = {
-      newPage: vi.fn().mockResolvedValue(page),
-      close: vi.fn(),
-    };
-    mocks.cleanup.mockRejectedValueOnce(new Error('cleanup failed'));
-    await expect(
-      mocks.fixtures.authenticatedContext(
-        {
-          browser: { newContext: vi.fn().mockResolvedValue(context) },
-          baseURL: 'https://test.groupi.gg',
-          authenticatedUser: { email: 'fixture@example.invalid' },
-        },
-        async () => {
-          throw new Error('test failed');
-        }
-      )
-    ).rejects.toThrow('cleanup failed');
-    expect(context.close).toHaveBeenCalledOnce();
-  });
-  for (const fastPath of [true, false]) {
-    for (const [destination, sessionAvailable, expectedSuccess] of [
-      ['https://test.groupi.gg/sign-in?callbackURL=/events', true, false],
-      [
-        'https://test.groupi.gg/api/auth/verify?callbackURL=/events',
-        true,
-        false,
-      ],
-      ['https://wrong-origin.example/events', true, false],
-      ['https://test.groupi.gg/events-old', true, false],
-      ['https://test.groupi.gg/events', false, false],
-      ['https://test.groupi.gg/events', true, true],
-    ] as const) {
-      it(`${fastPath ? 'fast' : 'fallback'} requires pathname and authenticated session: ${destination}, session=${sessionAvailable}`, async () => {
-        mocks.createMagicLinkToken.mockResolvedValue(
-          'https://test.groupi.gg/api/auth/verify'
-        );
-        const page = {
-          on: vi.fn(),
-          url: () => destination,
-          request: {
-            post: vi.fn().mockResolvedValue({
-              ok: () => fastPath,
-              json: async () => ({
-                magicLinkUrl: 'https://test.groupi.gg/api/auth/verify',
-              }),
-            }),
-            get: vi.fn().mockResolvedValue({
+const origin = 'https://test.groupi.gg';
+const identity = { email: 'fixture@example.invalid', userId: 'fixture-user' };
+const magicLinkUrl =
+  'https://issuer.example/api/auth/magic-link/verify?token=fixture-token';
+
+function browserBoundary({
+  fastStatus = 200,
+  destination = origin + '/events',
+  sessionAvailable = true,
+  target = '/events',
+} = {}) {
+  const page = {
+    request: {
+      post: vi.fn(async () => ({
+        ok: () => fastStatus === 200,
+        status: () => fastStatus,
+        json: async () => ({ magicLinkUrl }),
+      })),
+      get: vi.fn(async (url: string) =>
+        new URL(url).pathname === '/api/auth/get-session'
+          ? {
               ok: () => true,
               json: async () =>
                 sessionAvailable
                   ? {
-                      session: { id: 'session', userId: 'user' },
-                      user: { id: 'user', email: 'fixture@example.invalid' },
+                      session: { id: 'session', userId: identity.userId },
+                      user: { id: identity.userId, email: identity.email },
                     }
                   : null,
-            }),
-          },
-          goto: vi.fn(),
-          waitForURL: vi.fn(async (predicate: (url: URL) => boolean) => {
-            if (!predicate(new URL(destination)))
-              throw new Error('destination did not match');
-          }),
-          close: vi.fn(),
-        };
-        const context = {
-          newPage: vi.fn().mockResolvedValue(page),
-          close: vi.fn(),
-        };
-        const use = vi.fn();
-        const result = mocks.fixtures.authenticatedContext(
+            }
+          : { status: () => 302, headers: () => ({ location: target }) }
+      ),
+    },
+    url: () => destination,
+    goto: vi.fn(),
+    close: vi.fn(),
+  };
+  const context = {
+    newPage: vi.fn().mockResolvedValue(page),
+    close: vi.fn(),
+  };
+  const run = (
+    name: 'authenticatedContext' | 'unonboardedContext',
+    use: (value: unknown) => Promise<void>
+  ) =>
+    mocks.fixtures.seeder(
+      {},
+      seeder =>
+        mocks.fixtures[name](
           {
             browser: { newContext: vi.fn().mockResolvedValue(context) },
-            baseURL: 'https://test.groupi.gg',
-            authenticatedUser: { email: 'fixture@example.invalid' },
+            baseURL: origin,
+            authenticatedUser: identity,
+            unonboardedUser: identity,
+            seeder,
           },
           use
-        );
-        if (expectedSuccess) {
-          await result;
-          expect(use).toHaveBeenCalledOnce();
-          expect(page.request.get).toHaveBeenCalledWith(
-            'https://test.groupi.gg/api/auth/get-session',
-            { maxRedirects: 0 }
-          );
-        } else {
-          await expect(result).rejects.toThrow('fixture setup failed');
-          expect(use).not.toHaveBeenCalled();
-        }
-        expect(context.close).toHaveBeenCalledOnce();
-      });
+        ),
+      { attach: vi.fn() }
+    );
+  return { context, page, run };
+}
+
+describe('authenticated fixture prerequisites', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.stubEnv('E2E_TESTING', 'true');
+    vi.stubEnv('E2E_BASE_URL', origin);
+    vi.stubEnv('E2E_FIXTURE_KEY', 'mock-fixture-credential-for-tests-only');
+    mocks.cleanup.mockResolvedValue(undefined);
+    mocks.createMagicLinkToken.mockResolvedValue(magicLinkUrl);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['authenticatedContext', 'unonboardedContext'] as const)(
+    '%s releases resources when authentication is refused',
+    async name => {
+      const { context, run } = browserBoundary({ fastStatus: 403 });
+      const use = vi.fn();
+
+      await expect(run(name, use)).rejects.toThrow(
+        'requesting a fixture login'
+      );
+
+      expect(use).not.toHaveBeenCalled();
+      expect(mocks.createMagicLinkToken).not.toHaveBeenCalled();
+      expect(mocks.cleanup).toHaveBeenCalledOnce();
+      expect(context.close).toHaveBeenCalledOnce();
     }
-  }
+  );
+
+  it('hands the unonboarded context to the test after reaching onboarding', async () => {
+    const { context, page, run } = browserBoundary({
+      destination: origin + '/onboarding',
+      target: '/onboarding',
+    });
+    const use = vi.fn();
+
+    await run('unonboardedContext', use);
+
+    expect(page.goto).toHaveBeenCalledWith(
+      origin + '/onboarding',
+      expect.anything()
+    );
+    expect(page.close).toHaveBeenCalledOnce();
+    expect(use).toHaveBeenCalledExactlyOnceWith(context);
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  it('closes the context even when test execution and cleanup fail', async () => {
+    const { context, run } = browserBoundary();
+    const use = vi.fn().mockRejectedValue(new Error('test failed'));
+    mocks.cleanup.mockRejectedValueOnce(new Error('cleanup failed'));
+
+    await expect(run('authenticatedContext', use)).rejects.toThrow(
+      'cleanup failed'
+    );
+
+    expect(use).toHaveBeenCalledExactlyOnceWith(context);
+    expect(mocks.cleanup).toHaveBeenCalledOnce();
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  describe.each([
+    { path: 'fast login', fastStatus: 200 },
+    { path: 'fallback', fastStatus: 404 },
+  ])('$path', ({ fastStatus }) => {
+    it.each([
+      [
+        origin + '/sign-in?callbackURL=/events',
+        true,
+        'loading the intended destination',
+      ],
+      [
+        origin + '/api/auth/magic-link/verify?callbackURL=/events',
+        true,
+        'loading the intended destination',
+      ],
+      [
+        'https://wrong-origin.example/events',
+        true,
+        'loading the intended destination',
+      ],
+      [origin + '/events-old', true, 'loading the intended destination'],
+      [origin + '/events', false, 'checking the fixture session identity'],
+    ] as const)(
+      'rejects landing at %s with session available=%s',
+      async (destination, sessionAvailable, error) => {
+        const { context, run } = browserBoundary({
+          fastStatus,
+          destination,
+          sessionAvailable,
+        });
+        const use = vi.fn();
+
+        await expect(run('authenticatedContext', use)).rejects.toThrow(error);
+
+        expect(use).not.toHaveBeenCalled();
+        expect(context.close).toHaveBeenCalledOnce();
+        expect(mocks.cleanup).toHaveBeenCalledOnce();
+      }
+    );
+
+    it('hands the context to the test after reaching events with the fixture session', async () => {
+      const { context, page, run } = browserBoundary({ fastStatus });
+      const use = vi.fn();
+
+      await run('authenticatedContext', use);
+
+      expect(page.request.post).toHaveBeenCalledWith(
+        origin + '/api/auth/e2e-login',
+        expect.objectContaining({
+          data: { email: identity.email, fixtureId: 'fixture-attempt' },
+          maxRedirects: 0,
+        })
+      );
+      expect(page.request.get).toHaveBeenLastCalledWith(
+        origin + '/api/auth/get-session',
+        { maxRedirects: 0, timeout: 10000 }
+      );
+      expect(use).toHaveBeenCalledExactlyOnceWith(context);
+      expect(context.close).toHaveBeenCalledOnce();
+      expect(mocks.cleanup).toHaveBeenCalledOnce();
+    });
+  });
 });
