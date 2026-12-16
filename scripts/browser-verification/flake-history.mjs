@@ -71,7 +71,9 @@ export function flakeActions(observations, issues, now = Date.now()) {
       const { result } = observation;
       const attempts = result?.cases?.[issue.caseId];
       clean =
-        result?.complete &&
+        !observation.interrupted &&
+        ['passed', 'passed-with-exceptions'].includes(result?.status) &&
+        result.complete &&
         result.safetyVerified &&
         attempts?.length === 1 &&
         attempts[0] === 'passed'

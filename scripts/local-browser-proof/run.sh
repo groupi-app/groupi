@@ -42,6 +42,7 @@ diagnostic=${PROOF_DIAGNOSTIC_ONLY:-false}
 [[ "$diagnostic" == true || "$diagnostic" == false ]] || exit 64
 if [[ "$mode" == visual ]]; then diagnostic=true; fi
 injected=false
+suite_code=null
 
 finish() {
   result=$?
@@ -71,13 +72,13 @@ finish() {
     discarded=true
   fi
   jq -n --arg revision "$revision" --arg browser "$browser" --arg scenario "$scenario" \
-    --arg status "$stage" --arg phase "$phase" --argjson exitCode "$result" --argjson backendExitCode "$backend_exit" --arg mode "$mode" --arg attempt "$prefix" \
+    --arg status "$stage" --arg phase "$phase" --argjson exitCode "$result" --argjson backendExitCode "$backend_exit" --argjson suiteExitCode "$suite_code" --arg mode "$mode" --arg attempt "$prefix" \
     --argjson inventory "$inventory" --argjson diagnosticOnly "$diagnostic" \
     --argjson preparationSeconds "$preparation" --argjson elapsedSeconds "$((SECONDS - started))" \
     --argjson injected "$injected" --argjson startupSeconds "$startup" --argjson isolated "$isolated" \
     --argjson captureVerified "$capture" --argjson fixtureRetired "$fixture" \
     --argjson discarded "$discarded" --argjson diskAvailableKiB "$(df -Pk . | awk 'NR==2{print $4}')" \
-    '{ $revision, $browser, $scenario, $status, $phase, $exitCode, $backendExitCode, $elapsedSeconds, $startupSeconds,
+    '{ $revision, $browser, $scenario, $status, $phase, $exitCode, $backendExitCode, $suiteExitCode, $elapsedSeconds, $startupSeconds,
        $mode, $attempt, $diagnosticOnly, $inventory, $preparationSeconds,
        $isolated, $injected, $captureVerified, $fixtureRetired, $discarded, $diskAvailableKiB,
        releaseEligible: false }' > "$receipt"
@@ -214,6 +215,7 @@ startup=$((SECONDS - boot_started))
 (( startup <= 600 ))
 
 if [[ "$mode" != proof ]]; then
+  phase=browser
   config=e2e/isolated-suite/playwright.config.ts
   if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
   suite_playwright() {
@@ -222,9 +224,8 @@ if [[ "$mode" != proof ]]; then
       --config "$config" --project "$browser" "$@"
   }
   suite_playwright --list >"$scratch/expected" 2>/dev/null
-  suite_code=0
   suite_playwright >"$scratch/actual" 2>/dev/null &
-  wait "$!" || suite_code=$?
+  wait "$!" && suite_code=0 || suite_code=$?
   inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual")
   stage=$(jq -r .status <<<"$inventory")
   if (( suite_code != 0 )) && [[ "$stage" == passed ]]; then stage=application-failure; fi

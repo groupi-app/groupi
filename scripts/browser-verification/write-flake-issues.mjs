@@ -98,6 +98,7 @@ function synchronize() {
       );
       observations.push({
         browser,
+        interrupted: ['cancelled', 'timed_out'].includes(run.conclusion),
         runId: run.id,
         timestamp: Date.parse(run.created_at),
         pending: run.status !== 'completed',

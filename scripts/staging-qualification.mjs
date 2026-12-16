@@ -167,6 +167,10 @@ function hostedChecks(input) {
     pair.alias === 'https://test.groupi.gg' &&
     typeof web?.deploymentId === 'string' &&
     /^dpl_[a-zA-Z0-9]+$/.test(web.deploymentId) &&
+    typeof web.projectId === 'string' &&
+    /^prj_[a-zA-Z0-9]+$/.test(web.projectId) &&
+    typeof web.deploymentHost === 'string' &&
+    /^groupi-[a-z0-9-]+\.vercel\.app$/.test(web.deploymentHost) &&
     web.branch === 'test' &&
     web.environment === 'preview' &&
     web.convexUrl === 'https://zany-rooster-824.convex.cloud' &&
@@ -174,10 +178,15 @@ function hostedChecks(input) {
     backend?.deploymentId === 'zany-rooster-824' &&
     backend.environment === 'staging' &&
     backend.origin === web.convexUrl &&
-    web.commit === input.revision &&
-    backend.commit === input.revision &&
-    web.fingerprint === input.tree &&
-    backend.fingerprint === input.tree;
+    sha(web.commit) &&
+    sha(web.fingerprint) &&
+    sha(backend.commit) &&
+    sha(backend.fingerprint) &&
+    (rollout.reuseWeb === true ||
+      (web.commit === input.revision && web.fingerprint === input.tree)) &&
+    (rollout.reuseBackend === true ||
+      (backend.commit === input.revision &&
+        backend.fingerprint === input.tree));
   const binding = evidence =>
     evidence?.generation === input.generation &&
     evidence?.webDeploymentId === web?.deploymentId &&
@@ -191,13 +200,14 @@ function hostedChecks(input) {
     monitor.status === 'healthy' &&
     Array.isArray(monitor.attempts) &&
     monitor.attempts.at(-1) === 'healthy';
-  const checks = Array.isArray(smoke?.checks) ? smoke.checks : [];
+  const smokeResult = smoke ?? pair?.smokeEvidence;
+  const checks = Array.isArray(smokeResult?.checks) ? smokeResult.checks : [];
   const smokePassed =
     pairVerified &&
-    binding(smoke) &&
-    smoke.status === 'passed' &&
-    Array.isArray(smoke.failures) &&
-    smoke.failures.length === 0 &&
+    (smoke ? binding(smoke) : true) &&
+    smokeResult?.status === 'passed' &&
+    Array.isArray(smokeResult.failures) &&
+    smokeResult.failures.length === 0 &&
     checks.length === 6 &&
     desktopBrowsers.every(engine =>
       ['alias', 'immutable'].every(target =>
@@ -211,6 +221,10 @@ function hostedChecks(input) {
     );
   return {
     pairVerified: Boolean(pairVerified),
+    documentationReuse:
+      pairVerified &&
+      rollout.reuseWeb === true &&
+      rollout.reuseBackend === true,
     configuration: Boolean(configuration),
     smokePassed: Boolean(smokePassed),
     webRevision: sha(web?.commit)
@@ -314,7 +328,10 @@ export function validateStagingReport(input, policy) {
     generation,
     runId,
     runAttempt,
-    kind,
+    kind:
+      kind === 'staging' && hosted.documentationReuse && status !== 'reset'
+        ? 'documentation-reuse'
+        : kind,
     observedAt,
     status,
     trust: 'observational',
