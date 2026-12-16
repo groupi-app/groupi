@@ -15,7 +15,10 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
   browser,
   baseURL,
   seeder,
-}) => {
+}, testInfo) => {
+  const phase = (description: string) =>
+    testInfo.annotations.push({ type: 'suite-phase', description });
+  phase('setup');
   const { origin, api: convexUrl } = fixtureAuthConfig(baseURL);
   const ownerContext = await browser.newContext({ serviceWorkers: 'block' });
   try {
@@ -38,6 +41,7 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
         username: `guest_${suffix}`,
         email: `guest-${suffix}@example.invalid`,
       };
+      phase('permissions-auth');
       const owner = await seeder.createTestSession(ownerInput);
       const attendee = await seeder.createTestSession(attendeeInput);
       await authenticateFixture(
@@ -56,6 +60,7 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
       );
       if (!owner.personId || !attendee.personId)
         throw new Error('Both fixture accounts need a profile.');
+      phase('permissions-entities');
       const { eventId: fixtureEventId } = await seeder.createEvent({
         creatorPersonId: owner.personId,
         title: 'Fixture Event',
@@ -80,6 +85,7 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
         { name: groupName }
       );
 
+      phase('permissions-owner-save');
       const settings = `/event/${eventId}/settings/details`;
       await ownerPage.goto(settings);
       const title = ownerPage.getByLabel('Title', { exact: true });
@@ -98,9 +104,11 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
             ).event.title
         )
         .toBe('Fixture Event renamed by Organizer');
+      phase('permissions-owner-reload');
       await ownerPage.reload();
       await expect(title).toHaveValue('Fixture Event renamed by Organizer');
 
+      phase('permissions-attendee-settings');
       await attendeePage.goto(settings);
       await expect(
         attendeePage.getByRole('heading', { name: 'Settings unavailable' })
@@ -109,11 +117,13 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
         attendeePage.getByLabel('Title', { exact: true })
       ).toHaveCount(0);
 
+      phase('permissions-owner-group');
       const group = `/groups/${groupId}`;
       await ownerPage.goto(group);
       await expect(
         ownerPage.getByRole('heading', { name: groupName, exact: true })
       ).toBeVisible();
+      phase('permissions-attendee-group');
       await attendeePage.goto(group);
       await expect(
         attendeePage.getByRole('alert').filter({ hasText: 'Group unavailable' })

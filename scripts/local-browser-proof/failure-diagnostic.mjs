@@ -35,6 +35,15 @@ const phases = [
   'shared-group-navigation',
   'shared-legacy',
   'shared-page-health',
+  'permissions-auth',
+  'permissions-entities',
+  'permissions-owner-save',
+  'permissions-owner-reload',
+  'permissions-attendee-settings',
+  'permissions-owner-group',
+  'permissions-attendee-group',
+  'description-open',
+  'description-whitespace',
   'unknown',
 ];
 
