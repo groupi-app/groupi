@@ -100,11 +100,13 @@ test.describe('Create Event', () => {
       expect(event.chosenDateTime).toBe(browserTime);
     } finally {
       // If creation succeeded but navigation failed, find only this test's event.
+      const dashboard = eventId
+        ? undefined
+        : await client.query(api.events.queries.getUserEvents, {});
       const cleanupId =
         eventId ??
-        (await client.query(api.events.queries.getUserEvents, {})).find(
-          ({ event }) => event.title === eventTitle
-        )?.event._id;
+        dashboard?.events.find(({ event }) => event.title === eventTitle)?.event
+          ._id;
       if (cleanupId) {
         const result = await client.mutation(api.events.mutations.deleteEvent, {
           eventId: cleanupId,
