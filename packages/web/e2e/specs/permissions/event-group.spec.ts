@@ -3,7 +3,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
 import type { Id } from '../../../../../convex/_generated/dataModel';
-import { expect, test } from '../../fixtures/base.fixture';
+import { expect, test as base } from '../../fixtures/base.fixture';
 import {
   authenticateFixture,
   fixtureAuthConfig,
@@ -11,64 +11,76 @@ import {
 
 const api = anyApi as unknown as typeof generatedApi;
 
-test('Organizer saves an Event edit and an Attendee cannot open its settings or the Organizer’s Group', async ({
-  browser,
-  baseURL,
-  seeder,
-}, testInfo) => {
-  const phase = (description: string) =>
-    testInfo.annotations.push({ type: 'suite-phase', description });
-  phase('setup');
-  const { origin, api: convexUrl } = fixtureAuthConfig(baseURL);
-  const ownerContext = await browser.newContext({ serviceWorkers: 'block' });
-  try {
-    const attendeeContext = await browser.newContext({
-      serviceWorkers: 'block',
-    });
+const test = base.extend<{
+  participants: {
+    owner: Awaited<ReturnType<typeof createParticipant>>;
+    attendee: Awaited<ReturnType<typeof createParticipant>>;
+  };
+}>({
+  participants: async ({ browser, baseURL, seeder }, provide) => {
+    const { origin } = fixtureAuthConfig(baseURL);
+    const ownerContext = await browser.newContext({ serviceWorkers: 'block' });
     try {
-      const [ownerPage, attendeePage] = await Promise.all([
-        ownerContext.newPage(),
-        attendeeContext.newPage(),
-      ]);
-      const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
-      const ownerInput = {
-        name: 'Permission journey Organizer',
-        username: `owner_${suffix}`,
-        email: `owner-${suffix}@example.invalid`,
-      };
-      const attendeeInput = {
-        name: 'Permission journey Attendee',
-        username: `guest_${suffix}`,
-        email: `guest-${suffix}@example.invalid`,
-      };
-      phase('permissions-auth');
-      const owner = await seeder.createTestSession(ownerInput);
-      const attendee = await seeder.createTestSession(attendeeInput);
-      await authenticateFixture(
-        ownerPage,
-        origin,
-        { ...owner, email: ownerInput.email },
-        seeder,
-        '/events'
-      );
-      await authenticateFixture(
-        attendeePage,
-        origin,
-        { ...attendee, email: attendeeInput.email },
-        seeder,
-        '/events'
-      );
-      if (!owner.personId || !attendee.personId)
-        throw new Error('Both fixture accounts need a profile.');
-      phase('permissions-entities');
-      const { eventId: fixtureEventId } = await seeder.createEvent({
-        creatorPersonId: owner.personId,
-        title: 'Fixture Event',
+      const attendeeContext = await browser.newContext({
+        serviceWorkers: 'block',
       });
-      const eventId = fixtureEventId as Id<'events'>;
-      await seeder.addMembership({ eventId, personId: attendee.personId });
+      try {
+        const [owner, attendee] = await Promise.all([
+          createParticipant(
+            await ownerContext.newPage(),
+            origin,
+            seeder,
+            'owner'
+          ),
+          createParticipant(
+            await attendeeContext.newPage(),
+            origin,
+            seeder,
+            'guest'
+          ),
+        ]);
+        await provide({ owner, attendee });
+      } finally {
+        await attendeeContext.close();
+      }
+    } finally {
+      await ownerContext.close();
+    }
+  },
+});
 
-      const tokenResponse = await ownerPage.request.get(
+async function createParticipant(
+  page: Parameters<typeof authenticateFixture>[0],
+  origin: string,
+  seeder: Parameters<typeof authenticateFixture>[3],
+  role: 'owner' | 'guest'
+) {
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
+  const email = `${role}-${suffix}@example.invalid`;
+  const identity = await seeder.createTestSession({
+    name:
+      role === 'owner'
+        ? 'Permission journey Organizer'
+        : 'Permission journey Attendee',
+    username: `${role}_${suffix}`,
+    email,
+  });
+  if (!identity.personId)
+    throw new Error('The fixture account needs a profile.');
+
+  return {
+    page,
+    personId: identity.personId as Id<'persons'>,
+    authenticate: (destination: string) =>
+      authenticateFixture(
+        page,
+        origin,
+        { ...identity, email },
+        seeder,
+        destination
+      ),
+    async convexClient(convexUrl: string) {
+      const tokenResponse = await page.request.get(
         new URL('/api/auth/convex/token', origin).href,
         { maxRedirects: 0 }
       );
@@ -77,64 +89,110 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings or 
       const { token } = await tokenResponse.json();
       if (typeof token !== 'string')
         throw new Error('Organizer Convex token is missing.');
-      const organizer = new ConvexHttpClient(convexUrl);
-      organizer.setAuth(token);
-      const groupName = 'Fixture private Group';
-      const groupId = await organizer.mutation(
-        api.groups.mutations.createGroup,
-        { name: groupName }
-      );
+      const client = new ConvexHttpClient(convexUrl);
+      client.setAuth(token);
+      return client;
+    },
+  };
+}
 
-      phase('permissions-owner-save');
-      const settings = `/event/${eventId}/settings/details`;
-      await ownerPage.goto(settings);
-      const title = ownerPage.getByLabel('Title', { exact: true });
-      await expect(title).toHaveValue('Fixture Event');
-      await title.fill('Fixture Event renamed by Organizer');
-      await ownerPage
-        .getByRole('button', { name: 'Save changes', exact: true })
-        .click();
-      await expect
-        .poll(
-          async () =>
-            (
-              await organizer.query(api.events.queries.getEventHeader, {
-                eventId,
-              })
-            ).event.title
-        )
-        .toBe('Fixture Event renamed by Organizer');
-      phase('permissions-owner-reload');
-      await ownerPage.reload();
-      await expect(title).toHaveValue('Fixture Event renamed by Organizer');
+async function createEventWithAttendee(
+  seeder: Parameters<typeof authenticateFixture>[3],
+  organizerPersonId: Id<'persons'>,
+  attendeePersonId: Id<'persons'>
+) {
+  const { eventId: fixtureEventId } = await seeder.createEvent({
+    creatorPersonId: organizerPersonId,
+    title: 'Fixture Event',
+  });
+  const eventId = fixtureEventId as Id<'events'>;
+  await seeder.addMembership({ eventId, personId: attendeePersonId });
+  return eventId;
+}
 
-      phase('permissions-attendee-settings');
-      await attendeePage.goto(settings);
-      await expect(
-        attendeePage.getByRole('heading', { name: 'Settings unavailable' })
-      ).toBeVisible();
-      await expect(
-        attendeePage.getByLabel('Title', { exact: true })
-      ).toHaveCount(0);
+test('Organizer saves an Event edit and an Attendee cannot open its settings', async ({
+  baseURL,
+  participants: { owner, attendee },
+  seeder,
+}, testInfo) => {
+  const phase = (description: string) =>
+    testInfo.annotations.push({ type: 'suite-phase', description });
 
-      phase('permissions-owner-group');
-      const group = `/groups/${groupId}`;
-      await ownerPage.goto(group);
-      await expect(
-        ownerPage.getByRole('heading', { name: groupName, exact: true })
-      ).toBeVisible();
-      phase('permissions-attendee-group');
-      await attendeePage.goto(group);
-      await expect(
-        attendeePage.getByRole('alert').filter({ hasText: 'Group unavailable' })
-      ).toBeVisible();
-      await expect(
-        attendeePage.getByRole('heading', { name: groupName, exact: true })
-      ).toHaveCount(0);
-    } finally {
-      await attendeeContext.close();
-    }
-  } finally {
-    await ownerContext.close();
-  }
+  phase('permissions-entities');
+  const eventId = await createEventWithAttendee(
+    seeder,
+    owner.personId,
+    attendee.personId
+  );
+
+  phase('permissions-auth');
+  const settings = `/event/${eventId}/settings/details`;
+  await Promise.all([
+    owner.authenticate(settings),
+    attendee.authenticate(settings),
+  ]);
+  const organizer = await owner.convexClient(fixtureAuthConfig(baseURL).api);
+
+  phase('permissions-attendee-settings');
+  await expect(
+    attendee.page.getByRole('heading', { name: 'Settings unavailable' })
+  ).toBeVisible();
+  await expect(attendee.page.getByLabel('Title', { exact: true })).toHaveCount(
+    0
+  );
+
+  phase('permissions-owner-save');
+  const title = owner.page.getByLabel('Title', { exact: true });
+  await expect(title).toHaveValue('Fixture Event');
+  await title.fill('Fixture Event renamed by Organizer');
+  await owner.page
+    .getByRole('button', { name: 'Save changes', exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await organizer.query(api.events.queries.getEventHeader, { eventId }))
+          .event.title
+    )
+    .toBe('Fixture Event renamed by Organizer');
+
+  phase('permissions-owner-reload');
+  await owner.page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(title).toHaveValue('Fixture Event renamed by Organizer');
+});
+
+test('Organizer can open their private Group and an Attendee cannot', async ({
+  baseURL,
+  participants: { owner, attendee },
+  seeder,
+}, testInfo) => {
+  const phase = (description: string) =>
+    testInfo.annotations.push({ type: 'suite-phase', description });
+
+  phase('permissions-auth');
+  await owner.authenticate('/groups');
+  const organizer = await owner.convexClient(fixtureAuthConfig(baseURL).api);
+
+  phase('permissions-entities');
+  await createEventWithAttendee(seeder, owner.personId, attendee.personId);
+  const groupName = 'Fixture private Group';
+  const groupId = await organizer.mutation(api.groups.mutations.createGroup, {
+    name: groupName,
+  });
+  const group = `/groups/${groupId}`;
+
+  phase('permissions-owner-group');
+  await owner.page.goto(group, { waitUntil: 'domcontentloaded' });
+  await expect(
+    owner.page.getByRole('heading', { name: groupName, exact: true })
+  ).toBeVisible();
+
+  phase('permissions-attendee-group');
+  await attendee.authenticate(group);
+  await expect(
+    attendee.page.getByRole('alert').filter({ hasText: 'Group unavailable' })
+  ).toBeVisible();
+  await expect(
+    attendee.page.getByRole('heading', { name: groupName, exact: true })
+  ).toHaveCount(0);
 });
