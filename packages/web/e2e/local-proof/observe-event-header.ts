@@ -116,7 +116,21 @@ export function observeObserverErrors(page: Page) {
   page.on('pageerror', error => record(error.message, error.stack));
   page.on('console', async message => {
     if (message.type() !== 'error') return;
-    record(message.text());
+    const text = message.text();
+    record(text);
+    // EventError serializes its exception through the component logger.
+    const boundary = text.match(
+      /^(?:\[[^\]\r\n]{1,128}\] )?\[EventError\] Error caught (\{.{1,16384}\})$/
+    );
+    if (boundary) {
+      const detail = decode(boundary[1]);
+      if (typeof detail?.message === 'string') {
+        record(
+          detail.message,
+          typeof detail.stack === 'string' ? detail.stack : undefined
+        );
+      }
+    }
     for (const argument of message.args()) {
       try {
         const error = await argument.evaluate(value =>
