@@ -71,3 +71,19 @@ export async function classifyBackendLogResponse(response) {
   }
   return [...labels];
 }
+
+export async function classifyRecentBackendLogs({
+  browserStartedMs,
+  nowMs,
+  fetchSince,
+}) {
+  const cursor = Math.max(browserStartedMs, nowMs - 180_000);
+  try {
+    return await classifyBackendLogResponse(await fetchSince(cursor));
+  } catch (error) {
+    // Busy browser jobs can exceed the response budget over three minutes.
+    const recentCursor = nowMs - 30_000;
+    if (recentCursor <= cursor) throw error;
+    return classifyBackendLogResponse(await fetchSince(recentCursor));
+  }
+}
