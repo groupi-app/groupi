@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { observerErrorSource } from './observer-error-source';
 
 function decode(payload: string | Buffer) {
   try {
@@ -90,8 +91,9 @@ export function observeEventHeader(
 }
 
 export function observeObserverErrors(page: Page) {
-  let category = 'NONE';
-  function record(message: string) {
+  let observation = { category: 'NONE', source: 'UNRESOLVED' };
+  function record(message: string, stack?: string) {
+    let category = 'OTHER';
     if (/maximum update depth|Minified React error #185/i.test(message))
       category = 'REACT_DEPTH';
     else if (
@@ -100,13 +102,35 @@ export function observeObserverErrors(page: Page) {
       )
     )
       category = 'TRANSITION';
-    else if (category === 'NONE') category = 'OTHER';
+    const source = observerErrorSource(stack);
+    if (
+      observation.category === 'NONE' ||
+      (observation.category === 'OTHER' && category !== 'OTHER') ||
+      (observation.category === category &&
+        observation.source === 'UNRESOLVED' &&
+        source !== 'UNRESOLVED')
+    ) {
+      observation = { category, source };
+    }
   }
-  page.on('pageerror', error => record(error.message));
-  page.on('console', message => {
-    if (message.type() === 'error') record(message.text());
+  page.on('pageerror', error => record(error.message, error.stack));
+  page.on('console', async message => {
+    if (message.type() !== 'error') return;
+    record(message.text());
+    for (const argument of message.args()) {
+      try {
+        const error = await argument.evaluate(value =>
+          value instanceof Error
+            ? { message: value.message, stack: value.stack }
+            : null
+        );
+        if (error) record(error.message, error.stack);
+      } catch {
+        // A navigation may have disposed the console argument.
+      }
+    }
   });
-  return () => category;
+  return () => observation;
 }
 
 export async function classifyObserverTitle(
@@ -144,6 +168,14 @@ export async function classifyObserverView(page: Page, event: string) {
     if (url.pathname !== expected.pathname) return 'OTHER_ROUTE';
     if (await page.getByText('Redirecting to events…', { exact: true }).count())
       return 'EVENT_REDIRECT';
+    if (
+      await page
+        .getByRole('heading', {
+          name: /^(Something Went Wrong|Connection Error|Event Not Found|Sign In Required|Access Denied)$/,
+        })
+        .count()
+    )
+      return 'EVENT_ERROR';
     if (await page.getByText('Loading event…', { exact: true }).count())
       return 'EVENT_LOADING';
     return 'EVENT_ROUTE';

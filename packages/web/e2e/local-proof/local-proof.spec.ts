@@ -56,7 +56,24 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
   await creator.goto('/onboarding');
   await onboarding.fillProfile({ username: 'localproof', name: 'Local Proof' });
   await onboarding.continueButton.click();
-  await expect(creator).toHaveURL(new URL('/events', origin).href);
+  try {
+    await expect(creator).toHaveURL(new URL('/events', origin).href);
+  } catch (error) {
+    const current = new URL(creator.url());
+    let view = 'OTHER_ROUTE';
+    if (current.origin === origin && current.pathname === '/sign-in') {
+      view = 'SIGN_IN';
+    } else if (
+      current.origin === origin &&
+      current.pathname === '/onboarding'
+    ) {
+      view = (await onboarding.continueButton.isVisible().catch(() => false))
+        ? 'ONBOARDING_FORM'
+        : 'ONBOARDING_GUARD';
+    }
+    console.log('GROUPI_PROOF_ONBOARDING_VIEW_' + view);
+    throw error;
+  }
 
   const scenario = process.env.GROUPI_LOCAL_PROOF;
   if (scenario === 'backend-failure' || scenario === 'cancelled') {
@@ -204,7 +221,9 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
       console.log('GROUPI_PROOF_OBSERVER_TOKEN_FAILURE_' + failureSeen.TOKEN);
       if (marker.multipleHeaderSockets)
         console.log('GROUPI_PROOF_MULTIPLE_HEADER_SOCKETS');
-      console.log('GROUPI_PROOF_OBSERVER_ERROR_' + observerError());
+      const error = observerError();
+      console.log('GROUPI_PROOF_OBSERVER_ERROR_' + error.category);
+      console.log('GROUPI_PROOF_OBSERVER_SOURCE_' + error.source);
       console.log(
         'GROUPI_PROOF_OBSERVER_TITLE_' +
           (await classifyObserverTitle(

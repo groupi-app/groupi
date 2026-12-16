@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
+import { OnboardingRedirectWrapper } from '@/components/onboarding-redirect-wrapper';
 import { OnboardingContent } from '@/app/(auth)/onboarding/onboarding-content';
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
+  needsOnboarding: true,
   params: new URLSearchParams({
     redirect: '/oauth/consent?interactionId=trusted',
   }),
@@ -14,8 +16,16 @@ vi.mock('@/env.mjs', () => ({
   env: { NEXT_PUBLIC_BASE_URL: 'https://ui.example' },
 }));
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/onboarding',
   useSearchParams: () => mocks.params,
   useRouter: () => ({ push: mocks.push }),
+}));
+vi.mock('@/context/global-user-context', () => ({
+  useGlobalUser: () => ({
+    session: { user: { id: 'visitor' } },
+    isSessionPending: false,
+    needsOnboarding: mocks.needsOnboarding,
+  }),
 }));
 vi.mock('@/convex/_generated/api', () => ({
   api: {
@@ -48,7 +58,15 @@ it('a hosted new account needs only a pseudonymous username and returns to its b
         : { name: 'visitor@example.test' }
   );
   const user = userEvent.setup();
-  render(<OnboardingContent />);
+  mocks.push.mockClear();
+  mocks.needsOnboarding = true;
+  const surface = (
+    <>
+      <OnboardingContent />
+      <OnboardingRedirectWrapper />
+    </>
+  );
+  const { rerender } = render(surface);
   expect(
     screen.getByRole('heading', { name: 'Choose a pseudonymous username' })
   ).toBeInTheDocument();
@@ -63,6 +81,15 @@ it('a hosted new account needs only a pseudonymous username and returns to its b
     pronouns: undefined,
     bio: undefined,
   });
+  expect(mocks.push).not.toHaveBeenCalled();
+  mocks.needsOnboarding = false;
+  rerender(
+    <>
+      <OnboardingContent />
+      <OnboardingRedirectWrapper />
+    </>
+  );
+  expect(mocks.push).toHaveBeenCalledTimes(1);
   expect(mocks.push).toHaveBeenCalledWith(
     '/oauth/consent?interactionId=trusted'
   );

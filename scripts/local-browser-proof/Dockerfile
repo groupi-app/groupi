@@ -8,7 +8,7 @@ ENV COREPACK_HOME=/opt/corepack \
     NEXT_PUBLIC_CONVEX_SITE_URL=http://localhost:3211
 RUN corepack enable && pnpm install --frozen-lockfile
 RUN pnpm --dir packages/web generate:tokens && pnpm --dir packages/web generate:changelog \
-    && BETTER_AUTH_SECRET=build-placeholder-only pnpm --dir packages/web exec next build \
+    && GROUPI_PROOF_SOURCE_MAPS=1 BETTER_AUTH_SECRET=build-placeholder-only pnpm --dir packages/web exec next build \
     && chown -R pwuser:pwuser /source/packages/web
 USER pwuser
 RUN test -r /source/package.json && test -r /source/convex/convex.config.ts
