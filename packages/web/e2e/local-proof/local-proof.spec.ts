@@ -7,7 +7,11 @@ import {
 import { OnboardingPage } from '../page-objects/onboarding.page';
 import { SignInPage } from '../page-objects/sign-in.page';
 import { selectFutureEventDate } from '../helpers/select-future-event-date';
-import { observeEventHeader } from './observe-event-header';
+import {
+  classifyObserverTitle,
+  observeEventHeader,
+  observeObserverErrors,
+} from './observe-event-header';
 
 async function sessionId(page: Page, origin: string) {
   const response = await page.request.get(
@@ -146,6 +150,7 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
     ) {
       throw new Error('The observer did not establish an independent session');
     }
+    const observerError = observeObserverErrors(observer);
     console.log('GROUPI_PROOF_STEP_SYNC_VIEW');
     await observer.goto(event, { waitUntil: 'domcontentloaded' });
     await expect(observer.getByTestId('event-title')).toHaveText(
@@ -179,7 +184,20 @@ test('onboards, captures sign-in email, and synchronizes a persisted Event edit'
         { timeout: 20_000 }
       );
     } catch {
-      console.log('GROUPI_PROOF_SOCKET_' + socketMarker());
+      const marker = socketMarker();
+      console.log('GROUPI_PROOF_SOCKET_' + marker.state);
+      console.log('GROUPI_PROOF_SOCKET_AGE_' + marker.age);
+      if (marker.multipleHeaderSockets)
+        console.log('GROUPI_PROOF_MULTIPLE_HEADER_SOCKETS');
+      console.log('GROUPI_PROOF_OBSERVER_ERROR_' + observerError());
+      console.log(
+        'GROUPI_PROOF_OBSERVER_TITLE_' +
+          (await classifyObserverTitle(
+            observer,
+            'Local proof Event',
+            'Updated local proof Event'
+          ))
+      );
       // Keep a live update failure red. Check persistence for diagnosis only.
       await observer.reload({ waitUntil: 'domcontentloaded' });
       try {
