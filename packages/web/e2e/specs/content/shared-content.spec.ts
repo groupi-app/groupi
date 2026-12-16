@@ -16,7 +16,13 @@ import {
 // Run only against the explicitly configured isolated fixture deployment.
 // Example selection: --project=chromium content/shared-content.spec.ts
 // Both responsive layouts are exercised here; this is browser, not device QA.
-test.use({ trace: 'off', video: 'off', screenshot: 'off' });
+test.use({
+  trace: 'off',
+  video: 'off',
+  screenshot: 'off',
+  hasTouch: false,
+  isMobile: false,
+});
 
 async function openChoice(
   page: Page,
@@ -25,10 +31,9 @@ async function openChoice(
   narrow: boolean
 ) {
   await page.goto(base);
-  const trigger = page.getByRole('button', {
-    name: 'New content',
-    exact: true,
-  });
+  const trigger = page
+    .getByRole('button', { name: 'New content', exact: true })
+    .and(page.locator(`[aria-haspopup="${narrow ? 'dialog' : 'menu'}"]`));
   await expect(trigger).toBeVisible();
   await trigger.click();
   const overlay = narrow
