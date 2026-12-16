@@ -2,6 +2,11 @@ import { recordFixturePerson } from './e2e/ownership';
 import { deliveryCaptureConfig } from './deliveryCapture/config';
 import { captureDelivery } from './deliveryCapture/adapter';
 import {
+  USERNAME_MIN_LENGTH,
+  USERNAME_MAX_LENGTH,
+  validateUsername,
+} from '@groupi/shared/utils';
+import {
   groupEventAccessForPerson,
   hasCurrentGroupEventParticipation,
 } from './groupEvents/access';
@@ -310,7 +315,11 @@ const createAuthOptionsInternal = (
     // Plugins (matching your current setup)
     plugins: [
       convex({ authConfig }),
-      username(),
+      username({
+        minUsernameLength: USERNAME_MIN_LENGTH,
+        maxUsernameLength: USERNAME_MAX_LENGTH,
+        usernameValidator: value => !validateUsername(value).error,
+      }),
       magicLink({
         // Links issued before switching to hashed storage must be requested again.
         storeToken: 'hashed',

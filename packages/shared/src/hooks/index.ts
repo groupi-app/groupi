@@ -101,3 +101,4 @@ export {
   discordDmTypes,
 } from '../notifications/discordDm';
 export { useDiscordDmSettings } from './useDiscordDmSettings';
+export { useUsernameAvailability } from './useUsernameAvailability';
