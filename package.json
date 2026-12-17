@@ -8,6 +8,7 @@
   "scripts": {
     "doctor": "node scripts/workflow/doctor.mjs",
     "worktree:inventory": "node scripts/workflow/inventory.mjs",
+    "runtime:status": "node scripts/workflow/runtime.mjs status",
     "dev": "turbo dev --filter=@groupi/web --filter=@groupi/convex",
     "dev:web": "turbo dev --filter=@groupi/web",
     "dev:convex": "turbo dev --filter=@groupi/convex",
