@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { createReport, printReport } from './report.mjs';
 import { createHash } from 'node:crypto';
 import { parseArgs, isDeepStrictEqual } from 'node:util';

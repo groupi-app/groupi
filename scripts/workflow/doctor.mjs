@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import {
   readFileSync,
@@ -179,7 +180,7 @@ export function diagnose(cwd = process.cwd(), args = []) {
     );
     // pnpm strips registry deprecation notices from installed lockfiles.
     const lock = name =>
-      read(path(name))?.replace(/^    deprecated: .*\n/gm, '');
+      read(path(name))?.replace(/^ {4}deprecated: .*\n/gm, '');
     const expected = lock('pnpm-lock.yaml');
     const installed = read(path('node_modules/.modules.yaml'))?.match(
       /^packageManager: pnpm@(.*)$/m
@@ -428,7 +429,7 @@ export function diagnose(cwd = process.cwd(), args = []) {
   return report();
 }
 
-export async function diagnoseOnline(cwd, args, fetcher = fetch) {
+export async function diagnoseOnline(cwd, args, fetcher = globalThis.fetch) {
   const options = {};
   const local = [];
   for (const arg of args) {

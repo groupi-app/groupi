@@ -1,3 +1,5 @@
+import console from 'node:console';
+import process from 'node:process';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';

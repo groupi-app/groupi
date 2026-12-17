@@ -1,5 +1,6 @@
 // Invoke this module from a trusted installation. The caller independently
 // reviews the revision and authorizes setup for this checkout and branch.
+import process from 'node:process';
 import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';

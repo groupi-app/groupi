@@ -1,3 +1,5 @@
+import console from 'node:console';
+import process from 'node:process';
 import { readFileSync } from 'node:fs';
 
 import { summarize } from './ci-metrics.mjs';

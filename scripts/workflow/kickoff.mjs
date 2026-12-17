@@ -1,4 +1,5 @@
 // Run from a trusted copy with an external toolchain, never via target scripts.
+import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readState } from './state.mjs';

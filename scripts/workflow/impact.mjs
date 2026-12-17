@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { lstatSync, realpathSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';

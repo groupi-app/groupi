@@ -1,10 +1,13 @@
+import console from 'node:console';
+import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { matrix, summarize, stats } from './ci-metrics.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 function checkFile(file) {
-  assert.match(file, /^[^/\\\x00-\x1f]+(?:\/[^/\\\x00-\x1f]+)*\.test\.tsx?$/);
+  assert.match(file, /^[^/\\]+(?:\/[^/\\]+)*\.test\.tsx?$/);
+  assert(![...file].some(char => char.charCodeAt(0) < 32));
   assert(!file.split('/').some(segment => segment === '.' || segment === '..'));
 }
 

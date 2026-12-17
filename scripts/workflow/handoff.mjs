@@ -1,3 +1,5 @@
+import console from 'node:console';
+import process from 'node:process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
