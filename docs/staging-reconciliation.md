@@ -2,7 +2,7 @@
 
 Reviewed source is the complete [#514 comparison](https://github.com/groupi-app/groupi/compare/2876879eabb408c45633f1ae6147391aacd57fdf...37992d36eb2b5c33a745509d4abc25806af81b2f), 142 paths.
 The actual integrated replacement is [PR #531](https://github.com/groupi-app/groupi/pull/531)
-targeting `test`, checked at `9ba60c3512b6893bdf555f9c62aa81d77aacc910`.
+targeting `test`, checked at `9ce79409796ab4ed9a73ec627dfc1be0dd3c6335`.
 It was open at the checkpoint. Ticket branches are implementation evidence.
 A replacement counts as landed when the independently reviewed PR is
 verified on `test`. The [operations guide](staging-operations.md) records
@@ -48,8 +48,8 @@ The PR records 25 successful hosted checks at the reference SHA and 54 focused
 workflow/build/readiness tests. It also records the historical staging event
 replay against its original manifest and rejection against a newer SHA, plus
 exclusion of an ordinary branch preview. These are reference results only.
-Replacement hosted codegen, signed-in local stack results, read-only staging
-smoke, replay/cleanup and protected rehearsal evidence are open. Live delivery,
+Hosted create-trigger acceptance, actual staging read-only smoke, hosted
+replay and protected rehearsal remain open. Live delivery,
 device and VoiceOver walkthroughs are deferred. See the [staging rollout](staging-reliability-plan.md)
 for phase exits and recovery.
 
@@ -58,19 +58,27 @@ Carry each original changeset verbatim once in its owning product PR
 `clear-username-choices` #504). Check the branch and release history for prior
 landing before adding any duplicate. No changeset is introduced by this inventory.
 
-The pinned comparison has 90 paths with identical blobs in #531, 28 with
+The pinned comparison has 86 paths with identical blobs in #531, 32 with
 different blobs, 23 present in #514 and absent from #531, and one path
 deleted by #514. The three original changesets are identical in #531.
-The comparison establishes source identity. Review the 28 changes against
-their assigned behavior before closure. In particular, check the modified
-auth adapter with the preserved validator test and a hosted create trigger.
-The former observation and promotion workflows map to the isolated suite,
-staging qualification and protected rehearsal. The former cloud lifecycle,
-sandbox, providers and worker map to the local proof and isolated runner,
-pending Linux and recovery proof. The hosted disposable preview guide is
-absent from #531 and remains available on the pinned #514 branch. Legacy
-skip and emergency artifacts map to the current failure-classification and
-protected promotion policy, pending hosted approval and rejection evidence.
+Each changed path below is assigned to a disposition. The isolated suite
+and trusted qualification replace observation, while the protected
+promotion scripts and runbook replace the former promotion workers.
+Missing cloud lifecycle, sandbox, provider, worker and disposable preview
+documentation are retained on the pinned #514 ref. Linux proof covers
+the local replacement. Inventory and safe retirement of any active cloud
+automation remain #530 work. Approved skips and one-off emergency scripts
+are superseded by the failure-classification and protected promotion policy.
+Hosted approval and rejection remain open.
+
+The [full isolated browser run](https://github.com/groupi-app/groupi/actions/runs/49929369843)
+tested prospective merge `97caa0ee` for head `9ce79409`. All 189 cases
+passed on their first attempt across Chromium, Firefox and WebKit. The
+[opt-in Linux series](https://github.com/groupi-app/groupi/actions/runs/49881274619)
+on `5e683710` passed the Chromium and desktop feasibility series and the
+application failure, backend failure and cancellation drills. Use the
+[operations guide](staging-operations.md) for the remaining acceptance.
+Both runs contribute zero staging qualifications.
 
 [#514](https://github.com/groupi-app/groupi/pull/514) was open and marked
 ready for review at the checkpoint. Keep it and its branch as the reference
@@ -112,6 +120,9 @@ in the two pinned revisions.
 
 ### #513 / #529 promotion
 
+The protected promotion runbook and policy own the replacement. Hosted
+queue admission, emergency approval and rejection still require evidence.
+
 - `.github/workflows/browser-promotion-worker.yml` (absent in #531)
 - `.github/workflows/browser-promotion.yml` (absent in #531)
 - `docs/browser-promotion.md` (changed in #531)
@@ -121,6 +132,10 @@ in the two pinned revisions.
 - `scripts/browser-verification/record-promotion-emergency.mjs` (absent in #531)
 
 ### #505 / #510 / #516 workflow and Playwright configuration
+
+The standard workflow separates hosted smoke and isolated browser execution.
+The isolated suite has its own Playwright configuration and independent
+partitions, with merged receipts validating the expected case inventory.
 
 - `.github/workflows/e2e.yml` (changed in #531)
 - `packages/web/e2e/playwright.config.ts` (changed in #531)
@@ -138,6 +153,10 @@ in the two pinned revisions.
 - `packages/mobile/scripts/validate-release-config.mjs`
 
 ### #505 / #508 / #511 shared schema, declarations and scheduled work
+
+Generated declarations follow the integrated modules. The schema and cron
+blobs match the reference. Delivery tests exercise the same capture seams
+with integrated fixture changes.
 
 - `convex/_generated/api.d.ts` (changed in #531)
 - `convex/crons.ts`
@@ -169,10 +188,18 @@ in the two pinned revisions.
 
 ### #504 / #505 auth and independent create-validator extraction
 
+The create validator correction and regression test are preserved. The
+`9ce79409` adapter dropped the explicit username normalization settings
+from #514. Restore these settings and verify the affected auth behavior
+before merging.
+
 - `convex/auth.ts` (changed in #531)
 - `convex/tests/auth-validator.test.ts`
 
 ### #509 historical audit
+
+The retained audit adds sorted, anonymous per-row dispositions to the
+aggregate report. Private evidence and any repair remain separately gated.
 
 - `convex/e2e/historicalPresence.ts`
 - `convex/e2e/historicalPresenceEvidence.ts`
@@ -182,6 +209,11 @@ in the two pinned revisions.
 - `scripts/browser-verification/historical-presence.test.mjs` (changed in #531)
 
 ### #505 / #508 fixture authentication and ownership
+
+Local target gating, transient response classification and fixture ownership
+replace the cloud-specific login setup. The local ownership marker expires
+after one hour. The isolated run exercises login and receipt cleanup, with
+runner-loss and any active cloud sweep still subject to operational proof.
 
 - `convex/e2e/mutations.ts` (changed in #531)
 - `convex/e2e/ownership.ts` (changed in #531)
@@ -206,6 +238,11 @@ in the two pinned revisions.
 
 ### #504 usernames
 
+Availability retains a rejected claim until the subscription observes it
+and subsequently reports it available. The account mutation retains an
+equivalent verification matcher locally, while fixture code uses the shared
+matcher. Web onboarding waits for the authenticated route to be ready.
+
 - `convex/tests/usernames.test.ts`
 - `convex/users/mutations.ts` (changed in #531)
 - `convex/users/profileRest.ts`
@@ -221,12 +258,12 @@ in the two pinned revisions.
 - `packages/shared/src/utils/index.ts`
 - `packages/shared/src/utils/username.ts`
 - `packages/web/__tests__/account-settings-forms.test.tsx`
-- `packages/web/app/(auth)/onboarding/onboarding-content.tsx`
+- `packages/web/app/(auth)/onboarding/onboarding-content.tsx` (changed in #531)
 - `packages/web/app/(settings)/settings/components/account-form.tsx`
 - `packages/web/app/(settings)/settings/components/confirm-account-settings.tsx`
 - `packages/web/app/(settings)/settings/components/username-field.tsx`
 - `packages/web/components/organisms/group-auth-return.test.tsx`
-- `packages/web/features/authorization/hosted-onboarding.test.tsx`
+- `packages/web/features/authorization/hosted-onboarding.test.tsx` (changed in #531)
 
 ### #515 revised documentation
 
@@ -255,6 +292,9 @@ in the two pinned revisions.
 
 ### #502 draft navigation and harnesses
 
+The invite-list test waits for account settings readiness. The Group posts
+test mock covers the responsive layout hook used by the integrated UI.
+
 - `packages/web/components/organisms/inline-invite-list-editor.tsx`
 - `packages/web/components/organisms/invite-lists-settings.tsx`
 - `packages/web/e2e/history/README.md`
@@ -262,15 +302,19 @@ in the two pinned revisions.
 - `packages/web/e2e/management-refinement/builder/run.mjs`
 - `packages/web/e2e/post-controls/boundaries.tsx`
 - `packages/web/e2e/post-controls/run.mjs`
-- `packages/web/e2e/specs/invite-list-navigation.spec.ts`
+- `packages/web/e2e/specs/invite-list-navigation.spec.ts` (changed in #531)
 - `packages/web/features/addons/authoring/builder-page.tsx`
 - `packages/web/features/discussion/composer.test.tsx`
 - `packages/web/features/discussion/composer.tsx`
-- `packages/web/features/group-posts/group-posts.test.tsx`
+- `packages/web/features/group-posts/group-posts.test.tsx` (changed in #531)
 - `packages/web/hooks/use-unsaved-editor-navigation.ts`
 - `packages/web/lib/navigation-history.ts`
 
 ### #506 revised Playwright journeys
+
+Shared-content tests wait for the active tab and the hydrated chooser.
+Event creation uses the future-date helper and asserts persistence. Both
+ran as part of the three-browser isolated suite.
 
 - `packages/web/e2e/specs/accessibility/a11y.spec.ts`
 - `packages/web/e2e/specs/auth/onboarding.spec.ts`
@@ -295,6 +339,11 @@ in the two pinned revisions.
 - `scripts/browser-verification/approved-skips.json` (absent in #531)
 
 ### #522 / #524 hosted readiness, build and trigger
+
+The build supports the coordinated staging target. It
+writes deployment and source identity to the staging manifest. Dedicated
+disposable-preview build branching and its assertions are retired in source,
+with active provider retirement owned by #530.
 
 - `scripts/vercel-build.sh` (changed in #531)
 - `scripts/verification-readiness.test.mjs` (changed in #531)
