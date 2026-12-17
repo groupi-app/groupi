@@ -638,3 +638,54 @@ test('a mobile release can mirror the package version and refresh only changelog
   write('packages/mobile/app.config.ts', "  version: '0.4.1',\n  unsafe: true");
   assert.equal(version().exitCode, 1);
 });
+
+test('web release mirrors only the new Markdown entry and preserves prior TypeScript', t => {
+  const { git, write, commit, check } = fixture(t);
+  const path = 'packages/web/lib/_generated-changelog.ts';
+  const manifest = version =>
+    write(
+      'packages/web/package.json',
+      JSON.stringify({ name: '@groupi/web', version })
+    );
+  const prior = { version: '1.0.0', date: '', changes: [] };
+  const render = entries =>
+    ' * Generated: 2026-10-25T17:43:17.021Z\n */\nexport const changelog: ChangelogEntry[] = ' +
+    JSON.stringify(entries, null, 2) +
+    ';\n';
+  const heading = '# @groupi/web\n\n';
+  manifest('1.0.0');
+  write('packages/web/CHANGELOG.md', heading + '## 1.0.0\n');
+  write(path, render([prior]));
+  write('.changeset/empty.md', '---\n---\n');
+  const base = commit();
+  git('rm', '.changeset/old.md', '.changeset/empty.md');
+  manifest('1.0.1');
+  write(
+    'packages/web/CHANGELOG.md',
+    heading +
+      '## 1.0.1\n\n### Patch Changes\n\n- abc1234: Fix calendar editing.\n\n## 1.0.0\n'
+  );
+  const release = content => {
+    write(path, content);
+    return check(
+      ['--final', '--enforce'],
+      '',
+      runner(git, write, {
+        base: { ref: 'main', sha: base },
+        head: { ref: 'changeset-release/main', sha: commit() },
+        user: { login: 'github-actions[bot]', type: 'Bot' },
+      })
+    );
+  };
+  const generated = render([
+    {
+      version: '1.0.1',
+      date: '',
+      changes: [{ type: 'fixed', items: ['Fix calendar editing.'] }],
+    },
+    prior,
+  ]);
+  assert.equal(release(generated).exitCode, 0);
+  assert.equal(release(generated.replace('calendar', 'different')).exitCode, 1);
+  assert.equal(release(generated + 'run();').exitCode, 1);
+});

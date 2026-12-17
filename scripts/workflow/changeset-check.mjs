@@ -69,9 +69,56 @@ const prefixes = new Map([
   ],
   [mobile + 'ios/Groupi/Info.plist', ['<string>', '</string>']],
 ]);
+const generatedWeb = 'packages/web/lib/_generated-changelog.ts';
+const stamp = /^ \* Generated: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/m;
+
+// Reconstruct only a single Changesets insertion. Never execute candidate code.
+function webMirror(before, after, previous, markdown, version, notes) {
+  const heading = '# @groupi/web\n\n';
+  const tail = previous.slice(heading.length);
+  if (
+    !previous.startsWith(heading) ||
+    !tail ||
+    !markdown.startsWith(heading + '## ' + version + '\n') ||
+    !markdown.endsWith(tail)
+  )
+    return false;
+  const changes = [];
+  const sections = new Map([
+    ['### Major Changes', 'changed'],
+    ['### Minor Changes', 'added'],
+    ['### Patch Changes', 'fixed'],
+  ]);
+  for (const line of markdown
+    .slice(heading.length + version.length + 4, -tail.length)
+    .split('\n')) {
+    if (!line.trim()) continue;
+    if (sections.has(line))
+      changes.push({ type: sections.get(line), items: [] });
+    else if (changes.length && /^(?:- | {2}- )/.test(line))
+      changes
+        .at(-1)
+        .items.push(line.replace(/^- (?:[0-9a-f]{7}: )?/, '').trim());
+    else return false;
+  }
+  if (!notes.every(n => changes.some(c => c.items.includes(n.summary))))
+    return false;
+  const marker = 'export const changelog: ChangelogEntry[] = [\n';
+  if (!stamp.test(before) || !stamp.test(after) || !before.includes(marker))
+    return false;
+  const insertion = JSON.stringify(
+    [{ version, date: '', changes }],
+    null,
+    2
+  ).slice(2, -2);
+  const expected = before
+    .replace(stamp, '')
+    .replace(marker, () => marker + insertion + ',\n');
+  return expected === after.replace(stamp, '');
+}
+
 function releaseMirror(file, before, after, old, next) {
-  if (file === 'packages/web/lib/_generated-changelog.ts') {
-    const stamp = /^ \* Generated: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/m;
+  if (file === generatedWeb) {
     return (
       stamp.test(before) &&
       stamp.test(after) &&
@@ -154,14 +201,31 @@ function compare(cwd, comparison, localReview, pr, enforce) {
     for (const file of diff('--no-renames', '--diff-filter=D').filter(f =>
       notePath.test(f)
     )) {
-      const note = parseNote(
-        git(cwd, 'show', mergeBase + ':' + file),
-        new Set(packages.values())
-      );
+      const text = git(cwd, 'show', mergeBase + ':' + file);
+      // Changesets can consume empty metadata alongside actual releases.
+      const note = /^---\r?\n---\s*$/.test(text)
+        ? { releases: {} }
+        : parseNote(text, new Set(packages.values()));
       consumed.push({ file, ...note });
     }
   }
+  if (consumed.length && !consumed.some(n => Object.keys(n.releases).length))
+    throw Error('No release notes');
   const versioned = new Set();
+  const webNotes = consumed.filter(n => n.releases['@groupi/web']);
+  const webManifest = 'packages/web/package.json';
+  const webLog = 'packages/web/CHANGELOG.md';
+  const original = file => git(cwd, 'show', mergeBase + ':' + file);
+  const ordinary = file =>
+    [head, mergeBase].every(rev =>
+      /^100644 blob /.test(git(cwd, 'ls-tree', rev, '--', file))
+    );
+  const webRelease =
+    webNotes.length &&
+    changed.has(webManifest) &&
+    changed.has(webLog) &&
+    packages.get('packages/web') === '@groupi/web' &&
+    versionOnly(original(webManifest), read(webManifest));
   const mobileManifest = 'packages/mobile/package.json';
   let mirroredVersions;
   if (
@@ -189,11 +253,21 @@ function compare(cwd, comparison, localReview, pr, enforce) {
     }
     if (
       exempt.test(file) ||
+      (file === generatedWeb &&
+        webRelease &&
+        ordinary(file) &&
+        ordinary(webLog) &&
+        webMirror(
+          original(file),
+          read(file),
+          original(webLog),
+          read(webLog),
+          JSON.parse(read(webManifest)).version,
+          webNotes
+        )) ||
       (mirroredVersions &&
-        (prefixes.has(file) ||
-          file === 'packages/web/lib/_generated-changelog.ts') &&
-        /^100644 blob /.test(git(cwd, 'ls-tree', head, '--', file)) &&
-        /^100644 blob /.test(git(cwd, 'ls-tree', mergeBase, '--', file)) &&
+        (prefixes.has(file) || (!webNotes.length && file === generatedWeb)) &&
+        ordinary(file) &&
         releaseMirror(
           file,
           git(cwd, 'show', mergeBase + ':' + file),

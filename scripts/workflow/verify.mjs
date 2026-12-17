@@ -38,6 +38,25 @@ const blocked = (id, reason) => ({
   nextAction: reason,
 });
 
+// Only emit fixed labels. Assertion text can contain credentials or user data.
+const diagnostics = [
+  [/to deeply equal|toStrictEqual|toEqual\(/i, 'Deep equality mismatch'],
+  [
+    /to be strictly equal|toBe\(|Object\.is equality/i,
+    'Strict equality mismatch',
+  ],
+  [/to have a length|toHaveLength\(/i, 'Unexpected length'],
+  [/to contain|toContain\(/i, 'Missing expected item'],
+  [/to throw|toThrow\(/i, 'Unexpected exception behavior'],
+  [/snapshot .*mismatch|snapshot .*did not match/i, 'Snapshot mismatch'],
+  [/timed out|ETIMEDOUT/i, 'Timeout'],
+  [/ECONNRESET/, 'Connection reset'],
+  [/EAI_AGAIN/, 'DNS resolution failure'],
+  [/Cannot find (module|package)|ERR_MODULE_NOT_FOUND/i, 'Missing module'],
+  [/TypeError:/, 'Type error'],
+  [/ReferenceError:/, 'Reference error'],
+  [/AssertionError:/, 'Assertion failed'],
+];
 function execute([id, ...args]) {
   const command = ['pnpm', ...args];
   if (args[0] !== 'exec' && !allowed(args))
@@ -64,9 +83,14 @@ function execute([id, ...args]) {
               : /\b(ECONNRESET|ETIMEDOUT|EAI_AGAIN)\b/.test(output)
                 ? 'transient'
                 : 'failure';
+    const diagnostic =
+      kind === 'pass'
+        ? undefined
+        : diagnostics.find(([pattern]) => pattern.test(output))?.[1];
     const repeated = attempts.some(a => a.fingerprint === fingerprint);
     attempts.push({
       rawExit: child.status,
+      diagnostic,
       kind,
       durationMs: Date.now() - start,
       fingerprint,
@@ -83,7 +107,12 @@ function execute([id, ...args]) {
       required: true,
       command,
       status,
-      reason: command.join(' ') + ' (' + kind + ')',
+      reason:
+        command.join(' ') +
+        ' (' +
+        kind +
+        ')' +
+        (diagnostic ? ' — ' + diagnostic : ''),
       ...(kind !== 'pass' && {
         reproduce: args[0] === 'exec' ? 'pnpm verify:quick' : command.join(' '),
       }),

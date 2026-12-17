@@ -59,7 +59,7 @@ function fixture(t) {
     '#!/bin/sh\necho "$@" >> ../commands\n' +
       'if [ "$*" = "$EDIT" ]; then echo changed > packages/web/view.ts; fi\n' +
       'if [ "$*" = "$BUSY" ]; then echo ECONNRESET; exit 1; fi\n' +
-      'if [ "$*" = "$FAIL" ]; then echo "AssertionError: syntheticSecret" >&2; exit 1; fi\n',
+      'if [ "$*" = "$FAIL" ]; then echo "AssertionError: expected syntheticSecret to deeply equal hiddenSecret" >&2; exit 1; fi\n',
     0o755
   );
   symlinkSync('bin/pnpm.cjs', join(root, 'bin/pnpm'));
@@ -92,7 +92,7 @@ function fixture(t) {
       { cwd, env, encoding: 'utf8' }
     );
     assert.ok(r.stdout, r.stderr);
-    assert.doesNotMatch(r.stdout, /syntheticSecret/);
+    assert.doesNotMatch(r.stdout, /syntheticSecret|hiddenSecret/);
     const report = JSON.parse(r.stdout);
     assert.equal(report.exitCode, r.status);
     return report;
@@ -128,6 +128,8 @@ test('standard covers downstream failures, keeps assertion evidence and does not
   assert.ok(commands().includes('check:workspace-source'));
   assert.ok(commands().includes('test:mobile'));
   const failed = report.checks.find(c => c.id === 'test:web');
+  assert.equal(failed.attempts[0].diagnostic, 'Deep equality mismatch');
+  assert.match(failed.reason, /Deep equality mismatch/);
   assert.equal(failed.reproduce, 'pnpm test:web');
   assert.equal(failed.attempts.length, 1);
   assert.equal(failed.attempts[0].kind, 'assertion');
