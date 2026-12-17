@@ -14,6 +14,8 @@
     "digest:preview": "node scripts/workflow/notifications.mjs",
     "watch:plan": "node scripts/workflow/watch.mjs plan",
     "watch:status": "node scripts/workflow/watch.mjs status",
+    "watch:pause": "node scripts/workflow/remediation.mjs pause",
+    "watch:resume": "node scripts/workflow/remediation.mjs resume",
     "handoff:show": "node scripts/workflow/handoff.mjs show",
     "handoff:update": "node scripts/workflow/handoff.mjs update",
     "worktree:plan": "node scripts/workflow/plan.mjs",

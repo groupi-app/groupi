@@ -64,6 +64,8 @@ Resume with `pnpm handoff:show --task issue-533`. To save a milestone, pass a re
 
 Use `pnpm watch:plan --pr 123` to preview coverage and `pnpm watch:status --pr 123` for the last saved observation. Replace 123 with the actual PR number. Both commands run offline. Check the native Watch control on the parent T3 thread for live coverage.
 
+See the [managed remediation simulation](automation.md) before using `pnpm watch:pause` or `pnpm watch:resume`. Both require review and change private simulation state only. Native T3 controls remain unchanged.
+
 For a saved watch with a head revision and events, preview a digest locally. Delivery is simulated.
 
 ```sh
