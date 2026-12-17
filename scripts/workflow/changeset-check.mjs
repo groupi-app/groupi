@@ -59,6 +59,43 @@ function versionOnly(before, after) {
   return delta.find(n => n !== 0) > 0;
 }
 
+const mobile = 'packages/mobile/';
+const prefixes = new Map([
+  [mobile + 'app.config.ts', ["version: '", "',"]],
+  [mobile + 'android/app/build.gradle', ['versionName "', '"']],
+  [
+    mobile + 'ios/Groupi.xcodeproj/project.pbxproj',
+    ['MARKETING_VERSION = ', ';'],
+  ],
+  [mobile + 'ios/Groupi/Info.plist', ['<string>', '</string>']],
+]);
+function releaseMirror(file, before, after, old, next) {
+  if (file === 'packages/web/lib/_generated-changelog.ts') {
+    const stamp = /^ \* Generated: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/m;
+    return (
+      stamp.test(before) &&
+      stamp.test(after) &&
+      before.replace(stamp, '') === after.replace(stamp, '')
+    );
+  }
+  if (!prefixes.has(file)) return false;
+  const [prefix, suffix] = prefixes.get(file);
+  const lines = before.split('\n');
+  return (
+    lines
+      .map((line, i) => {
+        if (line.trim() !== prefix + old + suffix) return line;
+        if (
+          file.endsWith('.plist') &&
+          lines[i - 1]?.trim() !== '<key>CFBundleShortVersionString</key>'
+        )
+          return line;
+        return line.replace(old, next);
+      })
+      .join('\n') === after
+  );
+}
+
 function compare(cwd, comparison, localReview, pr, enforce) {
   const { mergeBase, base, head, workingTree } = comparison;
   const revisions = workingTree ? [mergeBase] : [mergeBase, head];
@@ -125,6 +162,21 @@ function compare(cwd, comparison, localReview, pr, enforce) {
     }
   }
   const versioned = new Set();
+  const mobileManifest = 'packages/mobile/package.json';
+  let mirroredVersions;
+  if (
+    changed.has(mobileManifest) &&
+    consumed.some(n => n.releases['@groupi/mobile']) &&
+    packages.get('packages/mobile') === '@groupi/mobile'
+  ) {
+    const before = git(cwd, 'show', mergeBase + ':' + mobileManifest);
+    const after = read(mobileManifest);
+    if (versionOnly(before, after))
+      mirroredVersions = [
+        JSON.parse(before).version,
+        JSON.parse(after).version,
+      ];
+  }
   for (const file of changed) {
     if (notePath.test(file)) {
       if (enforce && !consumed.some(n => n.file === file)) {
@@ -137,6 +189,17 @@ function compare(cwd, comparison, localReview, pr, enforce) {
     }
     if (
       exempt.test(file) ||
+      (mirroredVersions &&
+        (prefixes.has(file) ||
+          file === 'packages/web/lib/_generated-changelog.ts') &&
+        /^100644 blob /.test(git(cwd, 'ls-tree', head, '--', file)) &&
+        /^100644 blob /.test(git(cwd, 'ls-tree', mergeBase, '--', file)) &&
+        releaseMirror(
+          file,
+          git(cwd, 'show', mergeBase + ':' + file),
+          read(file),
+          ...mirroredVersions
+        )) ||
       file === 't3.json' ||
       file === '.cursor/worktrees.json' ||
       (file === 'package.json' &&

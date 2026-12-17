@@ -43,6 +43,11 @@ jobs:
             shadow|enforce) ;;
             *) echo '::error::Unknown changeset mode'; exit 2 ;;
           esac
+          if [ ! -f ../trusted/scripts/workflow/changeset-check.mjs ]; then
+            echo 'status=unavailable' >> "$GITHUB_OUTPUT"
+            if [ "$MODE" = enforce ]; then echo '::error::Base checker unavailable'; exit 2; fi
+            exit 0
+          fi
           status=0
           marker=$(uuidgen)
           echo "::stop-commands::$marker"
@@ -78,6 +83,7 @@ jobs:
         run: |
           echo "Changeset comparison existing=$LEGACY advisory=$ADVISORY"
           case "$LEGACY:$ADVISORY" in
+            *:unavailable) echo '::warning::Base checker unavailable. Excluding run from parity.' ;;
             success:0|failure:1) ;;
             skipped:*) echo 'No enforced result to compare (target, label or prerequisite).' ;;
             *) echo '::warning::Changeset discrepancy. Review the branch comparison.' ;;

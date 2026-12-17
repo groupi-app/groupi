@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { appendFileSync } from 'node:fs';
 import { eventPR, shaPattern } from './base.mjs';
-import { impact } from './impact.mjs';
+import { impact, groups as consumers } from './impact.mjs';
 import { createReport, printReport } from './report.mjs';
 
 const groups = [
@@ -41,13 +41,8 @@ function valid(plan) {
           (event === 'pull_request' &&
             item.status === 'not-applicable' &&
             item.reason ===
-              'No affected consumer in ' +
-                (id === 'test-history'
-                  ? 'web'
-                  : id === 'test-sdks'
-                    ? 'sdk, python-sdk, cli'
-                    : id.slice(5)) &&
-            !['quality-checks', 'test-builds'].includes(id)))
+              'No affected consumer in ' + consumers[id]?.join(', ') &&
+            consumers[id]?.length > 0))
       );
     })
   );

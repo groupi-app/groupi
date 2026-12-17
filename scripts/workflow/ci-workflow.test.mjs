@@ -66,3 +66,15 @@ test('nine independent groups feed a strict summary and quality runs portable fi
       .includes('node --test scripts/workflow/*.test.mjs')
   );
 });
+
+test('a base without a checker is unavailable for parity and blocks enforcement', () => {
+  const workflow = readFileSync(
+    '.github/workflows/changeset-check.yml',
+    'utf8'
+  );
+  assert.match(
+    workflow,
+    /if \[ ! -f .*changeset-check.mjs \]; then\s+echo 'status=unavailable'.*\s+if .*enforce.*exit 2/
+  );
+  assert.match(workflow, /\*:unavailable\).*warning/);
+});

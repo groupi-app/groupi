@@ -26,7 +26,7 @@ preserves history and leaves publications untouched.
 For recovery, record a fresh authorized observation with
 `node scripts/workflow/watch.mjs observe --pr 123 --json`. Both observation
 and healthy native sync must postdate the hold. Run `remediation.mjs resume`
-with the same selector. Supply actor, reason, workflow, numeric pr, owner,
+with the same selector. Supply the current pause entry’s `holdId`, actor, reason, workflow, numeric pr, owner,
 taskId, head, base, revoked set to false, a future UTC expiresAt with
 milliseconds and the exact authority label (`resume-all`, `resume-pr:123` or
 `resume-workflow:checks`). Remove narrower holds separately. Record a fresh

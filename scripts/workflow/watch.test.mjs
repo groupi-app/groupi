@@ -218,3 +218,17 @@ test('only fresh manual resumption evidence clears the sticky stop', t => {
   );
   assert.equal(cli('status').watch.health, 'healthy');
 });
+
+test('a native stop during a failed read survives reconnect', t => {
+  const { cli, iso } = fixture(t);
+  cli('observe', {});
+  cli(
+    'observe',
+    { observedAt: iso(1), connection: 'expired', native: { state: 'stopped' } },
+    2
+  );
+  assert.equal(
+    cli('observe', { observedAt: iso(2) }, 2).watch.health,
+    'stopped'
+  );
+});

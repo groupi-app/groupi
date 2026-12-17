@@ -47,8 +47,10 @@ function fixture(t) {
       events: [],
     });
   }
+  const holds = new Map();
   function control(cmd, options = {}, code) {
-    return run(
+    const scope = cmd.slice(cmd.indexOf(' '));
+    const result = run(
       'remediation ' + cmd,
       {
         ...target,
@@ -58,10 +60,13 @@ function fixture(t) {
         revoked: false,
         expiresAt: new Date(Date.now() + 60000).toISOString(),
         authority: cmd.replace(' --', '-').replace(' ', ':'),
+        holdId: holds.get(scope),
         ...options,
       },
       code
     );
+    if (cmd.startsWith('pause ')) holds.set(scope, result.entry.holdId);
+    return result;
   }
   return { cwd, run, control, observe };
 }
@@ -228,4 +233,18 @@ test('a stale scope grant, expired authority or damaged ledger cannot silently r
     '{"schemaVersion":1,"history":[]}'
   );
   attempt('retry', 'second', {}, 2);
+});
+
+test('resume approval cannot be replayed after another pause', t => {
+  const { control, observe } = fixture(t);
+  observe();
+  const approval = {
+    holdId: control('pause --all').entry.holdId,
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  };
+  observe();
+  control('resume --all', approval);
+  control('pause --all');
+  observe();
+  control('resume --all', approval, 2);
 });

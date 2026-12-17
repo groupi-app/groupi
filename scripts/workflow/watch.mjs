@@ -193,6 +193,9 @@ function observe(pr, input, action) {
         const { owner, taskId, authorized, observedAt, connection } = s;
         s = {
           ...last.snapshot,
+          native: ['paused', 'stopped'].includes(s.native.state)
+            ? s.native
+            : last.snapshot.native,
           owner,
           taskId,
           authorized,

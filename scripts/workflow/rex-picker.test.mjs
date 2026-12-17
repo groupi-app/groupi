@@ -350,3 +350,27 @@ test('stale evidence shows age from the original record, without running tests',
   assert.deepEqual(r.openGates, ['workspace', 'stale']);
   assert.doesNotMatch(calls(), / run |send|capture/);
 });
+
+test('a branch switch between session resolution and launch blocks the run', t => {
+  const { home, run, calls, linked } = controls(t);
+  writeFileSync(
+    join(home, 'git'),
+    `#!/bin/sh
+case "$*" in
+ *--no-lazy-fetch*diff*) PATH=/usr/bin:/bin git branch -m switched 2>/dev/null;;
+esac
+PATH=/usr/bin:/bin exec git "$@"
+`,
+    { mode: 0o755 }
+  );
+  const report = run('doctor', '--allow-rex');
+  assert.equal(
+    execFileSync('git', ['branch', '--show-current'], {
+      cwd: linked,
+      encoding: 'utf8',
+    }).trim(),
+    'switched'
+  );
+  assert.doesNotMatch(calls(), / run -s /);
+  assert.ok(report.exitCode);
+});

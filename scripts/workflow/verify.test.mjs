@@ -128,6 +128,7 @@ test('standard covers downstream failures, keeps assertion evidence and does not
   assert.ok(commands().includes('check:workspace-source'));
   assert.ok(commands().includes('test:mobile'));
   const failed = report.checks.find(c => c.id === 'test:web');
+  assert.equal(failed.reproduce, 'pnpm test:web');
   assert.equal(failed.attempts.length, 1);
   assert.equal(failed.attempts[0].kind, 'assertion');
 });
@@ -316,7 +317,7 @@ test('a public preview never proves isolated sign-in, matching backend or native
 
 test('live observations require same checkout, same backend and current isolated run', t => {
   const { file, git, env, run } = fixture(t);
-  file('packages/web/view.tsx', 'web');
+  file('packages/web/migrate.tsx', 'web');
   git('add', '.');
   git('commit', '-qm', 'web');
   file('../bin/gh', '#!/bin/sh\nexit 1\n', 0o755);
@@ -324,10 +325,9 @@ test('live observations require same checkout, same backend and current isolated
   const cwd = git('rev-parse', '--show-toplevel');
   assert.equal(local.exitCode, 0);
   const code = `
- import {verify} from '${import.meta.resolve('./verify.mjs')}';
- import {readiness} from '${import.meta.resolve('./readiness.mjs')}';
- const inspect=patch=>readiness({inspect:true,online:true,pr:'123'},verify,
- challenge=>({...challenge,backendRevision:challenge.head,frontendRevision:challenge.head,previewExercised:true,schemaCompatible:true,isolated:true,authorizedIdentity:true,authorizedMutations:true,capturedDelivery:true,cleanupVerified:true,authenticatedNavigation:true,...patch})).openGates;
+ import {runVerification} from '${import.meta.resolve('./verify.mjs')}';
+ const inspect=patch=>runVerification(['pr','--inspect','--online','--pr','123'],
+ challenge=>({...challenge,executionApproved:true,backendRevision:challenge.head,frontendRevision:challenge.head,previewExercised:true,schemaCompatible:true,isolated:true,authorizedIdentity:true,authorizedMutations:true,capturedDelivery:true,cleanupVerified:true,authenticatedNavigation:true,...patch})).openGates;
  console.log(JSON.stringify([inspect({}),inspect({backendRevision:'a'.repeat(40)}),inspect({cleanupVerified:false}),inspect({checkout:'/other'}),inspect({nonce:'old'})]));
  `;
   const [fresh, mismatch, publicOnly, other, stale] = JSON.parse(
@@ -336,6 +336,8 @@ test('live observations require same checkout, same backend and current isolated
       env,
     })
   );
+  assert.ok(!fresh.includes('execution-approval'));
+  assert.ok(stale.includes('execution-approval'));
   assert.ok(!fresh.includes('signed-in'));
   assert.ok(mismatch.includes('backend'));
   assert.ok(!publicOnly.includes('preview'));
@@ -363,4 +365,54 @@ test('inspection rejects a record with transplanted identity or missing executab
     file(path, JSON.stringify({ ...local, ...tampered }));
     assert.ok(!run('pr', '--inspect').progress?.locallyVerified);
   }
+});
+
+test('a changed package-local Vitest target invalidates prior evidence', t => {
+  const { run, file, git } = fixture(t);
+  file('packages/web/view.ts', 'x');
+  file('packages/web/node_modules/vitest/vitest.mjs', 'first');
+  file('packages/web/node_modules/.bin/dummy');
+  symlinkSync(
+    '../vitest/vitest.mjs',
+    join(
+      git('rev-parse', '--show-toplevel'),
+      'packages/web/node_modules/.bin/vitest'
+    )
+  );
+  assert.equal(run('standard').exitCode, 0);
+  file('packages/web/node_modules/vitest/vitest.mjs', 'second');
+  assert.ok(run('results').openGates.includes('stale'));
+  assert.equal(run('standard').reusedFrom, undefined);
+});
+
+test('generation uncertainty leaves independent checks runnable and test edits need no generation', t => {
+  const { run, file, commands } = fixture(t);
+  file('convex/example.test.ts', 'test');
+  assert.equal(run('standard', '--suite', 'convex').exitCode, 0);
+  file('convex/schema.ts', 'changed');
+  assert.ok(
+    run('standard', '--suite', 'shared').openGates.includes('generation')
+  );
+  assert.ok(commands().includes('test:shared'));
+});
+
+test('only a current trusted generation observation permits a changed signature', t => {
+  const { file, git, env } = fixture(t);
+  file('convex/function.ts', 'new signature');
+  const code = `
+ import {runVerification} from '${import.meta.resolve('./verify.mjs')}';
+ const run=observe=>runVerification(['standard','--suite','convex'],undefined,observe);
+ let receipt;
+ const fresh=run(challenge=>receipt={...challenge,generated:true});
+ const replay=run(()=>receipt);
+ console.log(JSON.stringify([fresh.exitCode,replay.openGates]));
+ `;
+  const [exit, gates] = JSON.parse(
+    execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: git('rev-parse', '--show-toplevel'),
+      env,
+    })
+  );
+  assert.equal(exit, 0);
+  assert.ok(gates.includes('generation'));
 });
