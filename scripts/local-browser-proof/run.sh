@@ -139,7 +139,13 @@ stage=backend-failure
 phase=backend-start
 backend_cpu=()
 browser_cpu=()
+browser_rendering=()
 if [[ "$mode" == suite && ( "$browser" == webkit || "$browser" == mobile-safari ) ]]; then
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    # Mesa's software renderer otherwise sizes its thread pool from the CPUs
+    # it sees, which can compete with the isolated Next and Convex processes.
+    browser_rendering=(-e LP_NUM_THREADS=1)
+  fi
   affinity_script=$(<scripts/local-browser-proof/cpu-affinity.mjs)
   # Probe inside Docker because its Linux CPU IDs may differ from the client's.
   cpu_sets=$(timeout 10 docker exec "$network" node --input-type=module -e "$affinity_script"'
@@ -307,7 +313,7 @@ if [[ "$mode" != proof ]]; then
   if [[ "$mode" == visual ]]; then config=e2e/visual/playwright.config.ts; fi
   suite_playwright() {
     docker run --rm "${sandbox[@]}" --name "$browser_client" "${browser_cpu[@]}" "${runtime_env[@]}" -e CI=true -e GROUPI_HYDRATION_DIAGNOSTIC \
-      --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
+      "${browser_rendering[@]}" --shm-size 1g -w /source/packages/web "$build" node node_modules/@playwright/test/cli.js test \
       --config "$config" --project="$browser" "$@"
   }
   if [[ "$partition" != all ]]; then
