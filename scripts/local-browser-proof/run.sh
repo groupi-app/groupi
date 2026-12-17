@@ -144,9 +144,9 @@ if [[ "$mode" == suite && ( "$browser" == webkit || "$browser" == mobile-safari 
   # Probe inside Docker because its Linux CPU IDs may differ from the client's.
   cpu_sets=$(timeout 10 docker exec "$network" node --input-type=module -e "$affinity_script"'
     const sets = currentBrowserSuiteCpuSets();
-    if (sets) process.stdout.write(sets.backend + " " + sets.browser);
+    if (sets) process.stdout.write([sets.layout, sets.backend, sets.browser].join(" "));
   ' 2>/dev/null) || cpu_sets=
-  read -r backend_set browser_set <<< "$cpu_sets"
+  read -r cpu_layout backend_set browser_set <<< "$cpu_sets"
 
   verify_cpu_set() {
     timeout 10 docker run --rm "${sandbox[@]}" --name "$client" --cpuset-cpus "$1" \
@@ -155,14 +155,18 @@ if [[ "$mode" == suite && ( "$browser" == webkit || "$browser" == mobile-safari 
       ' "$1" >/dev/null 2>&1
   }
 
-  if [[ -n "$backend_set" && -n "$browser_set" ]] &&
+  if [[ "$cpu_layout" =~ ^(HYBRID|DISTINCT)$ && -n "$backend_set" && -n "$browser_set" ]] &&
     verify_cpu_set "$backend_set" && verify_cpu_set "$browser_set"; then
     backend_cpu=(--cpuset-cpus "$backend_set")
     browser_cpu=(--cpuset-cpus "$browser_set")
-    echo 'Dedicated Convex and WebKit CPU sets verified'
   else
     docker rm -fv "$client" >/dev/null 2>&1 || true
-    echo 'Dedicated CPU sets unavailable; using shared scheduling'
+    cpu_layout=SHARED
+  fi
+  if { : >&3; } 2>/dev/null; then
+    printf 'GROUPI_PROOF_CPU_LAYOUT_%s\n' "$cpu_layout" >&3
+  else
+    printf 'GROUPI_PROOF_CPU_LAYOUT_%s\n' "$cpu_layout"
   fi
 fi
 
