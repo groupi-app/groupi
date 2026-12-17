@@ -179,6 +179,36 @@ const ADAPTER_ANALYSIS_PASSKEY_CONFIG = resolvePasskeyConfig({
   siteUrl: 'https://www.groupi.gg',
 });
 
+// Validate the original characters before case folding.
+const normalizeAuthUsername = (value: string) =>
+  validateUsername(value).username ?? value;
+
+function groupiUsernamePlugin() {
+  const common = {
+    minUsernameLength: USERNAME_MIN_LENGTH,
+    maxUsernameLength: USERNAME_MAX_LENGTH,
+    usernameNormalization: normalizeAuthUsername,
+  };
+  const plugin = username({
+    ...common,
+    validationOrder: { username: 'post-normalization' },
+    usernameValidator: value => !validateUsername(value).error,
+  });
+  // The original plugin allowed dotted usernames. Keep that format on sign-in.
+  const legacyUsername = /^[a-zA-Z0-9_.]{3,30}$/;
+  const { signInUsername } = username({
+    ...common,
+    validationOrder: { username: 'pre-normalization' },
+    usernameNormalization: value =>
+      legacyUsername.test(value)
+        ? value.toLowerCase()
+        : normalizeAuthUsername(value),
+    usernameValidator: value =>
+      !validateUsername(value).error || legacyUsername.test(value),
+  }).endpoints;
+  return { ...plugin, endpoints: { ...plugin.endpoints, signInUsername } };
+}
+
 /**
  * Builds the shared Better Auth option shape. The local Convex component is
  * analyzed without deployment environment variables, so callers provide an
@@ -208,6 +238,20 @@ const createAuthOptionsInternal = (
 
     hooks: {
       before: createAuthMiddleware(async request => {
+        if (
+          request.path === '/sign-up/email' &&
+          request.body?.username == null &&
+          typeof request.body?.displayUsername === 'string'
+        ) {
+          // Better Auth copies this fallback after its validation hook.
+          request.body.username = request.body.displayUsername;
+        }
+        if (
+          request.path === '/is-username-available' &&
+          typeof request.body?.username === 'string'
+        ) {
+          request.body.username = normalizeAuthUsername(request.body.username);
+        }
         if (request.path === '/admin/remove-user')
           throw new APIError('FORBIDDEN', {
             message:
@@ -324,11 +368,7 @@ const createAuthOptionsInternal = (
     // Plugins (matching your current setup)
     plugins: [
       convex({ authConfig }),
-      username({
-        minUsernameLength: USERNAME_MIN_LENGTH,
-        maxUsernameLength: USERNAME_MAX_LENGTH,
-        usernameValidator: value => !validateUsername(value).error,
-      }),
+      groupiUsernamePlugin(),
       magicLink({
         // Links issued before switching to hashed storage must be requested again.
         storeToken: 'hashed',
