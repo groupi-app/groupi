@@ -689,3 +689,101 @@ test('web release mirrors only the new Markdown entry and preserves prior TypeSc
   assert.equal(release(generated.replace('calendar', 'different')).exitCode, 1);
   assert.equal(release(generated + 'run();').exitCode, 1);
 });
+
+test('a release preserves paragraphs, wrapped lines and nested lists as separate generator items', t => {
+  const { git, write, commit, check } = fixture(t);
+  // Freeze the four pending web summaries so the test survives their release.
+  const summaries = [
+    [
+      'Add formal Groups across web, mobile, the developer API, and CLI, with managed',
+      'membership, applications, joining questionnaires, persistent Group tools, and',
+      'explicit announcements. Keep Group Event visibility separate from invitations,',
+      'Event membership, and RSVP. New Event attendees start Pending, and ownership',
+      'transfers require recipient acceptance. Require explicit resolution of owned',
+      'Groups and Events before account deletion.',
+    ],
+    [
+      'Add private invite lists across web, mobile, the developer API, and CLI. Manage',
+      'saved selections and explicitly send ordinary event invitations from an editable',
+      'recipient draft, with inline creation and protected retries. Anonymize deleted',
+      'recipients and provide Needs attention repair without changing event membership',
+      'or RSVP.',
+    ],
+    [
+      'Simplify Groups on web and mobile. Find invitations in their own tab, see a compact Members preview and upcoming events on Group home, and create Group events with the standard Event wizard.',
+      '',
+      'Read and pin posts, polls, forms, and lists in one feed on Group and Event pages. Group settings follow the Event settings layout and put Forms, Lists, and Polls together under Content. Discord setup in Add-ons guides managers through linking an account and choosing a server and channel by name.',
+    ],
+    [
+      'Fix attached tabs, compact RSVP and date controls, notification and presence indicators, unwanted surface borders, and duplicate event feedback. Move event ownership/deletion and Group management into permission-aware settings and menus.',
+      '',
+      'Replace event loading text with responsive skeletons that match the event page and logistics preview.',
+    ],
+    [
+      'Explain the release.',
+      '',
+      '**Web:**',
+      '- Improve navigation.',
+      '- Keep link handling.',
+    ],
+  ];
+  const path = 'packages/web/lib/_generated-changelog.ts';
+  const manifest = version =>
+    write(
+      'packages/web/package.json',
+      JSON.stringify({ name: '@groupi/web', version })
+    );
+  const prior = { version: '1.0.0', date: '', changes: [] };
+  const render = entries =>
+    ' * Generated: 2026-10-25T17:43:17.021Z\n */\nexport const changelog: ChangelogEntry[] = ' +
+    JSON.stringify(entries, null, 2) +
+    ';\n';
+  const heading = '# @groupi/web\n\n';
+  manifest('1.0.0');
+  write('packages/web/CHANGELOG.md', heading + '## 1.0.0\n');
+  write(path, render([prior]));
+  const paths = summaries.map((lines, i) => {
+    const file = '.changeset/web-' + i + '.md';
+    write(file, "---\n'@groupi/web': minor\n---\n\n" + lines.join('\n'));
+    return file;
+  });
+  const base = commit();
+  git('rm', ...paths);
+  manifest('1.1.0');
+  const release = (lines, items) => {
+    write(
+      'packages/web/CHANGELOG.md',
+      heading +
+        '## 1.1.0\n\n### Minor Changes\n\n' +
+        lines
+          .map(([first, ...rest]) =>
+            ['- abc1234: ' + first, ...rest.map(l => (l ? '  ' + l : ''))].join(
+              '\n'
+            )
+          )
+          .join('\n\n') +
+        '\n\n## 1.0.0\n'
+    );
+    write(
+      path,
+      render([
+        { version: '1.1.0', date: '', changes: [{ type: 'added', items }] },
+        prior,
+      ])
+    );
+    return check(
+      ['--final', '--enforce'],
+      '',
+      runner(git, write, {
+        base: { ref: 'main', sha: base },
+        head: { ref: 'changeset-release/main', sha: commit() },
+        user: { login: 'github-actions[bot]', type: 'Bot' },
+      })
+    );
+  };
+  const items = summaries.flat().filter(Boolean);
+  assert.equal(release(summaries, items).exitCode, 0);
+  assert.equal(release(summaries, items.slice(0, -1)).exitCode, 1);
+  const truncated = summaries.map(lines => lines.slice(0, 1));
+  assert.equal(release(truncated, truncated.flat()).exitCode, 1);
+});
