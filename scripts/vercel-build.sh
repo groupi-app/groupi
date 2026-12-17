@@ -45,7 +45,7 @@ if [ "$VERCEL_GIT_COMMIT_REF" = "test" ]; then
   export CONVEX_URL="$TEST_CONVEX_URL"
   export NEXT_PUBLIC_CONVEX_SITE_URL="https://zany-rooster-824.convex.site"
   echo "Building TEST frontend against the existing reviewed backend; no backend writes"
-  bash -c "$BUILD_CMD"
+  node scripts/write-e2e-config.mjs --build-staging
   echo "=== Build Complete ==="
   exit 0
 fi
