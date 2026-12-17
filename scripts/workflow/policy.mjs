@@ -32,6 +32,8 @@ const offlineCommands = new Map([
   ['verify', ['verify.mjs standard', ['--json']]],
   ['verify:pr', ['verify.mjs pr', ['--json', '--inspect', '--kickoff']]],
   ['verify:results', ['verify.mjs results', ['--json']]],
+  ['watch:plan', ['watch.mjs plan', ['--json']]],
+  ['watch:status', ['watch.mjs status', ['--json']]],
   ['handoff:show', ['handoff.mjs show', ['--json', '--review']]],
   ['worktree:plan', ['plan.mjs', ['--json', '--size']]],
   ['worktree:inventory', ['inventory.mjs', ['--json', '--cached']]],
@@ -44,6 +46,12 @@ function offlineOptions([name, ...args], scripts) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (entry[1].includes(arg)) continue;
+    if (name === 'watch:plan' || name === 'watch:status') {
+      const pr = arg === '--pr' ? args[++i] : arg.match(/^--pr=(.+)$/)?.[1];
+      if (!/^[1-9]\d*$/.test(pr) || !Number.isSafeInteger(Number(pr)))
+        return false;
+      continue;
+    }
     if (
       name === 'handoff:show' &&
       arg === '--task' &&
