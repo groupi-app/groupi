@@ -422,6 +422,16 @@ test('only same-repository release automation can consume existing notes in a ve
   assert.equal(version().exitCode, 1);
 });
 
+test('only the Cursor worktree configuration gets a tooling exemption', t => {
+  const { write, check } = fixture(t);
+  write('.cursor/worktrees.json', '{}');
+  assert.equal(check().exitCode, 0);
+  write('.cursor/other.json', '{}');
+  const report = check();
+  assert.equal(report.exitCode, 2);
+  assert.deepEqual(report.comparisons[0].unknown, ['.cursor/other.json']);
+});
+
 test('read-only approvals match the complete reviewed batch and source', t => {
   const { write, check, commit } = fixture(t);
   write('packages/web/calendar.ts', 'fix');

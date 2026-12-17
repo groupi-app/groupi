@@ -30,6 +30,7 @@ const offlineCommands = new Map([
   ['runtime:status', ['runtime.mjs status', reportFlags]],
   ['verify:quick', ['verify.mjs quick', ['--json']]],
   ['verify', ['verify.mjs standard', ['--json']]],
+  ['verify:pr', ['verify.mjs pr', ['--json', '--inspect', '--kickoff']]],
   ['verify:results', ['verify.mjs results', ['--json']]],
   ['worktree:plan', ['plan.mjs', ['--json', '--size']]],
   ['worktree:inventory', ['inventory.mjs', ['--json', '--cached']]],
@@ -56,8 +57,14 @@ function offlineOptions([name, ...args], scripts) {
       )
         continue;
       if (
+        name === 'verify:pr' &&
+        flag === '--issue' &&
+        /^[1-9]\d{0,8}$/.test(value)
+      )
+        continue;
+      if (
         flag === '--generated-for' &&
-        name !== 'verify:results' &&
+        (name === 'verify' || name === 'verify:quick') &&
         /^[a-f0-9]{64}$/.test(value)
       )
         continue;
