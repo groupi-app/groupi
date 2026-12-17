@@ -119,3 +119,19 @@ test('accepts only fixed React source sites on hydration failures', () => {
   attempt[2] = 'page-react-minified';
   assert.equal(validFailureDiagnostic(attempt, outcomes), false);
 });
+
+test('preserves safe diagnostics for shared persistence feed revisits', () => {
+  const outcomes = { [first]: ['failed'] };
+  for (const [phase, route] of [
+    ['shared-revisit-event-feed', 'event-feed'],
+    ['shared-revisit-group-feed', 'group-feed'],
+  ]) {
+    assert.equal(
+      validFailureDiagnostic(
+        [first, 0, 'page-runtime', phase, 123, route],
+        outcomes
+      ),
+      true
+    );
+  }
+});

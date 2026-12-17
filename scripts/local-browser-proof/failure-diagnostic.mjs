@@ -79,6 +79,8 @@ const phases = [
   'shared-chooser-layout-changed',
   'shared-chooser-disappeared',
   'shared-legacy',
+  'shared-revisit-event-feed',
+  'shared-revisit-group-feed',
   'shared-page-health',
   'permissions-auth',
   'permissions-entities',
