@@ -39,6 +39,17 @@ test.describe('Accessibility', () => {
 
       await page.waitForLoadState('domcontentloaded');
 
+      const introduction = page.getByText(
+        'Groupi helps you find a time that works for everyone.',
+        { exact: false }
+      );
+      const invitation = page.getByText(
+        'Create your first event in under a minute.'
+      );
+      await expect(introduction).toBeVisible();
+      await invitation.scrollIntoViewIfNeeded();
+      await expect(invitation).toBeVisible();
+
       const accessibilityScanResults = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa'])
         .analyze();
@@ -114,77 +125,42 @@ test.describe('Accessibility', () => {
   });
 
   test.describe('Keyboard Navigation', () => {
-    test('sign-in form is keyboard navigable', async ({ page }) => {
-      await page.goto('/sign-in');
-
-      // Tab to first interactive element
-      await page.keyboard.press('Tab');
-
-      // Check if an element is focused
-      const focusedElement = await page.evaluate(
-        () => document.activeElement?.tagName
-      );
-      expect(focusedElement).toBeTruthy();
-
-      // Continue tabbing through the form
-      await page.keyboard.press('Tab');
-
-      // Should be able to navigate between form elements
-      const newFocusedElement = await page.evaluate(
-        () => document.activeElement?.tagName
-      );
-      expect(newFocusedElement).toBeTruthy();
-    });
-
     test('can submit sign-in form with keyboard', async ({
       page,
       browserName,
+      signInPage,
     }) => {
-      // Skip on WebKit/Safari - keyboard focus behavior differs significantly
-      // and may not work as expected in automated tests
-      test.skip(
-        browserName === 'webkit',
-        'WebKit has different keyboard focus behavior in automated tests'
-      );
+      let submittedEmail: string | undefined;
+      await page.route('**/api/auth/**', async route => {
+        const request = route.request();
+        if (request.method() !== 'POST') return route.continue();
+        if (new URL(request.url()).pathname !== '/api/auth/sign-in/magic-link')
+          return route.abort();
+        submittedEmail = request.postDataJSON()?.email;
+        await route.fulfill({ json: { status: true } });
+      });
 
-      await page.goto('/sign-in');
+      await signInPage.goto();
+      await expect(signInPage.emailInput).toBeVisible();
+      await expect(signInPage.magicLinkButton).toBeVisible();
+      await signInPage.emailInput.focus();
+      await page.keyboard.type('keyboard@example.invalid');
 
-      // Find email input using id selector
-      const emailInput = page.locator('#identifier');
-      await emailInput.focus();
-
-      // Type email
-      await page.keyboard.type('test@example.com');
-
-      // Tab through focusable elements to find the submit button
-      // There may be other elements between input and button (social login, links, etc.)
-      let foundSubmit = false;
-      for (let i = 0; i < 10; i++) {
-        await page.keyboard.press('Tab');
-
-        const focusedInfo = await page.evaluate(() => {
-          const el = document.activeElement;
-          return {
-            tagName: el?.tagName,
-            type: (el as HTMLInputElement)?.type,
-            text: el?.textContent?.toLowerCase().trim(),
-          };
-        });
-
-        // Check if we've reached a submit-like button
-        if (
-          focusedInfo.tagName === 'BUTTON' &&
-          (focusedInfo.text?.includes('magic') ||
-            focusedInfo.text?.includes('sign') ||
-            focusedInfo.text?.includes('submit'))
-        ) {
-          foundSubmit = true;
+      const submit = signInPage.magicLinkButton;
+      // WebKit on macOS uses Option+Tab to include buttons in keyboard traversal.
+      const nextControl =
+        browserName === 'webkit' && process.platform === 'darwin'
+          ? 'Alt+Tab'
+          : 'Tab';
+      for (let step = 0; step < 10; step++) {
+        await page.keyboard.press(nextControl);
+        if (await submit.evaluate(button => button === document.activeElement))
           break;
-        }
       }
-
-      // Should be able to reach a submit button via keyboard
-      expect(foundSubmit).toBe(true);
+      await expect(submit).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(signInPage.successMessage).toBeVisible();
+      expect(submittedEmail).toBe('keyboard@example.invalid');
     });
 
     test('modal traps focus correctly', async ({ authenticatedPage }) => {

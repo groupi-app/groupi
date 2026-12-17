@@ -1,0 +1,220 @@
+name: Local browser feasibility proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [test]
+    paths:
+      - '.github/workflows/local-browser-proof*.yml'
+      - 'scripts/local-browser-proof/**'
+      - 'packages/web/e2e/local-proof/**'
+  workflow_dispatch:
+    inputs:
+      browsers:
+        type: choice
+        options:
+          - chromium
+          - desktop
+        default: chromium
+      scenario:
+        type: choice
+        options:
+          - normal
+          - application-failure
+          - backend-failure
+          - cancelled
+        default: normal
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-browser-proof-${{ github.event.action == 'edited' && format('series-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  proof:
+    if: github.event.action != 'edited'
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(inputs.browsers == 'desktop' && '["chromium","firefox","webkit"]' || '["chromium"]') }}
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      scenario: ${{ inputs.scenario || 'normal' }}
+      stage: smoke
+
+  series_opt_in:
+    if: github.event_name == 'pull_request' && github.event.action == 'edited'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      eligible: ${{ steps.marker.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check for the new exact marker line
+        id: marker
+        run: |
+          decision=$(jq -er \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg repository "$GITHUB_REPOSITORY" --arg repository_id "$GITHUB_REPOSITORY_ID" \
+            --arg actor "$GITHUB_ACTOR" --arg actor_id "$GITHUB_ACTOR_ID" \
+            -f scripts/local-browser-proof/series-trigger.jq "$GITHUB_EVENT_PATH")
+          case "$decision" in
+            ELIGIBLE) echo 'eligible=true' >> "$GITHUB_OUTPUT" ;;
+            NOT_EDITED|NOT_FIRST_ATTEMPT|WRONG_REPOSITORY|WRONG_AUTHOR|WRONG_ACTOR_TYPE|BODY_NOT_EDITED|MARKER_NOT_EXACT|MARKER_NOT_NEW)
+              echo "Feasibility opt-in skipped ($decision)" ;;
+            *) exit 1 ;;
+          esac
+
+  series_authority:
+    needs: series_opt_in
+    if: needs.series_opt_in.outputs.eligible == 'true'
+    # Only this checkout-free job receives PR read. The administrator lookup
+    # uses the Actions token's built-in repository metadata read permission.
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      approved: ${{ steps.metadata.outputs.member == 'true' || steps.admin.outputs.admin == 'true' }}
+    steps:
+      - name: Bind GitHub PR metadata to the triggering edit
+        id: metadata
+        env:
+          AUTHORITY_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]] || exit 1
+          [[ "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || exit 1
+          [[ "$GITHUB_ACTOR_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+          number=$(jq -er '.pull_request.number | tostring | select(test("^[1-9][0-9]{0,9}$"))' "$GITHUB_EVENT_PATH")
+          umask 077
+          metadata=$(mktemp)
+          trap 'unlink "$metadata"' EXIT
+          status=$(printf 'header = "Authorization: Bearer %s"\n' "$AUTHORITY_TOKEN" |
+            curl --disable --config - --silent --noproxy '*' \
+              --proto '=https' --max-redirs 0 --max-time 10 \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2026-03-10' \
+              --output "$metadata" --write-out '%{http_code}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$number") || status=000
+          if [[ "$status" != 200 ]]; then
+            [[ "$status" =~ ^[1-5][0-9][0-9]$ ]] || status=transport
+            echo "Feasibility opt-in skipped (PR_METADATA_UNAVAILABLE, $status)"
+            exit 0
+          fi
+          if ! jq -e --slurpfile edit "$GITHUB_EVENT_PATH" \
+            --arg repository "$GITHUB_REPOSITORY_ID" --arg actor "$GITHUB_ACTOR_ID" '
+              # Keep this binding independent of the candidate checkout.
+              $edit[0].pull_request as $pr |
+              .state == "open" and
+              .id != null and .id == $pr.id and .number == $pr.number and
+              (.user.id | tostring) == $actor and .user.id == $pr.user.id and
+              .user.type == "User" and
+              $pr.head.repo.id == .head.repo.id and (.head.repo.id | tostring) == $repository and
+              $pr.base.repo.id == .base.repo.id and (.base.repo.id | tostring) == $repository and
+              (.head.sha | type == "string" and test("^[0-9a-f]{40}$")) and
+              (.base.sha | type == "string" and test("^[0-9a-f]{40}$")) and
+              .head.sha == $pr.head.sha and .base.sha == $pr.base.sha and
+              .head.ref == $pr.head.ref and .base.ref == $pr.base.ref and
+              .body == $pr.body and
+              (.body | type == "string" and
+                ([split("\n")[] | sub("\r$"; "") | select(. == "<!-- run-local-browser-feasibility -->")] | length == 1))
+            ' "$metadata" >/dev/null; then
+            echo "Feasibility opt-in skipped (PR_METADATA_MISMATCH)"
+            exit 0
+          fi
+          echo 'matches=true' >> "$GITHUB_OUTPUT"
+          if jq -e '.author_association | IN("OWNER", "MEMBER")' "$metadata" >/dev/null; then
+            echo 'member=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify repository administrator authority when membership is private
+        if: steps.metadata.outputs.matches == 'true' && steps.metadata.outputs.member != 'true'
+        id: admin
+        env:
+          AUTHORITY_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_ACTOR" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$ ]] || exit 1
+          umask 077
+          authority=$(mktemp)
+          trap 'unlink "$authority"' EXIT
+          status=$(printf 'header = "Authorization: Bearer %s"\n' "$AUTHORITY_TOKEN" |
+            curl --disable --config - --silent --noproxy '*' \
+              --proto '=https' --max-redirs 0 --max-time 10 \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'X-GitHub-Api-Version: 2026-03-10' \
+              --output "$authority" --write-out '%{http_code}' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission") || status=000
+          if [[ "$status" != 200 ]]; then
+            [[ "$status" =~ ^[1-5][0-9][0-9]$ ]] || status=transport
+            echo "Feasibility opt-in skipped (ADMIN_METADATA_UNAVAILABLE, $status)"
+          elif jq -e --arg actor "$GITHUB_ACTOR_ID" '
+            (.user.id | tostring) == $actor and .user.type == "User" and
+            .permission == "admin" and .role_name == "admin"
+          ' "$authority" >/dev/null; then
+            echo 'admin=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Feasibility opt-in skipped (WRONG_ASSOCIATION)"
+          fi
+
+  chromium_series:
+    needs: series_authority
+    if: needs.series_authority.outputs.approved == 'true'
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: chromium
+      stage: chromium-series
+      count: 5
+      series: true
+
+  desktop_1:
+    needs: chromium_series
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      stage: desktop-1
+      series: true
+
+  desktop_2:
+    needs: desktop_1
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      stage: desktop-2
+      series: true
+
+  desktop_3:
+    needs: desktop_2
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: ${{ matrix.browser }}
+      stage: desktop-3
+      series: true
+
+  failure_drills:
+    needs: desktop_3
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [application-failure, backend-failure, cancelled]
+    uses: ./.github/workflows/local-browser-proof-job.yml
+    with:
+      browser: chromium
+      stage: failure-drill
+      scenario: ${{ matrix.scenario }}
+      series: true

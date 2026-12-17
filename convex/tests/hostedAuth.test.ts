@@ -419,3 +419,132 @@ test('Discord enrollment requests consent only for targeted account linking and 
   });
   expect(Boolean(verification)).toBe(true);
 });
+
+const usernamePassword = 'isolated-password-123456';
+
+function usernameRoutes(t: ReturnType<typeof createTestInstance>) {
+  registerBetterAuth(t);
+  return (path: string, body: Record<string, unknown>, cookie = '') =>
+    t.run(async ctx => {
+      const response = await createAuth(ctx).handler(
+        new Request(`https://ui.example/api/auth/${path}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: 'https://ui.example',
+            cookie,
+          },
+          body: JSON.stringify(body),
+        })
+      );
+      return {
+        status: response.status,
+        body: await response.json(),
+        cookie: response.headers.get('set-cookie') ?? '',
+      };
+    });
+}
+
+const usernameSignup = {
+  name: 'Username route test',
+  password: usernamePassword,
+};
+
+test('Better Auth uses the canonical username for writes, availability and sign-in', async () => {
+  const request = usernameRoutes(createTestInstance());
+  const first = await request('sign-up/email', {
+    ...usernameSignup,
+    email: 'username-first@example.test',
+    username: '  Mixed_User-7  ',
+  });
+  expect(first).toMatchObject({
+    status: 200,
+    body: { user: { username: 'mixed_user-7' } },
+  });
+  const duplicate = await request('sign-up/email', {
+    ...usernameSignup,
+    email: 'username-other@example.test',
+    username: 'MIXED_USER-7',
+  });
+  expect(duplicate).toMatchObject({
+    status: 400,
+    body: { code: 'USERNAME_IS_ALREADY_TAKEN' },
+  });
+
+  const update = await request(
+    'update-user',
+    { username: `  ${'A'.repeat(50)}  ` },
+    first.cookie
+  );
+  expect(update.status).toBe(200);
+  const availability = await request('is-username-available', {
+    username: `  ${'A'.repeat(50)}  `,
+  });
+  expect(availability).toMatchObject({
+    status: 200,
+    body: { available: false },
+  });
+  const signIn = await request('sign-in/username', {
+    username: 'A'.repeat(50),
+    password: usernamePassword,
+  });
+  expect(signIn).toMatchObject({
+    status: 200,
+    body: { user: { username: 'a'.repeat(50) } },
+  });
+});
+
+test('Better Auth rejects invalid username writes and keeps legacy dotted sign-in', async () => {
+  const t = createTestInstance();
+  const request = usernameRoutes(t);
+  const email = 'legacy-username@example.test';
+
+  for (const input of [
+    { username: 'legacy.name' },
+    { username: 'Kelvin' },
+    { displayUsername: 'legacy.name' },
+  ]) {
+    const invalid = await request('sign-up/email', {
+      ...usernameSignup,
+      email,
+      ...input,
+    });
+    expect(invalid).toMatchObject({
+      status: 400,
+      body: { code: 'INVALID_USERNAME' },
+    });
+  }
+
+  const created = await request('sign-up/email', {
+    ...usernameSignup,
+    email,
+    username: 'legacy_name',
+  });
+  expect(created.status).toBe(200);
+  const invalidUpdate = await request(
+    'update-user',
+    { username: 'legacy.name' },
+    created.cookie
+  );
+  expect(invalidUpdate).toMatchObject({
+    status: 400,
+    body: { code: 'INVALID_USERNAME' },
+  });
+
+  // Seed the same stored username a legacy signup would have created.
+  await t.mutation(components.betterAuth.adapter.updateOne, {
+    input: {
+      model: 'user',
+      where: [{ field: 'email', value: email }],
+      update: { username: 'legacy.name' },
+    },
+  });
+  const legacy = await request('sign-in/username', {
+    username: 'Legacy.Name',
+    password: usernamePassword,
+  });
+  expect(legacy).toMatchObject({
+    status: 200,
+    body: { user: { username: 'legacy.name' } },
+  });
+});

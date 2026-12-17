@@ -23,8 +23,8 @@ function formatEventDate(timestamp: number) {
 
 export default function DiscoverScreen() {
   const events = useDiscoverableEvents();
-  const mutedColor = String(
-    useCSSVariable('--color-muted-foreground') ?? 'transparent'
+  const cardMutedColor = String(
+    useCSSVariable('--color-card-muted-foreground') ?? 'transparent'
   );
 
   if (events === undefined) {
@@ -51,13 +51,11 @@ export default function DiscoverScreen() {
         renderItem={({ item }) => {
           return (
             <Card className='mb-3'>
-              <Text className='text-lg font-bold text-foreground'>
-                {item.title}
-              </Text>
+              <Text className='text-lg font-bold'>{item.title}</Text>
 
               {item.organizer?.name ? (
                 <View className='mt-1 flex-row items-center gap-2'>
-                  <Text className='text-sm text-muted-foreground'>
+                  <Text className='text-sm text-card-muted-foreground'>
                     by {item.organizer.name}
                   </Text>
                 </View>
@@ -65,7 +63,7 @@ export default function DiscoverScreen() {
 
               {item.description ? (
                 <Text
-                  className='mt-2 text-sm text-foreground/80'
+                  className='mt-2 text-sm text-card-muted-foreground'
                   numberOfLines={2}
                 >
                   {item.description}
@@ -78,9 +76,9 @@ export default function DiscoverScreen() {
                     <Ionicons
                       name='location-outline'
                       size={14}
-                      color={mutedColor}
+                      color={cardMutedColor}
                     />
-                    <Text className='text-sm text-muted-foreground'>
+                    <Text className='text-sm text-card-muted-foreground'>
                       {item.location}
                     </Text>
                   </View>
@@ -90,9 +88,9 @@ export default function DiscoverScreen() {
                     <Ionicons
                       name='people-outline'
                       size={14}
-                      color={mutedColor}
+                      color={cardMutedColor}
                     />
-                    <Text className='text-sm text-muted-foreground'>
+                    <Text className='text-sm text-card-muted-foreground'>
                       {item.memberCount}{' '}
                       {item.memberCount === 1 ? 'member' : 'members'}
                     </Text>
@@ -103,9 +101,9 @@ export default function DiscoverScreen() {
                     <Ionicons
                       name='calendar-outline'
                       size={14}
-                      color={mutedColor}
+                      color={cardMutedColor}
                     />
-                    <Text className='text-sm text-muted-foreground'>
+                    <Text className='text-sm text-card-muted-foreground'>
                       {formatEventDate(item.chosenDateTime)}
                     </Text>
                   </View>
@@ -128,7 +126,7 @@ export default function DiscoverScreen() {
                   >{`Shared with ${group.name}`}</Text>
                 ))}
               </View>
-              <Text className='mt-2 text-sm text-muted-foreground'>
+              <Text className='mt-2 text-sm text-card-muted-foreground'>
                 {item.entryAction === 'JOIN'
                   ? 'Direct joining is available from the Event preview. Joining leaves your RSVP Pending.'
                   : item.entryAction === 'APPLY'
@@ -138,7 +136,7 @@ export default function DiscoverScreen() {
                       : 'Read Event logistics. Joining is currently unavailable.'}
               </Text>
               {item.chosenDateTime === null ? (
-                <Text className='mt-2 text-sm text-muted-foreground'>
+                <Text className='mt-2 text-sm text-card-muted-foreground'>
                   Date not yet chosen
                 </Text>
               ) : null}

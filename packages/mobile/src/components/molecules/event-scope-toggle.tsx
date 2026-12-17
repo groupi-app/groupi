@@ -40,7 +40,7 @@ export function EventScopeToggle({ value, onChange }: EventScopeToggleProps) {
             <Text
               className={cn(
                 'text-xs font-semibold',
-                isSelected ? 'text-foreground' : 'text-muted-foreground'
+                isSelected ? 'text-card-foreground' : 'text-sunken-foreground'
               )}
             >
               {scope.label}

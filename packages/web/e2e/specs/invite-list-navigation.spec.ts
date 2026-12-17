@@ -17,7 +17,17 @@ for (const legacy of [false, true]) {
     }
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto('/settings/account');
+    await page.bringToFront();
+    // Enter Account through the authenticated Settings layout so the account
+    // query starts after the browser has resolved auth and onboarding.
+    const usesSettingsSidebar = await page.evaluate(() => innerWidth >= 768);
+    await page.goto(
+      usesSettingsSidebar ? '/settings/notifications' : '/settings',
+      { waitUntil: 'domcontentloaded' }
+    );
+    await page.getByRole('link', { name: 'Account', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
     const listsLink = page.locator('a[href="/settings/invite-lists"]');
     await expect(listsLink).toBeVisible(); // A sign-in redirect must fail, not skip.
     await listsLink.click();
@@ -28,6 +38,10 @@ for (const legacy of [false, true]) {
     const name = page.getByLabel('List name', { exact: true });
     await name.fill('Unsaved browser history regression');
     await name.focus();
+    await name.evaluate(input =>
+      (input as HTMLInputElement).setSelectionRange(2, 8)
+    );
+    const historyLength = await page.evaluate(() => history.length);
 
     await page.evaluate(() => history.back());
     await expect(
@@ -42,11 +56,18 @@ for (const legacy of [false, true]) {
     await expect(page).toHaveURL(/\/settings\/invite-lists$/);
     await expect(name).toHaveValue('Unsaved browser history regression');
     await expect(name).toBeFocused();
+    expect(
+      await name.evaluate(input => {
+        const { selectionStart, selectionEnd } = input as HTMLInputElement;
+        return [selectionStart, selectionEnd];
+      })
+    ).toEqual([2, 8]);
 
     await page.evaluate(() => history.back());
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(name).toHaveCount(0);
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
     await page.evaluate(() => history.forward());
     await expect(page).toHaveURL(/\/settings\/invite-lists$/);
     await page
@@ -71,6 +92,12 @@ for (const legacy of [false, true]) {
       .getByRole('button', { name: 'Create invite list', exact: true })
       .click();
     await expect(name).toHaveValue('');
+    await expect(name).toBeFocused();
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(
+      page.getByRole('button', { name: 'Keep Editing', exact: true })
+    ).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }

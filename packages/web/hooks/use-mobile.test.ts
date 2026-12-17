@@ -37,6 +37,8 @@ describe('useMobile', () => {
     if (originalOntouchstart !== undefined) {
       (window as unknown as { ontouchstart?: unknown }).ontouchstart =
         originalOntouchstart;
+    } else {
+      delete (window as unknown as { ontouchstart?: unknown }).ontouchstart;
     }
     Object.defineProperty(navigator, 'maxTouchPoints', {
       value: originalMaxTouchPoints,
@@ -70,17 +72,21 @@ describe('useMobile', () => {
     expect(result.current).toBe(true);
   });
 
-  it('should return true for touch devices', () => {
+  it('uses the desktop layout when Safari exposes touch events without touch points', () => {
     Object.defineProperty(window, 'innerWidth', {
       value: 1024, // Large screen
       configurable: true,
       writable: true,
     });
-    (window as unknown as { ontouchstart: boolean }).ontouchstart = true;
+    Object.defineProperty(window, 'ontouchstart', {
+      value: null,
+      configurable: true,
+      writable: true,
+    });
 
     const { result } = renderHook(() => useMobile());
 
-    expect(result.current).toBe(true);
+    expect(result.current).toBe(false);
   });
 
   it('should update on window resize', () => {

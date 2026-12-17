@@ -320,7 +320,7 @@ export default function AppearanceSettingsScreen() {
 
         <View className='flex-row items-center gap-2 rounded-card bg-muted px-4 py-3'>
           <Ionicons name='sync-outline' size={18} color={mutedColor} />
-          <Text className='flex-1 text-sm text-muted-foreground'>
+          <Text className='flex-1 text-sm text-sunken-foreground'>
             Your appearance is synced with Groupi web.
             {activeThemeName ? ` Active: ${activeThemeName}.` : ''}
           </Text>

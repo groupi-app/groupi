@@ -2,8 +2,11 @@
 // The 'use' function below is a Playwright test fixture function, not a React hook
 
 import { test as base, BrowserContext, Page } from '@playwright/test';
-import { AuthHelper } from '../helpers/auth-helper';
 import { ConvexSeeder } from '../helpers/convex-seeder';
+import {
+  authenticateFixture,
+  fixtureAuthConfig,
+} from '../helpers/fixture-auth';
 import { SignInPage } from '../page-objects/sign-in.page';
 import { OnboardingPage } from '../page-objects/onboarding.page';
 import { EventsPage } from '../page-objects/events.page';
@@ -26,14 +29,12 @@ import { InvitePage } from '../page-objects/invite.page';
 type AuthenticatedUser = {
   userId: string;
   personId: string | null;
-  sessionToken: string;
   email: string;
 };
 
 // Extended test type with all fixtures
 type GroupiFixtures = {
   // Helpers
-  authHelper: AuthHelper;
   seeder: ConvexSeeder;
 
   // Page objects
@@ -56,117 +57,16 @@ type GroupiFixtures = {
   unonboardedPage: Page;
 };
 
-/**
- * Helper to set up page error handling to prevent hanging tests.
- */
-function setupPageErrorHandler(page: Page): void {
-  page.on('pageerror', error => {
-    // Log but don't throw - let the test continue
-
-    console.warn('[Page Error]', error.message);
-  });
-}
-
-/**
- * Helper to authenticate via the E2E login endpoint or magic link fallback.
- * Returns true if authentication was successful.
- */
-async function authenticateUser(
-  page: Page,
-  baseURL: string,
-  email: string,
+async function createFixtureIdentity(
   seeder: ConvexSeeder,
-  targetUrl: string = '/events'
-): Promise<boolean> {
-  setupPageErrorHandler(page);
-  const expectedOrigin = new URL(baseURL).origin;
-  const isAuthenticatedDestination = (url: URL) =>
-    url.origin === expectedOrigin &&
-    /^\/(events|onboarding|create|settings)(?:\/|$)/.test(url.pathname);
-  const isSignIn = (url: URL) =>
-    url.origin === expectedOrigin && url.pathname === '/sign-in';
-  const confirmSession = async () => {
-    if (!isAuthenticatedDestination(new URL(page.url()))) return false;
-    const response = await page.request.get(
-      `${expectedOrigin}/api/auth/get-session`,
-      {
-        maxRedirects: 0,
-      }
-    );
-    if (!response.ok()) return false;
-    const result = await response.json();
-    return Boolean(
-      result?.session?.id &&
-        result?.user?.id &&
-        result.session.userId === result.user.id &&
-        result.user.email === email
-    );
-  };
-
+  identity: Parameters<ConvexSeeder['createTestSession']>[0]
+) {
   try {
-    // Try the fast E2E login endpoint first
-    const response = await page.request.post(`${baseURL}/api/auth/e2e-login`, {
-      data: {
-        email,
-        callbackURL: targetUrl,
-      },
-      headers: {
-        'Content-Type': 'application/json',
-        'x-e2e-fixture-key': process.env.E2E_FIXTURE_KEY ?? '',
-      },
-    });
-
-    if (response.ok()) {
-      const result = await response.json();
-
-      if (result.magicLinkUrl) {
-        // Rewrite URL to use actual deployment base URL (Convex may return localhost)
-        const parsed = new URL(result.magicLinkUrl);
-        const rewrittenUrl = `${baseURL}${parsed.pathname}${parsed.search}`;
-        await page.goto(rewrittenUrl);
-        // Wait for navigation to complete - use domcontentloaded instead of networkidle
-        await page.waitForURL(isAuthenticatedDestination, {
-          timeout: 10000,
-          waitUntil: 'domcontentloaded',
-        });
-        return await confirmSession();
-      }
-    }
-
-    // Fallback: Create magic link token directly (bypasses email sending)
-    let magicLinkUrl = await seeder.createMagicLinkToken(email);
-
-    if (magicLinkUrl) {
-      // The Convex mutation generates URLs using SITE_URL (may be localhost).
-      // Rewrite to use the actual deployment base URL.
-      const parsed = new URL(magicLinkUrl);
-      magicLinkUrl = `${baseURL}${parsed.pathname}${parsed.search}`;
-      await page.goto(magicLinkUrl);
-      // Wait for redirect after magic link verification
-      await page.waitForURL(
-        url => isAuthenticatedDestination(url) || isSignIn(url),
-        {
-          timeout: 10000,
-          waitUntil: 'domcontentloaded',
-        }
-      );
-
-      // If still on sign-in, navigate to target
-      if (isSignIn(new URL(page.url()))) {
-        await page.goto(`${baseURL}${targetUrl}`);
-        await page.waitForURL(isAuthenticatedDestination, {
-          timeout: 5000,
-          waitUntil: 'domcontentloaded',
-        });
-      }
-      return await confirmSession();
-    }
-
-    console.warn(`Failed to create magic link token for ${email}`);
-    return false;
-  } catch (error) {
-    console.warn('Authentication setup error:', error);
-    return false;
+    return await seeder.createTestSession(identity);
+  } catch {
+    throw new Error(
+      'Could not seed the synthetic user. Verify isolated fixture access.'
+    );
   }
 }
 
@@ -174,25 +74,20 @@ async function authenticateUser(
  * Extended test with Groupi-specific fixtures.
  */
 export const test = base.extend<GroupiFixtures>({
-  // Auth helper - auto-cleanup after each test
-  authHelper: async ({ baseURL }, use) => {
-    const helper = new AuthHelper(baseURL);
-    try {
-      await use(helper);
-    } finally {
-      await helper.cleanup();
-    }
-  },
-
   // Seeder - auto-cleanup after each test
 
   // Playwright parses fixture dependencies from this destructuring pattern.
-  seeder: async ({}, use) => {
+  seeder: async ({}, use, testInfo) => {
     const seeder = new ConvexSeeder();
     try {
       await use(seeder);
     } finally {
-      await seeder.cleanup();
+      const receipt = await seeder.cleanup();
+      if (receipt)
+        await testInfo.attach('fixture-cleanup', {
+          body: JSON.stringify(receipt),
+          contentType: 'application/json',
+        });
     }
   },
 
@@ -226,108 +121,94 @@ export const test = base.extend<GroupiFixtures>({
   },
 
   // Pre-created authenticated user
-  authenticatedUser: async ({ authHelper }, use) => {
-    const email = `e2e-test-${Date.now()}@test.groupi.gg`;
-    const session = await authHelper.getSeeder().createTestSession({
+  authenticatedUser: async ({ seeder, baseURL }, use) => {
+    fixtureAuthConfig(baseURL);
+    const email = generateTestEmail('e2e-test');
+    const session = await createFixtureIdentity(seeder, {
       email,
       name: 'E2E Test User',
-      username: `e2euser${Date.now()}`,
+      username: generateTestUsername('e2euser'),
     });
 
     await use({
-      ...session,
+      userId: session.userId,
+      personId: session.personId,
       email,
     });
   },
 
   // Browser context with auth - uses E2E login endpoint for proper authentication
   authenticatedContext: async (
-    { browser, baseURL, authenticatedUser },
+    { browser, baseURL, authenticatedUser, seeder },
     use
   ) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const seeder = new ConvexSeeder();
-
+    const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
-      if (
-        !(await authenticateUser(
-          page,
-          baseURL!,
-          authenticatedUser.email,
-          seeder
-        ))
-      ) {
-        throw new Error('Authenticated E2E fixture setup failed');
-      }
+      const page = await context.newPage();
+      await authenticateFixture(
+        page,
+        baseURL,
+        authenticatedUser,
+        seeder,
+        '/events'
+      );
       await page.close();
       await use(context);
     } finally {
-      try {
-        await seeder.cleanup();
-      } finally {
-        await context.close();
-      }
+      await context.close();
     }
   },
 
   // Page with auth already set up
   authenticatedPage: async ({ authenticatedContext }, use) => {
     const page = await authenticatedContext.newPage();
-    setupPageErrorHandler(page);
     await use(page);
     await page.close();
   },
 
   // Unonboarded user - authenticated but no person record (for onboarding tests)
-  unonboardedUser: async ({ authHelper }, use) => {
-    const email = `e2e-unonboarded-${Date.now()}@test.groupi.gg`;
-    const session = await authHelper.getSeeder().createTestSession({
+  unonboardedUser: async ({ seeder, baseURL }, use) => {
+    fixtureAuthConfig(baseURL);
+    const email = generateTestEmail('e2e-unonboarded');
+    const session = await createFixtureIdentity(seeder, {
       email,
       name: 'E2E Unonboarded User',
-      username: `unonboarded${Date.now()}`,
+      username: generateTestUsername('unonboarded'),
       skipPerson: true,
     });
 
     await use({
-      ...session,
+      userId: session.userId,
+      personId: session.personId,
       email,
     });
   },
 
   // Browser context for unonboarded user
-  unonboardedContext: async ({ browser, baseURL, unonboardedUser }, use) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const seeder = new ConvexSeeder();
-
+  unonboardedContext: async (
+    { browser, baseURL, unonboardedUser, seeder },
+    use
+  ) => {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
-      if (
-        !(await authenticateUser(
-          page,
-          baseURL!,
-          unonboardedUser.email,
-          seeder,
-          '/onboarding'
-        ))
-      ) {
-        throw new Error('Unonboarded E2E fixture setup failed');
-      }
+      const page = await context.newPage();
+      await authenticateFixture(
+        page,
+        baseURL,
+        unonboardedUser,
+        seeder,
+        '/onboarding'
+      );
       await page.close();
       await use(context);
     } finally {
-      try {
-        await seeder.cleanup();
-      } finally {
-        await context.close();
-      }
+      await context.close();
     }
   },
 
   // Page for unonboarded user
   unonboardedPage: async ({ unonboardedContext }, use) => {
     const page = await unonboardedContext.newPage();
-    setupPageErrorHandler(page);
     await use(page);
     await page.close();
   },

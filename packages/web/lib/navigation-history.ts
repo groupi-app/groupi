@@ -202,7 +202,7 @@ function installNavigationHistory(keys: typeof HISTORY_KEYS) {
   function pop(event: PopStateEvent) {
     stampFragment();
     // This listener is installed by the head before Next's Window listeners.
-    // Delegate only active invite-list guards; their stopImmediatePropagation
+    // Delegate only active editor guards; their stopImmediatePropagation
     // protects the draft before Next can traverse or reload an early entry.
     const active = subscribers.slice();
     for (let position = 0; position < active.length; position += 1) {

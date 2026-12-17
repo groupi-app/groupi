@@ -1,0 +1,33 @@
+name: Staging monitor
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    name: Rehearse monitoring without hosted writes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node --test scripts/staging-monitor.test.mjs
+
+  protected-monitor:
+    name: Hosted staging monitor (pending activation)
+    # Match the protected staging rollout trust boundary and lease first.
+    if: ${{ false }}
+    needs: rehearsal
+    runs-on: ubuntu-24.04
+    environment: staging-monitor
+    steps:
+      - run: exit 1

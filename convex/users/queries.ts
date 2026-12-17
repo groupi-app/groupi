@@ -1,3 +1,5 @@
+import { validateUsername } from '@groupi/shared/utils';
+import { findUsernameOwner } from './usernames';
 import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
 import type { Id } from '../_generated/dataModel';
 import { query, type QueryCtx } from '../_generated/server';
@@ -443,30 +445,10 @@ export const checkUsernameAvailability = query({
     _traceId: v.optional(v.string()),
   },
   handler: async (ctx, { username }) => {
-    const trimmedUsername = username.trim().toLowerCase();
+    const result = validateUsername(username);
+    if (result.error) return { available: false, reason: result.error };
 
-    if (trimmedUsername.length < 3 || trimmedUsername.length > 50) {
-      return {
-        available: false,
-        reason: 'Username must be between 3 and 50 characters',
-      };
-    }
-
-    if (!/^[a-zA-Z0-9_-]+$/.test(trimmedUsername)) {
-      return {
-        available: false,
-        reason:
-          'Username can only contain letters, numbers, underscores, and dashes',
-      };
-    }
-
-    const existingUser = await ctx.runQuery(
-      components.betterAuth.adapter.findOne,
-      {
-        model: 'user',
-        where: [{ field: 'username', operator: 'eq', value: trimmedUsername }],
-      }
-    );
+    const existingUser = await findUsernameOwner(ctx, result.username);
 
     if (!existingUser) {
       return {
@@ -475,11 +457,8 @@ export const checkUsernameAvailability = query({
       };
     }
 
-    const currentPerson = await getCurrentPerson(ctx);
-    if (
-      currentPerson &&
-      currentPerson.userId === (existingUser._id as string)
-    ) {
+    const currentUser = await authComponent.safeGetAuthUser(ctx);
+    if (currentUser?._id === existingUser._id) {
       return {
         available: true,
         reason: 'This is your current username',

@@ -5,7 +5,13 @@ import { useAccountReadiness } from '@/hooks/use-account-resolution';
 import { View, ScrollView } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { router } from 'expo-router';
 import { useMutation } from 'convex/react';
 
@@ -107,10 +113,10 @@ function AccountSettingsContent() {
             <CardTitle className='text-text-error'>Danger Zone</CardTitle>
           </CardHeader>
           <CardContent>
-            <Text className='mb-3 text-sm text-muted-foreground'>
+            <CardDescription className='mb-3'>
               Once you delete your account, there is no going back. Please be
               certain.
-            </Text>
+            </CardDescription>
             <AccountResponsibilities />
             {showDeleteConfirmation ? (
               <View className='gap-3'>

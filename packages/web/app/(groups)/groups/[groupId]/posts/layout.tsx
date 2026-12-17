@@ -1,10 +1,10 @@
 'use client';
 import type { ReactNode } from 'react';
-import { useConvexAuth } from 'convex/react';
+import { useRouteAuth } from '@/hooks/convex/use-route-auth';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 export default function PostLayout({ children }: { children: ReactNode }) {
-  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useRouteAuth();
   const path = usePathname();
   if (isLoading) return <p role='status'>Loading…</p>;
   if (!isAuthenticated)

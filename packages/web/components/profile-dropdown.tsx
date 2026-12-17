@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -18,7 +17,7 @@ import {
 } from '@/components/ui/collapsible';
 import { UnreadIndicator } from '@/components/atoms/unread-indicator';
 import { cn, getInitialsFromName } from '@/lib/utils';
-import { signOut } from '@/lib/auth-client';
+import { signOutToHome } from '@/lib/sign-out-to-home';
 import Link from 'next/link';
 import { Icons } from '@/components/icons';
 import { ProfileEditDialog } from '@/components/profile-edit-dialog';
@@ -39,18 +38,10 @@ export function ProfileDropdown({
 }) {
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [accountsExpanded, setAccountsExpanded] = useState(false);
-  const router = useRouter();
   const initials = getInitialsFromName(userInfo.name, userInfo.email);
   const pendingRequests = usePendingRequests();
   const pendingCount = pendingRequests?.length ?? 0;
   const openFriendsDialog = useFriendsDialogStore(state => state.openDialog);
-
-  const handleSignOut = async () => {
-    // Sign out first, then navigate to homepage
-    await signOut();
-    router.push('/');
-    router.refresh();
-  };
 
   return (
     <div className='h-10' data-test='profile-dropdown'>
@@ -144,7 +135,7 @@ export function ProfileDropdown({
           <DropdownMenuSeparator />
 
           {/* 7. Sign Out */}
-          <DropdownMenuItem className='cursor-pointer' onClick={handleSignOut}>
+          <DropdownMenuItem className='cursor-pointer' onClick={signOutToHome}>
             <div className='flex items-center gap-2'>
               <Icons.signOut className='size-4' />
               <span>Sign Out</span>

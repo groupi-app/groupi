@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
-import { useConvexAuth } from 'convex/react';
+import { useRouteAuth } from '@/hooks/convex/use-route-auth';
 import { ArrowLeft } from 'lucide-react';
 import type { Id } from '@/convex/_generated/dataModel';
 import { useGroup } from '@/hooks/convex/use-groups';
@@ -23,7 +23,7 @@ export function GroupManagementLayout({
   editing?: boolean;
 }) {
   const { groupId } = useParams<{ groupId: Id<'groups'> }>();
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useRouteAuth();
   const pathname = usePathname();
   // The Group home owns access checks for retired sending links.
   if (pathname === `/groups/${groupId}/settings/announcements`)

@@ -182,6 +182,10 @@ it('omits redundant participant chrome and retries the original request after un
     </Provider>
   );
   const user = userEvent.setup();
+  expect(screen.getByRole('main')).toHaveClass(
+    'bg-card',
+    'text-card-foreground'
+  );
   expect(screen.queryByText(/Account deletion purges/)).not.toBeInTheDocument();
   expect(
     screen.queryByRole('link', { name: 'My saved list entries' })

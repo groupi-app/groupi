@@ -1,4 +1,15 @@
 import {
+  recordFixturePerson,
+  recordFixtureVerification,
+} from './e2e/ownership';
+import { deliveryCaptureConfig } from './deliveryCapture/config';
+import { captureDelivery } from './deliveryCapture/adapter';
+import {
+  USERNAME_MIN_LENGTH,
+  USERNAME_MAX_LENGTH,
+  validateUsername,
+} from '@groupi/shared/utils';
+import {
   groupEventAccessForPerson,
   hasCurrentGroupEventParticipation,
 } from './groupEvents/access';
@@ -90,6 +101,11 @@ const authUserDocument = v.object({
   _creationTime: v.number(),
   ...authSchema.tables.user.validator.fields,
 });
+const authVerificationDocument = v.object({
+  _id: v.string(),
+  _creationTime: v.number(),
+  ...authSchema.tables.verification.validator.fields,
+});
 async function initializePersonForUser(ctx: MutationCtx, userId: string) {
   const existing = await ctx.db
     .query('persons')
@@ -98,38 +114,40 @@ async function initializePersonForUser(ctx: MutationCtx, userId: string) {
   if (existing) return;
   const now = Date.now();
   const personId = await ctx.db.insert('persons', { userId, updatedAt: now });
+  await recordFixturePerson(ctx, userId, personId);
   await ctx.db.insert('personSettings', { personId, updatedAt: now });
 }
 
-// Create the Better Auth client from the Convex component
-// Using local install with custom schema to support admin plugin fields
-// Triggers auto-create person record when user signs up
-export const authComponent = createClient<DataModel, typeof authSchema>(
-  components.betterAuth,
-  {
-    authFunctions: {},
-    local: {
-      schema: authSchema,
-    },
-    triggers: {
-      user: {
-        // Automatically create a person record when a new user signs up
-        onCreate: async (ctx, user) =>
-          initializePersonForUser(ctx, user._id.toString()),
-      },
-    },
-  }
-);
+// Attach trusted fixture ownership in the same transaction as credential creation.
+export const authComponent: ReturnType<
+  typeof createClient<DataModel, typeof authSchema>
+> = createClient<DataModel, typeof authSchema>(components.betterAuth, {
+  authFunctions: { onCreate: internal.auth.onCreate },
+  local: {
+    schema: authSchema,
+  },
+  triggers: {
+    verification: { onCreate: recordFixtureVerification },
+  },
+});
 
 // Export trigger functions - required for triggers to work
 // These become internal.auth.onCreate, internal.auth.onUpdate, internal.auth.onDelete
-// The configured lifecycle is exclusively the Better Auth user model. Avoid
-// exporting the upstream generic dispatcher (whose arguments use v.any()).
+// Keep the installed model triggers validated at the Convex boundary.
 export const onCreate = internalMutation({
-  args: { model: v.literal('user'), doc: authUserDocument },
+  args: {
+    model: v.union(v.literal('user'), v.literal('verification')),
+    doc: v.union(authUserDocument, authVerificationDocument),
+  },
   returns: v.null(),
-  handler: async (ctx, { doc }) => {
-    await initializePersonForUser(ctx, doc._id);
+  handler: async (ctx, args) => {
+    if (args.model === 'user' && 'email' in args.doc) {
+      await initializePersonForUser(ctx, args.doc._id);
+    } else if (args.model === 'verification' && 'identifier' in args.doc) {
+      await recordFixtureVerification(ctx, args.doc);
+    } else {
+      throw new Error('Better Auth create document does not match its model');
+    }
     return null;
   },
 });
@@ -161,6 +179,36 @@ const ADAPTER_ANALYSIS_PASSKEY_CONFIG = resolvePasskeyConfig({
   siteUrl: 'https://www.groupi.gg',
 });
 
+// Validate the original characters before case folding.
+const normalizeAuthUsername = (value: string) =>
+  validateUsername(value).username ?? value;
+
+function groupiUsernamePlugin() {
+  const common = {
+    minUsernameLength: USERNAME_MIN_LENGTH,
+    maxUsernameLength: USERNAME_MAX_LENGTH,
+    usernameNormalization: normalizeAuthUsername,
+  };
+  const plugin = username({
+    ...common,
+    validationOrder: { username: 'post-normalization' },
+    usernameValidator: value => !validateUsername(value).error,
+  });
+  // The original plugin allowed dotted usernames. Keep that format on sign-in.
+  const legacyUsername = /^[a-zA-Z0-9_.]{3,30}$/;
+  const { signInUsername } = username({
+    ...common,
+    validationOrder: { username: 'pre-normalization' },
+    usernameNormalization: value =>
+      legacyUsername.test(value)
+        ? value.toLowerCase()
+        : normalizeAuthUsername(value),
+    usernameValidator: value =>
+      !validateUsername(value).error || legacyUsername.test(value),
+  }).endpoints;
+  return { ...plugin, endpoints: { ...plugin.endpoints, signInUsername } };
+}
+
 /**
  * Builds the shared Better Auth option shape. The local Convex component is
  * analyzed without deployment environment variables, so callers provide an
@@ -190,6 +238,20 @@ const createAuthOptionsInternal = (
 
     hooks: {
       before: createAuthMiddleware(async request => {
+        if (
+          request.path === '/sign-up/email' &&
+          request.body?.username == null &&
+          typeof request.body?.displayUsername === 'string'
+        ) {
+          // Better Auth copies this fallback after its validation hook.
+          request.body.username = request.body.displayUsername;
+        }
+        if (
+          request.path === '/is-username-available' &&
+          typeof request.body?.username === 'string'
+        ) {
+          request.body.username = normalizeAuthUsername(request.body.username);
+        }
         if (request.path === '/admin/remove-user')
           throw new APIError('FORBIDDEN', {
             message:
@@ -256,38 +318,42 @@ const createAuthOptionsInternal = (
     },
 
     // Social providers (matching your current config)
-    socialProviders: {
-      discord: {
-        ...discordOptions,
-        async getUserInfo(token) {
-          const profile = await discordProvider.getUserInfo(token);
-          const state = await getOAuthState();
-          if (!profile || !state?.callbackURL) return profile;
-          const site = new URL(siteUrl);
-          const callback = new URL(state.callbackURL, site);
-          if (callback.origin !== site.origin) return profile;
-          const redirect =
-            callback.pathname === '/onboarding'
-              ? callback.searchParams.get('redirect')
-              : null;
-          const continuation = redirect ? new URL(redirect, site) : callback;
-          if (
-            continuation.origin !== site.origin ||
-            continuation.pathname !== '/discord/connect'
-          )
-            return profile;
-          const proof = continuation.searchParams.get('state');
-          return proof &&
-            (await listLinkDiscordUser(proof)) === String(profile.user.id)
-            ? profile
-            : null;
+    socialProviders: deliveryCaptureConfig()
+      ? {}
+      : {
+          discord: {
+            ...discordOptions,
+            async getUserInfo(token) {
+              const profile = await discordProvider.getUserInfo(token);
+              const state = await getOAuthState();
+              if (!profile || !state?.callbackURL) return profile;
+              const site = new URL(siteUrl);
+              const callback = new URL(state.callbackURL, site);
+              if (callback.origin !== site.origin) return profile;
+              const redirect =
+                callback.pathname === '/onboarding'
+                  ? callback.searchParams.get('redirect')
+                  : null;
+              const continuation = redirect
+                ? new URL(redirect, site)
+                : callback;
+              if (
+                continuation.origin !== site.origin ||
+                continuation.pathname !== '/discord/connect'
+              )
+                return profile;
+              const proof = continuation.searchParams.get('state');
+              return proof &&
+                (await listLinkDiscordUser(proof)) === String(profile.user.id)
+                ? profile
+                : null;
+            },
+          },
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID!,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+          },
         },
-      },
-      google: {
-        clientId: process.env.GOOGLE_CLIENT_ID!,
-        clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-      },
-    },
 
     // Session configuration (matching your current 7-day expiry)
     session: {
@@ -302,11 +368,19 @@ const createAuthOptionsInternal = (
     // Plugins (matching your current setup)
     plugins: [
       convex({ authConfig }),
-      username(),
+      groupiUsernamePlugin(),
       magicLink({
         // Links issued before switching to hashed storage must be requested again.
         storeToken: 'hashed',
         sendMagicLink: async ({ email, url }) => {
+          if (
+            (await captureDelivery(ctx, {
+              channel: 'email',
+              recipient: email,
+              message: url,
+            })) !== null
+          )
+            return;
           if (
             process.env.APP_REVIEW_INBOX_ENABLED === 'true' &&
             email.toLowerCase().startsWith('app-review-') &&
@@ -347,6 +421,14 @@ const createAuthOptionsInternal = (
         expiresIn: 15 * 60, // 15 minutes
         async sendVerificationOTP({ email, otp, type }) {
           if (type !== 'sign-in') return;
+          if (
+            (await captureDelivery(ctx, {
+              channel: 'email',
+              recipient: email,
+              message: otp,
+            })) !== null
+          )
+            return;
 
           if (
             process.env.APP_REVIEW_INBOX_ENABLED === 'true' &&
@@ -995,6 +1077,7 @@ export async function ensurePersonRecord(ctx: MutationCtx, userId: string) {
       userId: userId,
       updatedAt: now,
     });
+    await recordFixturePerson(ctx, userId, personId);
     person = await ctx.db.get(personId);
 
     // Create default settings

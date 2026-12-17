@@ -44,7 +44,7 @@ export function TabBarFilter({
         <Text
           className={cn(
             'text-sm font-medium',
-            isActive ? 'text-primary-foreground' : 'text-muted-foreground'
+            isActive ? 'text-primary-foreground' : 'text-sunken-foreground'
           )}
         >
           {tab.label}

@@ -11,7 +11,7 @@ import { removeAnnouncementsForGroup } from '../groupAnnouncements/cleanup';
 import { removeApplicationsForGroup } from '../groupApplications/cleanup';
 import { removeQuestionnairesForGroup } from '../groupQuestionnaires/cleanup';
 import type { MutationCtx } from '../_generated/server';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { removeInvitationsForGroup } from '../groupInvites/cleanup';
 import { removeModerationForGroup } from '../groupModeration/cleanup';
 import { removeTransfersForGroup } from '../groupTransfers/cleanup';
@@ -21,11 +21,28 @@ export async function cascadeDeleteGroupData(
   groupId: Id<'groups'>,
   preserveEventHistory = false
 ) {
+  await retireGroup(ctx, groupId, preserveEventHistory, false);
+}
+
+export async function retireFixtureGroups(
+  ctx: MutationCtx,
+  attempt: Doc<'e2eFixtureAttempts'>
+) {
+  for (const groupId of attempt.groupIds)
+    await retireGroup(ctx, groupId, false, true);
+}
+
+async function retireGroup(
+  ctx: MutationCtx,
+  groupId: Id<'groups'>,
+  preserveEventHistory: boolean,
+  isFixture: boolean
+) {
   const exclusions = await ctx.db
     .query('communityExclusions')
     .withIndex('by_group', q => q.eq('groupId', groupId))
     .collect();
-  if (exclusions.some(e => e.active))
+  if (!isFixture && exclusions.some(e => e.active))
     operationError(
       'CLEANUP_REQUIRED',
       'Resolve cleanup and explicitly reinstate active community exclusions before deleting this Group.'
@@ -84,5 +101,5 @@ export async function cascadeDeleteGroupData(
   await removeQuestionnairesForGroup(ctx, groupId);
   await removeApplicationsForGroup(ctx, groupId);
   await removeAnnouncementsForGroup(ctx, groupId);
-  await ctx.db.delete(groupId);
+  if (await ctx.db.get(groupId)) await ctx.db.delete(groupId);
 }

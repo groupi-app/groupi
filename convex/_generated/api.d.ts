@@ -188,6 +188,12 @@ import type * as delegatedApps_provider from "../delegatedApps/provider.js";
 import type * as delegatedApps_queries from "../delegatedApps/queries.js";
 import type * as delegatedApps_rememberedConsent from "../delegatedApps/rememberedConsent.js";
 import type * as delegatedApps_storage from "../delegatedApps/storage.js";
+import type * as deliveryCapture_adapter from "../deliveryCapture/adapter.js";
+import type * as deliveryCapture_config from "../deliveryCapture/config.js";
+import type * as deliveryCapture_contracts from "../deliveryCapture/contracts.js";
+import type * as deliveryCapture_model from "../deliveryCapture/model.js";
+import type * as deliveryCapture_mutations from "../deliveryCapture/mutations.js";
+import type * as deliveryCapture_queries from "../deliveryCapture/queries.js";
 import type * as discord_actions from "../discord/actions.js";
 import type * as discord_authorization from "../discord/authorization.js";
 import type * as discord_cli from "../discord/cli.js";
@@ -218,7 +224,10 @@ import type * as discordInteractions_signature from "../discordInteractions/sign
 import type * as discordInteractions_webhook from "../discordInteractions/webhook.js";
 import type * as discussion_integrations from "../discussion/integrations.js";
 import type * as discussion_rest from "../discussion/rest.js";
+import type * as e2e_historicalPresence from "../e2e/historicalPresence.js";
+import type * as e2e_historicalPresenceEvidence from "../e2e/historicalPresenceEvidence.js";
 import type * as e2e_mutations from "../e2e/mutations.js";
+import type * as e2e_ownership from "../e2e/ownership.js";
 import type * as email from "../email.js";
 import type * as emails_mutations from "../emails/mutations.js";
 import type * as emails_queries from "../emails/queries.js";
@@ -432,6 +441,7 @@ import type * as invites_permissions from "../invites/permissions.js";
 import type * as invites_queries from "../invites/queries.js";
 import type * as invites_rest from "../invites/rest.js";
 import type * as invites_writes from "../invites/writes.js";
+import type * as lib_accountVerification from "../lib/accountVerification.js";
 import type * as lib_cascade from "../lib/cascade.js";
 import type * as lib_constants from "../lib/constants.js";
 import type * as lib_discussionAccess from "../lib/discussionAccess.js";
@@ -496,6 +506,8 @@ import type * as reports_writes from "../reports/writes.js";
 import type * as settings_mutations from "../settings/mutations.js";
 import type * as settings_queries from "../settings/queries.js";
 import type * as settings_rest from "../settings/rest.js";
+import type * as staging_identity from "../staging/identity.js";
+import type * as staging_source from "../staging/source.js";
 import type * as tests_image_fixtures from "../tests/image_fixtures.js";
 import type * as tests_test_helpers from "../tests/test_helpers.js";
 import type * as themes_contracts from "../themes/contracts.js";
@@ -506,6 +518,7 @@ import type * as types from "../types.js";
 import type * as users_mutations from "../users/mutations.js";
 import type * as users_profileRest from "../users/profileRest.js";
 import type * as users_queries from "../users/queries.js";
+import type * as users_usernames from "../users/usernames.js";
 
 import type {
   ApiFromModules,
@@ -694,6 +707,12 @@ declare const fullApi: ApiFromModules<{
   "delegatedApps/queries": typeof delegatedApps_queries;
   "delegatedApps/rememberedConsent": typeof delegatedApps_rememberedConsent;
   "delegatedApps/storage": typeof delegatedApps_storage;
+  "deliveryCapture/adapter": typeof deliveryCapture_adapter;
+  "deliveryCapture/config": typeof deliveryCapture_config;
+  "deliveryCapture/contracts": typeof deliveryCapture_contracts;
+  "deliveryCapture/model": typeof deliveryCapture_model;
+  "deliveryCapture/mutations": typeof deliveryCapture_mutations;
+  "deliveryCapture/queries": typeof deliveryCapture_queries;
   "discord/actions": typeof discord_actions;
   "discord/authorization": typeof discord_authorization;
   "discord/cli": typeof discord_cli;
@@ -724,7 +743,10 @@ declare const fullApi: ApiFromModules<{
   "discordInteractions/webhook": typeof discordInteractions_webhook;
   "discussion/integrations": typeof discussion_integrations;
   "discussion/rest": typeof discussion_rest;
+  "e2e/historicalPresence": typeof e2e_historicalPresence;
+  "e2e/historicalPresenceEvidence": typeof e2e_historicalPresenceEvidence;
   "e2e/mutations": typeof e2e_mutations;
+  "e2e/ownership": typeof e2e_ownership;
   email: typeof email;
   "emails/mutations": typeof emails_mutations;
   "emails/queries": typeof emails_queries;
@@ -938,6 +960,7 @@ declare const fullApi: ApiFromModules<{
   "invites/queries": typeof invites_queries;
   "invites/rest": typeof invites_rest;
   "invites/writes": typeof invites_writes;
+  "lib/accountVerification": typeof lib_accountVerification;
   "lib/cascade": typeof lib_cascade;
   "lib/constants": typeof lib_constants;
   "lib/discussionAccess": typeof lib_discussionAccess;
@@ -1002,6 +1025,8 @@ declare const fullApi: ApiFromModules<{
   "settings/mutations": typeof settings_mutations;
   "settings/queries": typeof settings_queries;
   "settings/rest": typeof settings_rest;
+  "staging/identity": typeof staging_identity;
+  "staging/source": typeof staging_source;
   "tests/image_fixtures": typeof tests_image_fixtures;
   "tests/test_helpers": typeof tests_test_helpers;
   "themes/contracts": typeof themes_contracts;
@@ -1012,6 +1037,7 @@ declare const fullApi: ApiFromModules<{
   "users/mutations": typeof users_mutations;
   "users/profileRest": typeof users_profileRest;
   "users/queries": typeof users_queries;
+  "users/usernames": typeof users_usernames;
 }>;
 
 /**

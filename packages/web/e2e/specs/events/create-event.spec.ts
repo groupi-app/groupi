@@ -1,4 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { ConvexHttpClient } from 'convex/browser';
+import { anyApi } from 'convex/server';
+import type { api as generatedApi } from '../../../../../convex/_generated/api';
+import type { Id } from '../../../../../convex/_generated/dataModel';
 import { test, expect } from '../../fixtures/base.fixture';
+import { selectFutureEventDate } from '../../helpers/select-future-event-date';
+
+const api = anyApi as unknown as typeof generatedApi;
 
 /**
  * Create Event E2E tests.
@@ -20,53 +28,69 @@ test.describe('Create Event', () => {
   });
 
   test('creates a single date event successfully', async ({
-    authenticatedPage,
+    authenticatedPage: page,
+    baseURL,
   }) => {
-    await authenticatedPage.goto('/create');
+    const tokenResponse = await page.request.get(
+      new URL('/api/auth/convex/token', baseURL).href
+    );
+    if (!tokenResponse.ok())
+      throw new Error('Fixture application token is unavailable.');
+    const { token } = await tokenResponse.json();
+    if (typeof token !== 'string')
+      throw new Error('Fixture application token is unavailable.');
+    const client = new ConvexHttpClient(
+      process.env.CONVEX_URL || process.env.NEXT_PUBLIC_CONVEX_URL!
+    );
+    client.setAuth(token);
 
-    const eventTitle = `E2E Test Event ${Date.now()}`;
-    const eventDescription = 'This is a test event created by E2E tests';
-    const eventLocation = 'Virtual - Zoom';
+    await page.goto('/create');
+    const eventTitle = `E2E Test Event ${randomUUID()}`;
+    await page.getByTestId('new-event-title').fill(eventTitle);
+    await page.getByTestId('new-event-next-button').click();
+    await page.getByTestId('single-date-button').click();
+    const selectedDateTime = await selectFutureEventDate(page);
+    await page.getByTestId('new-event-next-button').click();
+    await expect(
+      page.getByRole('heading', { name: 'Permissions', exact: true })
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Add-ons', exact: true })
+    ).toBeVisible();
 
-    // Fill event info using data-test selectors
-    await authenticatedPage.getByTestId('new-event-title').fill(eventTitle);
-
-    const descInput = authenticatedPage.getByTestId('new-event-description');
-    if (await descInput.isVisible()) {
-      await descInput.fill(eventDescription);
+    let eventId: Id<'events'> | undefined;
+    try {
+      await page
+        .getByRole('button', { name: 'Create Event', exact: true })
+        .click();
+      await expect(page).toHaveURL(/\/event\/[^/?#]+$/);
+      eventId = new URL(page.url()).pathname.split('/').at(-1) as Id<'events'>;
+      await page.reload();
+      await expect(
+        page.getByRole('heading', { name: eventTitle, exact: true })
+      ).toBeVisible();
+      await expect(page.getByTestId('event-datetime')).toBeVisible();
+      const event = await client.query(api.events.queries.getEvent, {
+        eventId,
+      });
+      expect(event.chosenDateTime).toBe(selectedDateTime);
+    } finally {
+      // If creation succeeded but navigation failed, find only this test's event.
+      const dashboard = eventId
+        ? undefined
+        : await client.query(api.events.queries.getUserEvents, {});
+      const cleanupId =
+        eventId ??
+        dashboard?.events.find(({ event }) => event.title === eventTitle)?.event
+          ._id;
+      if (cleanupId) {
+        const result = await client.mutation(api.events.mutations.deleteEvent, {
+          eventId: cleanupId,
+        });
+        expect(result.success).toBe(true);
+      }
     }
-
-    const locationInput = authenticatedPage.getByTestId('new-event-location');
-    if (await locationInput.isVisible()) {
-      await locationInput.fill(eventLocation);
-    }
-
-    // Click next to proceed to date type selection
-    await authenticatedPage.getByTestId('new-event-next-button').click();
-
-    // Wait for date type selection step to appear
-    const singleDateOption =
-      authenticatedPage.getByTestId('single-date-button');
-    await expect(singleDateOption).toBeVisible({ timeout: 5000 });
-
-    // Click single date option
-    await singleDateOption.click();
-
-    // Wait for single date step to appear and the create button to be visible
-    const createButton = authenticatedPage.getByTestId('create-event-button');
-    await expect(createButton).toBeVisible({ timeout: 5000 });
-
-    // Click create button
-    await createButton.click();
-
-    // Should eventually redirect to event page or show success
-    await authenticatedPage.waitForURL(/\/event\/|\/events/, {
-      timeout: 15000,
-    });
-
-    // Verify we're on an event page or events list
-    const url = authenticatedPage.url();
-    expect(url).toMatch(/\/event\/|\/events/);
   });
 
   test('validates required title field', async ({ authenticatedPage }) => {
