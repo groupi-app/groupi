@@ -48,6 +48,10 @@ test('switches between synthetic accounts and signs out', async ({
   unonboardedUser,
   seeder,
 }, testInfo) => {
+  // Two fixture sign-ins, onboarding, account switching, and sign-out share
+  // this budget with the final return to the sign-in form.
+  testInfo.setTimeout(90_000);
+
   const phase = (description: string) =>
     testInfo.annotations.push({ type: 'suite-phase', description });
   phase('setup');
