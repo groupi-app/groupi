@@ -13,13 +13,13 @@ test('separates Convex and the browser on a four-core runner', () => {
   );
 });
 
-test('lets WebKit borrow idle Convex CPU time on a two-core runner', () => {
+test('shares both physical cores between Convex and WebKit on a two-core runner', () => {
   const siblings = { 1: '1,5', 2: '2,6', 5: '1,5', 6: '2,6' };
   assert.deepEqual(
     browserSuiteCpuSets('1-2,5-6', cpu => siblings[cpu]),
     {
       layout: 'HYBRID',
-      backend: '1,5',
+      backend: '1,2,5,6',
       browser: '1,2,5,6',
     }
   );

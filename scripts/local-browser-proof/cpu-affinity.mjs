@@ -32,12 +32,12 @@ export function browserSuiteCpuSets(allowed, siblingsOf) {
   }
   if (browser.length < 2) return null;
 
-  // On a two-core SMT runner, let WebKit and Next borrow idle time from
-  // Convex's core. Convex keeps its CPU weight on that overlapping core.
+  // Let both workloads use both physical cores on a two-core SMT runner.
+  // Convex retains its higher CPU weight when they contend.
   const hybrid = cores.size === 2;
   return {
     layout: hybrid ? 'HYBRID' : 'DISTINCT',
-    backend: backend.join(','),
+    backend: (hybrid ? cpus : backend).join(','),
     browser: (hybrid ? cpus : browser).join(','),
   };
 }
