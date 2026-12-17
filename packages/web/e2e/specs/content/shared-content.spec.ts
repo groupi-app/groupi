@@ -397,7 +397,8 @@ async function verifyManagerGroupLinks(
 }
 
 async function verifyMemberGroupLinks(
-  member: Page,
+  memberContext: BrowserContext,
+  prepareMemberPage: (member: Page) => Promise<void>,
   base: string,
   content: Awaited<ReturnType<typeof createContent>>,
   suffix: string,
@@ -407,75 +408,99 @@ async function verifyMemberGroupLinks(
     const collection = `${kind.toLowerCase()}s`;
     const title = `Acceptance group ${kind} ${suffix}`;
     phase('shared-group-member-index');
-    await member.goto(`${base}/${collection}`);
-    await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
-    const feed = member.getByRole('region', { name: 'Feed', exact: true });
-    try {
-      await expect(feed).toBeVisible();
-      await expect(
-        feed.getByRole('heading', { name: title, exact: true })
-      ).toBeVisible();
-    } catch (error) {
-      const visible = (locator: ReturnType<Page['getByRole']>) =>
-        locator.isVisible().catch(() => false);
-      if (!(await visible(feed))) {
-        phase('shared-group-member-feed-absent');
-      } else if (await visible(feed.getByRole('alert'))) {
-        phase('shared-group-member-feed-error');
-      } else if (
-        await visible(
-          feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
-        )
-      ) {
-        phase(`shared-group-member-feed-loading-${kind.toLowerCase()}`);
-      } else if (
-        kind === 'Poll' &&
-        (await visible(
-          feed.getByRole('status').filter({ hasText: /^Loading poll…$/ })
-        ))
-      ) {
-        phase('shared-group-member-poll-loading');
-      } else {
-        phase(`shared-group-member-feed-missing-${kind.toLowerCase()}`);
+    await visitAsMember(async member => {
+      await member.goto(`${base}/${collection}`);
+      await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
+      const feed = member.getByRole('region', { name: 'Feed', exact: true });
+      try {
+        await expect(feed).toBeVisible();
+        await expect(
+          feed.getByRole('heading', { name: title, exact: true })
+        ).toBeVisible();
+      } catch (error) {
+        const visible = (locator: ReturnType<Page['getByRole']>) =>
+          locator.isVisible().catch(() => false);
+        if (!(await visible(feed))) {
+          phase('shared-group-member-feed-absent');
+        } else if (await visible(feed.getByRole('alert'))) {
+          phase('shared-group-member-feed-error');
+        } else if (
+          await visible(
+            feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
+          )
+        ) {
+          phase(`shared-group-member-feed-loading-${kind.toLowerCase()}`);
+        } else if (
+          kind === 'Poll' &&
+          (await visible(
+            feed.getByRole('status').filter({ hasText: /^Loading poll…$/ })
+          ))
+        ) {
+          phase('shared-group-member-poll-loading');
+        } else {
+          phase(`shared-group-member-feed-missing-${kind.toLowerCase()}`);
+        }
+        throw error;
       }
-      throw error;
-    }
-    phase(`shared-group-member-${kind.toLowerCase()}`);
+      phase(`shared-group-member-${kind.toLowerCase()}`);
+      if (kind !== 'Poll') {
+        const card = feed.locator('[data-slot="card"]').filter({
+          has: member.getByRole('heading', { name: title, exact: true }),
+        });
+        await card
+          .getByRole('button', {
+            name: kind === 'Form' ? 'Fill out form' : 'Open list',
+            exact: true,
+          })
+          .click();
+        await card
+          .getByRole('link', {
+            name: `View full ${kind.toLowerCase()}`,
+            exact: true,
+          })
+          .click();
+        await expect(member).toHaveURL(url => url.pathname === content[kind]);
+        // Confirm the detail route also works on a direct document load.
+        await member.reload();
+        await expectDetail(member);
+      }
+    });
     if (kind === 'Poll') {
-      await member.goto(content[kind]);
-    } else {
-      const card = feed.locator('[data-slot="card"]').filter({
-        has: member.getByRole('heading', { name: title, exact: true }),
+      // Leave the inline Poll by closing its page before loading Poll detail.
+      await visitAsMember(async member => {
+        await member.goto(content[kind]);
+        await expectDetail(member);
       });
-      await card
-        .getByRole('button', {
-          name: kind === 'Form' ? 'Fill out form' : 'Open list',
-          exact: true,
-        })
-        .click();
-      await card
-        .getByRole('link', {
-          name: `View full ${kind.toLowerCase()}`,
-          exact: true,
-        })
-        .click();
-      await expect(member).toHaveURL(url => url.pathname === content[kind]);
-      // Confirm the detail route also works on a direct document load.
-      await member.reload();
     }
-    await expect(member).toHaveURL(url => url.pathname === content[kind]);
-    await expect(
-      member.getByRole('heading', { name: title, exact: true })
-    ).toBeVisible();
+
+    async function expectDetail(member: Page) {
+      await expect(member).toHaveURL(url => url.pathname === content[kind]);
+      await expect(
+        member.getByRole('heading', { name: title, exact: true })
+      ).toBeVisible();
+    }
   }
   phase('shared-group-member-management');
   for (const kind of ['Form', 'Poll'] as const) {
-    await member.goto(`${content[kind]}/settings`);
-    await expect(
-      member.getByRole('alert').filter({
-        hasText: `Current eligible managers can manage this ${kind.toLowerCase()}`,
-      })
-    ).toBeVisible();
+    await visitAsMember(async member => {
+      await member.goto(`${content[kind]}/settings`);
+      await expect(
+        member.getByRole('alert').filter({
+          hasText: `Current eligible managers can manage this ${kind.toLowerCase()}`,
+        })
+      ).toBeVisible();
+    });
+  }
+
+  async function visitAsMember(verify: (member: Page) => Promise<void>) {
+    const member = await memberContext.newPage();
+    try {
+      await prepareMemberPage(member);
+      await member.bringToFront();
+      await verify(member);
+    } finally {
+      await member.close();
+    }
   }
 }
 
@@ -754,20 +779,17 @@ for (const { narrow, journey } of [
           phase
         );
 
-        const member = await authenticatedContext.newPage();
-        try {
-          await watchPageErrors(member);
-          await member.setViewportSize(viewport);
-          await verifyMemberGroupLinks(
-            member,
-            groupBase,
-            groupContent,
-            suffix,
-            phase
-          );
-        } finally {
-          await member.close();
-        }
+        await verifyMemberGroupLinks(
+          authenticatedContext,
+          async member => {
+            await watchPageErrors(member);
+            await member.setViewportSize(viewport);
+          },
+          groupBase,
+          groupContent,
+          suffix,
+          phase
+        );
 
         page = await ownerContext.newPage();
         await prepareOwnerPage(page);
