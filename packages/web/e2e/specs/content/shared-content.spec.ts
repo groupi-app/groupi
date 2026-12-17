@@ -635,12 +635,21 @@ for (const { narrow, journey } of [
         await client.query(api.addons.queries.getAddonData, addon)
       ).toEqual([legacy.claim]);
       if (journey === 'persistence') {
-        await page.goto(`/event/${eventId}`);
+        phase('shared-revisit-event-feed');
+        // Use the Bring List return link once Event access is resolved.
+        await page
+          .getByRole('link', { name: manifest.label, exact: true })
+          .and(page.locator(`a[href="/event/${eventId}"]`))
+          .click();
+        await expect(page).toHaveURL(
+          url => url.pathname === `/event/${eventId}`
+        );
         await expect(
           page
             .getByTestId('post-card')
             .filter({ hasText: `Acceptance event Post ${suffix}` })
         ).toBeVisible();
+        phase('shared-revisit-group-feed');
         await page.goto(`/groups/${groupId}`);
         await expect(
           page.getByRole('link', {
