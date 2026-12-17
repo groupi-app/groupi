@@ -176,6 +176,8 @@ test('ambiguous Rex sessions and task owners retain activity without assuming a 
   writeFileSync(
     join(env.PATH, 'rex'),
     `#!/bin/sh
+[ "$1" = "--autostart=false" ] || exit 1
+shift
 case "$1 $2" in
 "whoami --json") echo '{"host_id":"local"}';;
 "session list") echo '{"sessions":[{"session_id":"session:one"},{"session_id":"session:two"}]}';;
@@ -275,7 +277,9 @@ test('suggests review only for confirmed inactivity, published revisions and mat
     writeFileSync(join(env.PATH, name), '#!/bin/sh\n' + body, { mode: 0o700 });
   fake(
     'rex',
-    `case "$1" in
+    `[ "$1" = "--autostart=false" ] || exit 1
+shift
+case "$1" in
  whoami) echo '{"host_id":"local"}';;
  session) echo '{"sessions":[]}';;
  esac`

@@ -301,7 +301,7 @@ function pullRequest(row) {
 function sessions(rows) {
   const rex = (...args) =>
     JSON.parse(
-      probe('rex', args, process.cwd(), {
+      probe('rex', ['--autostart=false', ...args], process.cwd(), {
         ...local,
         REX_BLOCK: process.env.REX_BLOCK,
       })
