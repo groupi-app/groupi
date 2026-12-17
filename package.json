@@ -9,6 +9,7 @@
     "doctor": "node scripts/workflow/doctor.mjs",
     "verify:quick": "node scripts/workflow/verify.mjs quick",
     "verify": "node scripts/workflow/verify.mjs standard",
+    "verify:pr": "node scripts/workflow/verify.mjs pr",
     "verify:results": "node scripts/workflow/verify.mjs results",
     "worktree:plan": "node scripts/workflow/plan.mjs",
     "worktree:inventory": "node scripts/workflow/inventory.mjs",
