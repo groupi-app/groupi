@@ -261,10 +261,9 @@ test('only one session can claim the final Bring List quantity', async ({
     }
   );
   phase('bring-before-claim');
-  await Promise.all(
-    [owner, member].map(({ page }) => page.goto(`${eventUrl}/lists/${toolId}`))
-  );
   for (const { page } of [owner, member]) {
+    await page.bringToFront();
+    await page.goto(`${eventUrl}/lists/${toolId}`);
     await expect(
       page.getByText('0 / 1 claimed', { exact: true })
     ).toBeVisible();
