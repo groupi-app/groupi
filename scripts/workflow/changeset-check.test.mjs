@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  realpathSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +17,12 @@ const note = "---\n'@groupi/web': patch\n---\nFix calendar editing.";
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'changeset-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const env = { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' };
+  const env = {
+    PATH: process.env.PATH,
+    HOME: realpathSync(cwd),
+    XDG_STATE_HOME: join(realpathSync(cwd), '.git', 'state'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
   const git = (...args) =>
     execFileSync(
       'git',
@@ -49,6 +60,35 @@ function fixture(t) {
   }
   return { git, write, commit, base, check };
 }
+function runner(git, write, pr) {
+  const repository = { full_name: 'groupi-app/groupi' };
+  git(
+    'config',
+    'remote.origin.url',
+    'https://github.com/groupi-app/groupi.git'
+  );
+  write(
+    '.git/pr.json',
+    JSON.stringify({
+      number: 42,
+      repository,
+      pull_request: {
+        ...pr,
+        number: 42,
+        base: { repo: repository, ...pr.base },
+        head: { ref: 'feature', repo: repository, ...pr.head },
+      },
+    })
+  );
+  return {
+    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REPOSITORY: repository.full_name,
+    GITHUB_SHA: pr.merge_commit_sha ?? pr.head.sha,
+    GITHUB_REF: 'refs/pull/42/merge',
+    GITHUB_EVENT_PATH: git('rev-parse', '--absolute-git-dir') + '/pr.json',
+  };
+}
 test('offline preview compares the working tree to test, never main by accident', t => {
   const { git, write, base, check } = fixture(t);
   write('docs/topic.md', 'hello');
@@ -67,16 +107,12 @@ test('verified PR uses exact fork revisions, rejects contradictions and shallow 
   write('docs/readme.md', 'hello');
   const head = commit();
   write('packages/web/index.ts', 'uncommitted');
-  const event = {
-    GITHUB_EVENT_NAME: 'pull_request',
-    GITHUB_EVENT_PATH: git('rev-parse', '--absolute-git-dir') + '/pr.json',
-  };
+  let event;
   const pr = {
     base: { ref: 'main', sha: base, repo: { full_name: 'groupi-app/groupi' } },
     head: { ref: 'test', sha: head, repo: { full_name: 'fork/groupi' } },
   };
-  const setPR = () =>
-    write('.git/pr.json', JSON.stringify({ pull_request: pr }));
+  const setPR = () => (event = runner(git, write, pr));
   setPR();
   const result = check(['--final'], '', event);
   assert.equal(result.exitCode, 0);
@@ -199,4 +235,189 @@ test('hook variables cannot redirect a comparison to a different checkout', t =>
     }).exitCode,
     1
   );
+});
+
+test('the same committed fixture produces the same decision locally, on push and in CI', t => {
+  const { git, base, commit, write, check } = fixture(t);
+  const compare = expected => {
+    const head = commit();
+    const event = runner(git, write, {
+      base: { ref: 'test', sha: base },
+      head: { sha: head },
+    });
+    for (const result of [
+      check(),
+      check(['--pre-push'], 'HEAD ' + head + ' refs/heads/feature ' + base),
+      check(['--final'], '', event),
+    ]) {
+      assert.equal(result.exitCode, expected);
+      assert.ok(result.comparisons[0].exemptionReason);
+    }
+  };
+  write('docs/info.md', 'guide');
+  compare(0);
+  write('packages/web/calendar.ts', 'fix');
+  write('.changeset/new.md', 'broken');
+  compare(1);
+  write('.changeset/new.md', note.replace('calendar', 'timezone'));
+  compare(0);
+});
+
+test('batch review reuses only unchanged choices and cannot satisfy a push', t => {
+  const { git, write, commit, base, check } = fixture(t);
+  write('packages/web/calendar.ts', 'fix');
+  write('packages/shared/time.ts', 'feature');
+  const head = commit();
+  const choices = [
+    { summary: 'Fix calendar editing.', releases: { '@groupi/web': 'patch' } },
+    {
+      summary: 'Add weekly reminders.',
+      releases: { '@groupi/shared': 'minor' },
+    },
+  ];
+  const review = (...args) => {
+    write('.git/batch.json', JSON.stringify(choices));
+    return check(['--proposals', '.git/batch.json', ...args]);
+  };
+  const confirm = key => review('--record-confirmation', key);
+  const first = review().batch;
+  assert.deepEqual(first.pending, choices);
+  assert.equal(confirm(first.digest).batch.pending.length, 0);
+  assert.equal(review().batch.pending.length, 0);
+  choices[1].releases['@groupi/shared'] = 'major';
+  assert.ok(confirm(first.digest).openGates.includes('review'));
+  assert.deepEqual(review().batch.pending, [choices[1]]);
+  confirm(review().batch.digest);
+  write('packages/web/calendar.ts', 'different fix');
+  assert.deepEqual(review().batch.pending, [choices[0]]);
+  assert.equal(git('ls-files', '--others', '.changeset'), '');
+  assert.equal(
+    check(['--pre-push'], 'HEAD ' + head + ' refs/heads/feature ' + base)
+      .exitCode,
+    1
+  );
+});
+test('stop hook advises once per material change, including committed work', t => {
+  const { git, write, commit } = fixture(t);
+  const cwd = git('rev-parse', '--show-toplevel');
+  const hook = fileURLToPath(
+    new URL('../../.codex/hooks/changeset_reminder.py', import.meta.url)
+  );
+  const stop = () =>
+    JSON.parse(
+      execFileSync('python3', [hook], {
+        cwd,
+        input: JSON.stringify({ cwd }),
+        env: {
+          PATH: process.env.PATH,
+          HOME: cwd,
+          XDG_STATE_HOME: join(cwd, '.git', 'state'),
+        },
+      })
+    );
+  write('packages/web/calendar.ts', 'fix');
+  commit();
+  assert.match(stop().systemMessage, /changeset/);
+  assert.deepEqual(stop(), {});
+  write('docs/help.md', 'irrelevant');
+  assert.deepEqual(stop(), {});
+  write('packages/web/calendar.ts', 'new fix');
+  assert.match(stop().systemMessage, /changeset/);
+  write('.changeset/added.md', note.replace('calendar', 'day'));
+  assert.deepEqual(stop(), {});
+});
+
+test('pre-push reports disagreement while retaining the old exit code', t => {
+  const { git, base, write, commit } = fixture(t);
+  git('branch', 'origin/main');
+  write('packages/web/navigation.ts', 'feature');
+  const head = commit();
+  const cwd = git('rev-parse', '--show-toplevel');
+  const path = fileURLToPath(new URL('../../.husky/pre-push', import.meta.url));
+  const output = execFileSync('sh', ['-e', path], {
+    cwd,
+    env: { PATH: process.env.PATH, HOME: cwd },
+    input: 'HEAD ' + head + ' refs/heads/feature ' + base,
+    encoding: 'utf8',
+  });
+  assert.match(output, /discrepancy/);
+  assert.match(output, /@groupi\/web/);
+});
+test('final rejects synthetic unbound events and mixed command modes', t => {
+  const { base, check } = fixture(t);
+  const input = JSON.stringify({
+    pull_request: { base: { ref: 'test', sha: base }, head: { sha: base } },
+  });
+  assert.equal(
+    check(['--final'], input, {
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_EVENT_PATH: '/dev/stdin',
+    }).exitCode,
+    2
+  );
+  assert.equal(
+    check(
+      ['--final', '--pre-push'],
+      '(delete) ' + '0'.repeat(40) + ' refs/heads/feature ' + base
+    ).exitCode,
+    2
+  );
+});
+test('runner accepts exact merge parents and rejects a stale checkout', t => {
+  const { git, base, write, commit, check } = fixture(t);
+  write('docs/readme.md', 'note');
+  const head = commit();
+  const merge = git(
+    'commit-tree',
+    head + '^{tree}',
+    '-p',
+    base,
+    '-p',
+    head,
+    '-m',
+    'merge'
+  );
+  const event = runner(git, write, {
+    base: { ref: 'test', sha: base },
+    head: { sha: head },
+    merge_commit_sha: merge,
+  });
+  git('checkout', '-q', merge);
+  assert.equal(
+    check(['--final'], '', event).comparisons[0].freshness,
+    'event-snapshot'
+  );
+  git('checkout', '-q', base);
+  assert.equal(check(['--final'], '', event).exitCode, 2);
+});
+
+test('only same-repository release automation can consume existing notes in a version-only PR', t => {
+  const { git, commit, write, check } = fixture(t);
+  write(
+    'packages/web/package.json',
+    JSON.stringify({ name: '@groupi/web', version: '1.0.0' })
+  );
+  const base = commit();
+  git('rm', '.changeset/old.md');
+  write(
+    'packages/web/package.json',
+    JSON.stringify({ name: '@groupi/web', version: '1.0.1' })
+  );
+  let head = commit();
+  const version = (login = 'github-actions[bot]') =>
+    check(
+      ['--final'],
+      '',
+      runner(git, write, {
+        base: { ref: 'main', sha: base },
+        head: { ref: 'changeset-release/main', sha: head },
+        user: { login, type: 'Bot' },
+      })
+    );
+  assert.equal(version().exitCode, 0);
+  assert.match(version().comparisons[0].exemptionReason, /consumed/i);
+  assert.equal(version('outsider').exitCode, 1);
+  write('packages/web/calendar.ts', 'unrelated change');
+  head = commit();
+  assert.equal(version().exitCode, 1);
 });

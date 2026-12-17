@@ -159,22 +159,38 @@ for (const [path, risk] of [
 }
 
 test('PR comparison uses exact Git revisions and ignores unrelated runner files, pushes stay broad', t => {
-  const { write, commit, base, check } = fixture(t);
+  const { git, write, commit, base, check } = fixture(t);
+  const repository = { full_name: 'groupi-app/groupi' };
+  git(
+    'config',
+    'remote.origin.url',
+    'https://github.com/groupi-app/groupi.git'
+  );
   write('packages/web/page.tsx');
   const sha = commit();
   write('packages/mobile/package.json', 'malformed');
   write(
     'event.json',
     JSON.stringify({
-      pull_request: { base: { ref: 'test', sha: base }, head: { sha } },
+      number: 42,
+      repository,
+      pull_request: {
+        number: 42,
+        base: { repo: repository, ref: 'test', sha: base },
+        head: { repo: repository, ref: 'feature', sha },
+      },
     })
   );
   const plan = check([], {
     GITHUB_EVENT_NAME: 'pull_request',
     GITHUB_EVENT_PATH: 'event.json',
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REPOSITORY: repository.full_name,
+    GITHUB_REF: 'refs/pull/42/merge',
+    GITHUB_SHA: sha,
   });
   assert.deepEqual(plan.paths, ['packages/web/page.tsx']);
-  assert.equal(plan.comparison.freshness, 'verified');
+  assert.equal(plan.comparison.freshness, 'event-snapshot');
   assert.ok(plan.excluded.includes('test-mobile'));
   assert.equal(
     check(['--head', sha], { GITHUB_EVENT_NAME: 'push' }).selected.length,

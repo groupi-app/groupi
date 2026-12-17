@@ -2,7 +2,10 @@ name: Changeset Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test, develop]
+
+permissions:
+  contents: read
 
 jobs:
   changeset:
@@ -12,22 +15,45 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
+        if: github.base_ref == 'main'
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: 'pnpm'
+          package-manager-cache: false
 
       - run: pnpm install --frozen-lockfile
+        if: github.base_ref == 'main'
 
       - name: Check for changeset
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
+        id: legacy
+        if: ${{ github.base_ref == 'main' && !contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
         run: |
           echo "Checking for changeset..."
           pnpm changeset status --since=origin/main
 
       - name: Skip changeset (labeled)
-        if: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
+        if: ${{ github.base_ref == 'main' && contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
         run: echo "Changeset check skipped via label"
+
+      - name: Compare branch-aware changeset advice
+        if: always() && !cancelled()
+        continue-on-error: true
+        env:
+          LEGACY: ${{ steps.legacy.outcome }}
+        run: |
+          advisory=0
+          marker=$(uuidgen)
+          echo "::stop-commands::$marker"
+          node scripts/workflow/changeset-check.mjs --json --final || advisory=$?
+          echo "::$marker::"
+          echo "Changeset comparison existing=$LEGACY advisory=$advisory"
+          case "$LEGACY:$advisory" in
+            success:0|failure:1) ;;
+            skipped:*) echo 'No enforced result to compare (target, label or prerequisite).' ;;
+            *) echo '::warning::Changeset discrepancy. Review the branch comparison.' ;;
+          esac
+          exit "$advisory"
