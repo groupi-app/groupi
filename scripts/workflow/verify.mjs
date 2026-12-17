@@ -128,7 +128,7 @@ function jobs(stage, suite, plan) {
   return work;
 }
 
-function snapshot(target) {
+export function snapshot(target) {
   const cwd = process.cwd();
   const plan = impact({ cwd, target });
   const identity = {

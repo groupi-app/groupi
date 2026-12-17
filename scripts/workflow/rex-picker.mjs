@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -213,11 +214,24 @@ function create(r, name, session) {
     window: id(created.initial_windows[0].window_id, 'window'),
   };
 }
+export function resolveSession({ cwd, client, session }) {
+  if (!cwd || !session) throw Error();
+  return open({
+    cwd,
+    client,
+    session,
+    mode: 'worktrees',
+    refresh: true,
+    resolveOnly: true,
+  });
+}
 function open(o) {
   if (o.layout && !Object.hasOwn(layouts, o.layout)) throw Error();
   const report = inventory(o);
   const r = report.worktrees.find(
-    row => row.id === o.id && row.checkout === report.identity.checkout
+    row =>
+      (o.resolveOnly || row.id === o.id) &&
+      row.checkout === report.identity.checkout
   );
   if (
     !r ||
@@ -285,6 +299,20 @@ function open(o) {
 
   if ((o.session || o.window) && !candidates.length)
     return result('Session changed. Refresh the picker.');
+  if (o.resolveOnly) {
+    if (
+      verifyCheckout() !== branch ||
+      !clients.some(
+        c => c.client_id === client && c.session_ids?.includes(o.session)
+      )
+    )
+      throw Error();
+    return result(
+      'Verified local session.',
+      { session: o.session, issue: r.tasks[0]?.issue ?? null, pr: r.prStatus },
+      'ready'
+    );
+  }
   const selected = candidates.filter(
     c => !o.layout || layouts[o.layout].every(label => c.labels.includes(label))
   );
@@ -343,20 +371,21 @@ function open(o) {
   }
   return result('Selected workspace', { session, window }, 'ready');
 }
-try {
-  printReport(main());
-} catch {
-  printReport(
-    createReport({
-      stage: 'rex-picker',
-      checks: [
-        {
-          id: 'picker',
-          required: true,
-          status: 'blocked',
-          reason: 'Verify options and checkout. Refresh the picker.',
-        },
-      ],
-    })
-  );
-}
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  try {
+    printReport(main());
+  } catch {
+    printReport(
+      createReport({
+        stage: 'rex-picker',
+        checks: [
+          {
+            id: 'picker',
+            required: true,
+            status: 'blocked',
+            reason: 'Verify options and checkout. Refresh the picker.',
+          },
+        ],
+      })
+    );
+  }
