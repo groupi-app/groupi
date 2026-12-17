@@ -190,3 +190,18 @@ test('preserves a generic browser script error on Group content settings', () =>
     true
   );
 });
+
+test('preserves fixed phases for account reload and sign-out verification', () => {
+  for (const phase of [
+    'account-reload',
+    'account-signed-out-session',
+    'account-return-to-sign-in',
+  ]) {
+    assert.equal(
+      validFailureDiagnostic([first, 0, 'timeout', phase, 44], {
+        [first]: ['timedOut'],
+      }),
+      true
+    );
+  }
+});

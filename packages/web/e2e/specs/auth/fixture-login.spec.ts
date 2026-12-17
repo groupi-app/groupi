@@ -85,16 +85,16 @@ test('switches between synthetic accounts and signs out', async ({
   phase('account-switch');
   await profile.click();
   await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
-  const switchAccount = page.getByRole('button', { name: 'Switch Account' });
-  await switchAccount.click();
+  await page.getByRole('button', { name: 'Switch Account' }).click();
   await page
     .getByRole('button')
     .filter({
       has: page.getByText(authenticatedUser.email, { exact: true }),
     })
     .click();
-  // The switcher collapses after the app has initiated its router refresh.
-  await expect(switchAccount).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    page.getByText('Account Switched', { exact: true })
+  ).toBeVisible();
   await expect
     .poll(async () => {
       const response = await page.request.get(
