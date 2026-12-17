@@ -99,7 +99,7 @@ export function simulateCleanup({
   const interrupted = git.interrupted;
   const pending =
     interrupted &&
-    (reconciled !== true ||
+    ((interrupted.reconciled !== true && reconciled !== true) ||
       !requests.length ||
       requests.some(
         r =>
@@ -192,7 +192,9 @@ export function simulateCleanup({
       reason: 'Simulated removal',
     });
   }
-  if (interrupted && !pending && checks.every(c => c.status === 'ready'))
-    delete git.interrupted;
+  if (interrupted && !pending && checks.every(c => c.status === 'ready')) {
+    // Keep the failure timestamp and revoked IDs even after a subset succeeds.
+    interrupted.reconciled = true;
+  }
   return createReport({ stage: 'cleanup-simulation', git, commands, checks });
 }

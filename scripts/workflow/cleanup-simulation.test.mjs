@@ -212,3 +212,21 @@ test('partial failure stops subsequent actions and blocks replay until reconcili
     0
   );
 });
+
+test('reconciling a subset never revives old approvals for skipped targets', () => {
+  const a = fixture(),
+    b = fixture('b');
+  const { git } = run([a, b], { failureAt: 0 });
+  for (const r of git.registrations.slice(0, 2)) {
+    r.plan.observedAt = new Date(now + 2000).toISOString();
+    r.plan.runId += '-fresh';
+  }
+  b.snapshot.plan.runId += '-new';
+  b.snapshot.plan.observedAt = new Date(now + 1000).toISOString();
+  b.approval.snapshot = structuredClone(b.snapshot);
+  const retry = run([b], { git, reconciled: true, now: now + 2000 });
+  assert.equal(retry.exitCode, 0);
+  const replay = run([a], { git: retry.git, now: now + 2000 });
+  assert.equal(replay.exitCode, 2);
+  assert.deepEqual(replay.commands, []);
+});
