@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { createReport, printReport } from './report.mjs';
 const startedAt = new Date().toISOString();
 import { readFileSync, readdirSync } from 'node:fs';
@@ -170,6 +171,12 @@ function classify(command, policy) {
 
 function report(args) {
   const policy = read('.agents/rules/command-policy.json');
+  if (args[0] === '--no-generation') {
+    args.shift();
+    policy.validation = policy.validation.filter(
+      command => command !== 'node scripts/convex-codegen.mjs'
+    );
+  }
   if (policy.schemaVersion !== 1) throw Error('Unsupported policy');
   if (args.length) {
     const decision =

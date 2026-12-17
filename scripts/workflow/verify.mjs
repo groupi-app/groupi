@@ -1,0 +1,436 @@
+import console from 'node:console';
+import process from 'node:process';
+import { spawnSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { diagnose } from './doctor.mjs';
+import { impact } from './impact.mjs';
+import { createReport, printReport } from './report.mjs';
+import { createHash } from 'node:crypto';
+import { readFileSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import { git } from './base.mjs';
+import { listState, readState, writeState } from './state.mjs';
+import { hostname } from 'node:os';
+
+function allowed(args) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, 'policy.mjs'),
+      '--json',
+      '--no-generation',
+      '--command',
+      ['pnpm', ...args].join(' '),
+    ],
+    { encoding: 'utf8' }
+  );
+  return result.status === 0 && JSON.parse(result.stdout).decision === 'allow';
+}
+
+const digest = value => createHash('sha256').update(value).digest('hex');
+const blocked = (id, reason) => ({
+  id,
+  required: true,
+  status: 'blocked',
+  reason,
+  nextAction: reason,
+});
+
+function execute([id, ...args]) {
+  const command = ['pnpm', ...args];
+  if (args[0] !== 'exec' && !allowed(args))
+    return blocked(id, 'Review missing or unapproved script');
+  const attempts = [];
+  for (;;) {
+    const start = Date.now();
+    const child = spawnSync('pnpm', args, {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+      env: { ...process.env, TURBO_FORCE: 'true' },
+    });
+    const output = (child.stdout ?? '') + (child.stderr ?? '');
+    const fingerprint = digest(output);
+    const kind =
+      child.status === 0
+        ? 'pass'
+        : child.signal
+          ? 'cancelled'
+          : child.error
+            ? 'error'
+            : /AssertionError|\bFAIL\b|Tests?\s+\d+ failed/i.test(output)
+              ? 'assertion'
+              : /\b(ECONNRESET|ETIMEDOUT|EAI_AGAIN)\b/.test(output)
+                ? 'transient'
+                : 'failure';
+    const repeated = attempts.some(a => a.fingerprint === fingerprint);
+    attempts.push({
+      rawExit: child.status,
+      kind,
+      durationMs: Date.now() - start,
+      fingerprint,
+    });
+    if (kind === 'transient' && !repeated && attempts.length < 3) continue;
+    const status =
+      kind === 'pass'
+        ? 'ready'
+        : ['error', 'cancelled'].includes(kind)
+          ? kind
+          : 'failed';
+    return {
+      id,
+      required: true,
+      command,
+      status,
+      reason: command.join(' ') + ' (' + kind + ')',
+      attempts,
+    };
+  }
+}
+
+const packages = ['convex', 'shared', 'mobile', 'web', 'portal', 'cli', 'sdk'];
+const filter = pkg => ['--filter', '@groupi/' + pkg];
+function jobs(stage, suite, plan) {
+  const work = [];
+  const affected = packages.filter(pkg =>
+    plan.selected.includes(
+      'test-' + (['sdk', 'cli'].includes(pkg) ? 'sdks' : pkg)
+    )
+  );
+  const selected =
+    !suite || suite === 'affected'
+      ? affected
+      : suite === 'all'
+        ? packages
+        : [suite];
+  if (!suite) {
+    const files = plan.eligiblePaths.map(p => './' + p);
+    if (stage === 'quick' && files.length)
+      work.push(['format', 'exec', 'prettier', '--check', '--', ...files]);
+    const lint = files.filter(f => /\.[mc]?[jt]sx?$/.test(f));
+    if (stage === 'quick' && lint.length)
+      work.push(['lint', 'exec', 'eslint', '--', ...lint]);
+    if (plan.needsTokenLint) work.push(['tokens', 'lint:tokens']);
+    if (stage === 'standard')
+      work.push(['check', 'check'], ['workspace', 'check:workspace-source']);
+    else
+      for (const pkg of selected)
+        work.push(['types:' + pkg, ...filter(pkg), 'type-check']);
+  }
+  for (const pkg of selected) {
+    const args = ['web', 'mobile', 'shared'].includes(pkg)
+      ? ['test:' + pkg]
+      : [...filter(pkg), pkg === 'convex' ? 'test:no-codegen' : 'test:run'];
+    work.push(['test:' + pkg, ...args]);
+  }
+  if (selected.includes('convex') && !suite && stage === 'quick')
+    work.push(['contracts', 'check:contracts']);
+  return work;
+}
+
+function snapshot(target) {
+  const cwd = process.cwd();
+  const plan = impact({ cwd, target });
+  const identity = {
+    checkout: cwd,
+    commonDir: realpathSync(
+      git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim()
+    ),
+    branch: git(cwd, 'branch', '--show-current').trim() || null,
+    head: plan.comparison?.head ?? git(cwd, 'rev-parse', 'HEAD').trim(),
+    base: plan.comparison?.base,
+    host: hostname(),
+  };
+  const files = git(
+    cwd,
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    '-z'
+  )
+    .split('\0')
+    .filter(Boolean);
+  files.push(
+    'node_modules/.modules.yaml',
+    'node_modules/.pnpm/lock.yaml',
+    ...['turbo', 'tsc', 'eslint', 'prettier'].map(n => 'node_modules/.bin/' + n)
+  );
+  // Ignored, local configuration must invalidate evidence without reading its secrets.
+  const localConfig = [
+    '.',
+    ...packages.map(p => (p === 'convex' ? p : 'packages/' + p)),
+  ].flatMap(dir =>
+    ['.env', '.env.local', '.env.test', '.env.test.local', '.npmrc'].map(
+      name => {
+        const st = lstatSync(join(dir, name), { throwIfNoEntry: false });
+        return [dir, name, st?.ino, st?.ctimeMs, st?.size];
+      }
+    )
+  );
+  const hash = createHash('sha256');
+  hash.update(
+    JSON.stringify([
+      identity,
+      process.version,
+      localConfig,
+      plan.comparison,
+      plan.paths,
+      plan.selected,
+      git(cwd, 'ls-files', '--stage', '-z'),
+    ])
+  );
+  for (const f of files.sort()) {
+    const st = lstatSync(f, { throwIfNoEntry: false });
+    const value = st?.isSymbolicLink()
+      ? readlinkSync(f)
+      : st?.isFile() && realpathSync(f) === join(cwd, f)
+        ? digest(readFileSync(f))
+        : null;
+    hash.update(JSON.stringify([f, st?.mode, value]));
+  }
+  return { identity, plan, fingerprint: hash.digest('hex') };
+}
+
+const stale = () => blocked('stale', 'Inputs changed. Rerun verification.');
+const key = (stage, suite, work) =>
+  digest(JSON.stringify([stage, suite, work]));
+function history(dir, taskId) {
+  return listState(dir)
+    .filter(name => /^[a-f0-9-]{36}\.json$/.test(name))
+    .map(name => {
+      const r = readState(dir + '/' + name);
+      if (
+        r.schemaVersion !== 1 ||
+        r.runId + '.json' !== name ||
+        r.taskId !== taskId ||
+        !['test-only', 'standard', 'quick'].includes(r.stage) ||
+        !r.identity?.checkout ||
+        ![0, 1, 2, 3].includes(r.exitCode) ||
+        !/^[a-f0-9]{64}$/.test(r.fingerprint) ||
+        !Array.isArray(r.checks) ||
+        !Array.isArray(r.openGates) ||
+        !Number.isFinite(Date.parse(r.finishedAt))
+      )
+        throw Error('Invalid record');
+      return r;
+    })
+    .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
+}
+
+export function verify({
+  stage = 'standard',
+  suite,
+  'generated-for': generatedFor,
+  target = 'test',
+  task = process.env.GROUPI_TASK_ID,
+} = {}) {
+  const startedAt = new Date().toISOString();
+  if (
+    !['quick', 'standard', 'results'].includes(stage) ||
+    (suite !== undefined &&
+      (stage !== 'standard' ||
+        !['affected', 'convex', 'web', 'mobile', 'shared', 'all'].includes(
+          suite
+        ))) ||
+    (task !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(task)) ||
+    !['test', 'main', 'develop'].includes(target)
+  )
+    return createReport({
+      stage: 'verify',
+      checks: [blocked('arguments', 'Review stage, target, task or suite')],
+    });
+  const { identity, plan, fingerprint } = snapshot(target);
+  const taskId =
+    task ??
+    digest(
+      JSON.stringify([identity.checkout, identity.commonDir, identity.branch])
+    ).slice(0, 24);
+  const dir = 'tasks/' + taskId + '/verification';
+  const previous = history(dir, taskId);
+  if (stage === 'results') {
+    const last = previous[0];
+    if (!last)
+      return createReport({
+        taskId,
+        stage,
+        identity,
+        checks: [blocked('missing', 'Run verification first')],
+      });
+    if (
+      last.fingerprint === fingerprint &&
+      last.commandHash ===
+        key(last.stage, last.suite, jobs(last.stage, last.suite, plan))
+    )
+      return last;
+    return createReport({
+      taskId,
+      stage,
+      identity,
+      evidence: last.runId,
+      checks: [...last.checks, stale()],
+    });
+  }
+  if (suite) stage = 'test-only';
+  const work = jobs(stage, suite, plan);
+  const commandHash = key(stage, suite, work);
+  const profiles = [
+    '--backend',
+    ...['shared', 'web', 'mobile']
+      .filter(p => work.some(([id]) => id === 'test:' + p))
+      .map(p => '--' + p),
+  ];
+  const doctor = diagnose(process.cwd(), profiles);
+  const checks = [...doctor.checks, ...plan.checks.filter(c => c.required)];
+  // A matching committed declaration alone cannot establish freshness after a signature change.
+  const unchanged =
+    !!plan.comparison &&
+    !plan.needsGeneration &&
+    !plan.paths.some(p =>
+      /^(convex\.json|convex\/_generated\/|convex\/.*\.[mc][jt]s$|scripts\/convex-codegen)/.test(
+        p
+      )
+    ) &&
+    doctor.checks.find(c => c.id === 'generated-types')?.status ===
+      'unverified';
+  const generationClaimed = generatedFor === fingerprint;
+  const complete = ['api', 'server', 'dataModel'].every(name => {
+    const path = 'convex/_generated/' + name + '.d.ts';
+    return (
+      lstatSync(path, { throwIfNoEntry: false })?.isFile() &&
+      realpathSync(path) === join(process.cwd(), path) &&
+      readFileSync(path, 'utf8').trim()
+    );
+  });
+  const current = complete && unchanged;
+  if (!current)
+    checks.push(
+      blocked(
+        'generation',
+        generationClaimed
+          ? 'Generation was reported manually. Freshness remains unverified until the source and declarations match a reviewed base.'
+          : 'Review target and authorize pnpm generate separately. Run full backend validation with approval. Changed source or declarations remain unverified until they match a reviewed base.'
+      )
+    );
+  const scripts = JSON.parse(readFileSync('package.json')).scripts;
+  if (stage === 'standard')
+    for (const name of [
+      'lint',
+      'type-check',
+      'check:contracts',
+      'format:check',
+    ]) {
+      if (!scripts?.check?.split(' && ').includes('pnpm ' + name))
+        checks.push(
+          blocked('missing:' + name, 'Missing ' + name + ' in pnpm check')
+        );
+    }
+  const prior = previous.find(r => r.commandHash === commandHash);
+  const reusable =
+    prior?.exitCode === 0 &&
+    !prior.openGates.length &&
+    prior.fingerprint === fingerprint &&
+    work.every(([id, ...args]) =>
+      prior.checks.some(
+        c =>
+          c.id === id &&
+          c.status === 'ready' &&
+          JSON.stringify(c.command) === JSON.stringify(['pnpm', ...args])
+      )
+    );
+  let reusedFrom;
+  if (!doctor.exitCode && current) {
+    if (reusable) {
+      reusedFrom = prior.runId;
+      checks.push(...prior.checks.filter(c => c.command));
+    } else checks.push(...work.map(execute));
+  }
+  for (const check of checks) {
+    if (check.status !== 'failed' || !check.attempts) continue;
+    const baseline = previous.find(
+      r =>
+        r.cleanBase &&
+        r.identity.head === identity.base &&
+        !r.openGates.includes('stale') &&
+        r.checks.some(
+          c =>
+            c.id === check.id &&
+            c.status === 'failed' &&
+            JSON.stringify(c.command) === JSON.stringify(check.command) &&
+            c.attempts?.at(-1)?.fingerprint ===
+              check.attempts.at(-1).fingerprint
+        )
+    );
+    if (baseline) {
+      check.baseline = baseline.runId;
+      check.reason += ' also failed on base ' + identity.base;
+    }
+  }
+  try {
+    if (snapshot(target).fingerprint !== fingerprint) checks.push(stale());
+  } catch {
+    checks.push(stale());
+  }
+  const report = createReport({
+    durationMs: Date.now() - Date.parse(startedAt),
+    taskId,
+    stage,
+    suite,
+    target,
+    cleanBase:
+      !!identity.base && identity.base === identity.head && !plan.paths.length,
+    generationClaimed,
+    identity,
+    checks,
+    startedAt,
+    fingerprint,
+    commandHash,
+    reusedFrom,
+    risk: plan.risk,
+    affected: plan.affected,
+    tools: {
+      node: process.version,
+      pnpm: doctor.checks.find(c => c.id === 'pnpm')?.reason,
+    },
+  });
+  writeState(dir + '/' + report.runId + '.json', report);
+  return report;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    const { values } = parseArgs({
+      args: process.argv.slice(3),
+      options: {
+        'generated-for': { type: 'string' },
+        suite: { type: 'string' },
+        target: { type: 'string' },
+        task: { type: 'string' },
+        json: { type: 'boolean' },
+      },
+    });
+    const result = verify({ ...values, stage: process.argv[2] ?? '' });
+    if (!values.json) {
+      console.log(result.stage, result.runId);
+      if (result.reusedFrom)
+        console.log('Reused verification', result.reusedFrom);
+      if (result.exitCode)
+        console.log('Resolve open checks and rerun verification.');
+    }
+    printReport(result);
+  } catch {
+    printReport(
+      createReport({
+        stage: 'verify',
+        checks: [
+          {
+            id: 'internal',
+            status: 'error',
+            reason:
+              'Check arguments, checkout and private verification records',
+          },
+        ],
+      })
+    );
+  }
+}
