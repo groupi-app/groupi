@@ -27,6 +27,29 @@ test('ordinary validation resolves the checkout scripts', () => {
 });
 
 const examples = [
+  ['pnpm runtime:status --json', 'allow'],
+  ['pnpm runtime:status --start', 'review'],
+  ["git commit -m 'fix(ci): update pnpm checks'", 'allow'],
+  ['pnpm worktree:inventory --cached --json', 'allow'],
+  ['pnpm worktree:inventory --online', 'review'],
+  ['git grep pnpm', 'allow'],
+  ["git grep '--open-files-in-pager=pnpm build'", 'review'],
+  ["git grep 'pnpm build'", 'allow'],
+  ["git commit -m 'fix: document pnpm checks'", 'allow'],
+  ['git commit -m "fix: document pnpm checks"', 'allow'],
+  ['git commit -m "fix: $(pnpm build)"', 'review'],
+  ['git grep pnpm ; pnpm build', 'review'],
+  ['git grep pnpm && pnpm build', 'runtime'],
+  ['git grep pnpm & pnpm build', 'review'],
+  ['pnpm doctor --web --json', 'allow'],
+  ['pnpm doctor --pr', 'allow'],
+  ['pnpm doctor --mobile --shared --backend --explain', 'allow'],
+  ['pnpm doctor --all --quiet', 'allow'],
+  ['pnpm changeset:check --json', 'allow'],
+  ['pnpm changeset:check --target test --explain', 'allow'],
+  ['pnpm doctor --online', 'review'],
+  ['pnpm changeset:check --unknown', 'review'],
+  ['pnpm doctor --web && pnpm build', 'runtime'],
   ['pnpm test:run', 'allow'],
   ['pnpm --filter @groupi/web run test:run', 'allow'],
   ['pnpm lint:tokens', 'allow'],
@@ -71,6 +94,7 @@ test('guard blocks unresolved or restricted commands and preserves commit rules'
     );
   }
   assert.equal(hook("git commit -m 'fix: Wrong'"), 'deny');
+  assert.equal(hook("git commit -m 'fix: Wrong pnpm'"), 'deny');
   assert.equal(hook("git commit -m 'fix: correct typo'"), 'allow');
   assert.equal(hook('git status'), 'allow');
 });
