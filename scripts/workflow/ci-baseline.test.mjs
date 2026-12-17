@@ -1,7 +1,10 @@
 import process from 'node:process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { text } from 'node:stream/consumers';
+import { setTimeout as delay } from 'node:timers/promises';
+import { spawn, spawnSync } from 'node:child_process';
 
 const names = [
   'Test SDKs (22, 3.11)',
@@ -97,4 +100,23 @@ test('rejects duplicate evidence across cohorts', () => {
     exitCode: 3,
     error: 'Invalid CI evidence',
   });
+});
+
+test('CI evidence waits for the rest of a delayed pipe before validating', async () => {
+  const child = spawn(process.execPath, [
+    'scripts/workflow/ci-baseline.mjs',
+    '--json',
+  ]);
+  const done = Promise.all([
+    once(child, 'close'),
+    text(child.stdout),
+    text(child.stderr),
+  ]);
+  child.stdin.write('{"before":');
+  await delay(250);
+  if (!child.stdin.destroyed)
+    child.stdin.end(JSON.stringify([run(1, 500)]) + '}');
+  const [[status], output, errors] = await done;
+  assert.equal(status, 0, errors + output);
+  assert.equal(JSON.parse(output).before.seconds.count, 1);
 });

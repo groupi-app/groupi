@@ -1,3 +1,4 @@
+import { text } from 'node:stream/consumers';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { createReport, printReport } from './report.mjs';
@@ -517,7 +518,7 @@ async function run() {
     )
       throw Error('Review is local only');
     const heads = values['pre-push']
-      ? pushedHeads(readFileSync(0, 'utf8'))
+      ? pushedHeads(await text(process.stdin))
       : [{}];
     if (!heads.length) add('push', 'not-applicable', 'Only deleting refs.');
     for (const [index, { head, remote, previous }] of heads.entries()) {

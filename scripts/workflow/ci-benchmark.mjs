@@ -3,7 +3,7 @@ import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { matrix, summarize, stats } from './ci-metrics.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 
 function checkFile(file) {
   assert.match(file, /^[^/\\]+(?:\/[^/\\]+)*\.test\.tsx?$/);
@@ -26,7 +26,7 @@ function plan(weights) {
 }
 
 try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+  const input = JSON.parse(await text(process.stdin));
   const data = input.weights ? plan(input.weights) : compare(input);
   console.log(JSON.stringify({ schemaVersion: 1, exitCode: 0, ...data }));
 } catch {

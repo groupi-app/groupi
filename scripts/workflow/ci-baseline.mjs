@@ -1,11 +1,11 @@
 import console from 'node:console';
 import process from 'node:process';
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 
 import { summarize } from './ci-metrics.mjs';
 
 try {
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+  const input = JSON.parse(await text(process.stdin));
   const ids = new Set();
   for (const run of [...input.before, ...(input.after ?? [])]) {
     if (

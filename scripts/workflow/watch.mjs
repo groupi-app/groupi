@@ -3,7 +3,7 @@ import { managedStatus } from './managed.mjs';
 import process from 'node:process';
 // Manual observation adapter. Normalized input from a supervising parent is
 // evidence only. Never subscribe, poll, execute fork code or grant authority.
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import { createReport, printReport } from './report.mjs';
 import { shaPattern } from './base.mjs';
@@ -240,7 +240,7 @@ export function withCurrentWatch(pr, fn) {
     return fn(s);
   });
 }
-function main() {
+async function main() {
   const action = process.argv[2];
   const { values } = parseArgs({
     args: process.argv.slice(3),
@@ -256,7 +256,7 @@ function main() {
   const raw =
     action === 'status' || process.stdin.isTTY
       ? ''
-      : readFileSync(0, 'utf8').trim();
+      : (await text(process.stdin)).trim();
   const input = raw ? JSON.parse(raw) : null;
   requireValid((!raw && action !== 'observe') || !!input);
   const {
@@ -368,7 +368,7 @@ function main() {
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href)
   try {
-    printReport(main());
+    printReport(await main());
   } catch {
     printReport(
       createReport({
