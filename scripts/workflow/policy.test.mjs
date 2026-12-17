@@ -51,15 +51,18 @@ const examples = [
   ['git grep pnpm ; pnpm build', 'review'],
   ['git grep pnpm && pnpm build', 'runtime'],
   ['git grep pnpm & pnpm build', 'review'],
-  ['pnpm doctor --web --json', 'allow'],
-  ['pnpm doctor --pr', 'allow'],
-  ['pnpm doctor --mobile --shared --backend --explain', 'allow'],
-  ['pnpm doctor --all --quiet', 'allow'],
+  ['pnpm doctor', 'review'],
+  ['pnpm doctor --json', 'review'],
+  ['pnpm run doctor', 'allow'],
+  ['pnpm run doctor --web --json', 'allow'],
+  ['pnpm run doctor --pr', 'allow'],
+  ['pnpm run doctor --mobile --shared --backend --explain', 'allow'],
+  ['pnpm run doctor --all --quiet', 'allow'],
   ['pnpm changeset:check --json', 'allow'],
   ['pnpm changeset:check --target test --explain', 'allow'],
-  ['pnpm doctor --online', 'review'],
+  ['pnpm run doctor --online', 'review'],
   ['pnpm changeset:check --unknown', 'review'],
-  ['pnpm doctor --web && pnpm build', 'runtime'],
+  ['pnpm run doctor --web && pnpm build', 'runtime'],
   ['pnpm test:run', 'allow'],
   ['pnpm --filter @groupi/web run test:run', 'allow'],
   ['pnpm lint:tokens', 'allow'],
@@ -170,7 +173,7 @@ test('unsupported workspaces and generated shell commands need review', () => {
 });
 
 test('doctor remains available without a manager install and errors are structured', () => {
-  assert.equal(hook('pnpm doctor --json'), 'allow');
-  assert.equal(policy('--command', 'pnpm doctor --json').stage, 'policy');
+  assert.equal(hook('pnpm run doctor --json'), 'allow');
+  assert.equal(policy('--command', 'pnpm run doctor --json').stage, 'policy');
   assert.deepEqual(policy('--command', 'pnpm unknown').openGates, ['command']);
 });

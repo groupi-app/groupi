@@ -174,6 +174,8 @@ function classify(command, policy) {
     }
     if (dir === 'convex' && words.join(' ') === '--dir .. generate')
       return script('.', 'generate', visited);
+    // pnpm owns the bare doctor command. Only run invokes our script.
+    if (words[0] === 'doctor') return 'review';
     if (words[0] === 'run') words.shift();
     if (
       words.length > 1 &&
