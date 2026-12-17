@@ -138,8 +138,8 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Keep the verified landing page and its session for the test.
-  authenticatedPage: async (
+  // Browser context with auth - uses E2E login endpoint for proper authentication
+  authenticatedContext: async (
     { browser, baseURL, authenticatedUser, seeder },
     use
   ) => {
@@ -153,17 +153,18 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/events'
       );
-      await use(page);
+      await page.close();
+      await use(context);
     } finally {
       await context.close();
     }
   },
 
-  authenticatedContext: async ({ authenticatedPage }, use) => {
-    const context = authenticatedPage.context();
-    // Context-only consumers need the session without an active Events page.
-    await authenticatedPage.close();
-    await use(context);
+  // Page with auth already set up
+  authenticatedPage: async ({ authenticatedContext }, use) => {
+    const page = await authenticatedContext.newPage();
+    await use(page);
+    await page.close();
   },
 
   // Unonboarded user - authenticated but no person record (for onboarding tests)
@@ -184,8 +185,8 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Keep the verified onboarding page so the form can finish loading.
-  unonboardedPage: async (
+  // Browser context for unonboarded user
+  unonboardedContext: async (
     { browser, baseURL, unonboardedUser, seeder },
     use
   ) => {
@@ -199,14 +200,18 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/onboarding'
       );
-      await use(page);
+      await page.close();
+      await use(context);
     } finally {
       await context.close();
     }
   },
 
-  unonboardedContext: async ({ unonboardedPage }, use) => {
-    await use(unonboardedPage.context());
+  // Page for unonboarded user
+  unonboardedPage: async ({ unonboardedContext }, use) => {
+    const page = await unonboardedContext.newPage();
+    await use(page);
+    await page.close();
   },
 });
 

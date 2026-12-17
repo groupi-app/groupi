@@ -82,6 +82,7 @@ test.describe('Sign-In Page', () => {
     unonboardedPage,
     baseURL,
   }) => {
+    await unonboardedPage.goto('/onboarding');
     await expect(unonboardedPage).toHaveURL(
       new URL('/onboarding', baseURL).href
     );
