@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createReport, printReport } from './report.mjs';
@@ -24,7 +25,7 @@ const local = {
   GIT_ALLOW_PROTOCOL: '',
   GIT_NO_LAZY_FETCH: '1',
 };
-function probe(command, args, cwd, env = local) {
+export function probe(command, args, cwd, env = local) {
   const result = spawnSync(command, args, {
     cwd,
     env,
@@ -36,7 +37,7 @@ function probe(command, args, cwd, env = local) {
     ? result.stdout.replace(/\n$/, '')
     : null;
 }
-function git(cwd, ...args) {
+export function git(cwd, ...args) {
   return probe(
     'git',
     ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args],
@@ -179,6 +180,10 @@ function inspect(row) {
   return {
     ...row,
     pathStatus,
+    statusHash:
+      status === null
+        ? null
+        : createHash('sha256').update(status).digest('hex'),
     dirty: status === null ? null : Boolean(status),
     upstream: upstream || null,
     ahead: counts?.[0] ?? null,
@@ -225,6 +230,7 @@ function pullRequest(row) {
     )
   )
     return;
+  row.repository = repository;
   const data = probe(
     'gh',
     [
@@ -241,7 +247,7 @@ function pullRequest(row) {
       '-f',
       'per_page=100',
       '--jq',
-      'map({number,state,merged_at,merge_commit_sha,head:{ref:.head.ref,sha:.head.sha,repo:{full_name:.head.repo.full_name}},base:{ref:.base.ref,repo:{full_name:.base.repo.full_name}}})',
+      'map({number,state,updated_at,merged_at,merge_commit_sha,head:{ref:.head.ref,sha:.head.sha,repo:{full_name:.head.repo.full_name}},base:{ref:.base.ref,sha:.base.sha,repo:{full_name:.base.repo.full_name}}})',
     ],
     row.checkout,
     { ...process.env, GH_PROMPT_DISABLED: '1' }
@@ -265,6 +271,14 @@ function pullRequest(row) {
     if (matches.length !== 1) return;
     const pr = matches[0];
     row.pr = pr.number;
+    row.baseSha = /^[a-f0-9]{40}$/.test(pr.base.sha) ? pr.base.sha : null;
+    row.prUpdatedAt = Number.isFinite(Date.parse(pr.updated_at))
+      ? new Date(pr.updated_at).toISOString()
+      : null;
+    row.multiplePRs = prs.length !== 1;
+    row.mergedAt = Number.isFinite(Date.parse(pr.merged_at))
+      ? new Date(pr.merged_at).toISOString()
+      : null;
     if (pr.state === 'open') {
       row.prStatus = 'open';
       row.flags.push('Open PR');
@@ -421,6 +435,50 @@ function associations(rows) {
           .at(-1) ?? null);
   }
 }
+// Plans never consume or publish the display cache.
+export function inspectTarget(id, online) {
+  const identity = {
+    host: hostname(),
+    checkout: canonical(git(process.cwd(), 'rev-parse', '--show-toplevel')),
+    commonDir: common(process.cwd()),
+  };
+  if (!identity.checkout || !identity.commonDir) throw Error();
+  const selected = registrations(identity).filter(r => r.id === id);
+  if (selected.length !== 1) throw Error();
+  const row = inspect(selected[0]);
+  associations([row]);
+  row.pinned = pins()?.has(id) ?? null;
+  if (online) pullRequest(row);
+  if (row.prStatus === 'none') {
+    // A cached remote-tracking ref cannot prove a no-PR branch is published.
+    const remoteSha = branch =>
+      probe(
+        'gh',
+        [
+          'api',
+          '--hostname',
+          'github.com',
+          'repos/' +
+            row.repository +
+            '/git/ref/heads/' +
+            branch.split('/').map(encodeURIComponent).join('/'),
+          '--jq',
+          '.object.sha',
+        ],
+        row.checkout,
+        { ...process.env, GH_PROMPT_DISABLED: '1' }
+      );
+    if (!row.target || remoteSha(row.branch) !== row.head)
+      row.prStatus = 'unknown';
+    else {
+      const base = remoteSha(row.target);
+      if (/^[a-f0-9]{40}$/.test(base)) row.baseSha = base;
+      else row.prStatus = 'unknown';
+    }
+  }
+  return row;
+}
+
 function inventory() {
   const args = process.argv.slice(2);
   const selected = args.indexOf('--selected');
@@ -542,42 +600,43 @@ function inventory() {
     ],
   });
 }
-try {
-  const report = inventory();
-  if (!process.argv.includes('--json'))
-    for (const row of report.worktrees)
-      console.log(
-        row.id,
-        JSON.stringify(row.checkout),
-        row.branch ?? 'detached',
-        row.flags.join(', '),
-        row.observedAt,
-        JSON.stringify({
-          cached: report.cached,
-          dirty: row.dirty,
-          pinned: row.pinned,
-          unpublished: row.unpublished,
-          hooks: row.hooks,
-          dependencies: row.dependencies,
-          pr: row.prStatus,
-          sessions: row.sessions,
-          tasks: row.tasks,
-          unknown: row.unknownSources,
-        })
-      );
-  printReport(report);
-} catch {
-  printReport(
-    createReport({
-      stage: 'inventory',
-      checks: [
-        {
-          id: 'inventory',
-          status: 'blocked',
-          required: true,
-          reason: 'Check options and Git registrations',
-        },
-      ],
-    })
-  );
-}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  try {
+    const report = inventory();
+    if (!process.argv.includes('--json'))
+      for (const row of report.worktrees)
+        console.log(
+          row.id,
+          JSON.stringify(row.checkout),
+          row.branch ?? 'detached',
+          row.flags.join(', '),
+          row.observedAt,
+          JSON.stringify({
+            cached: report.cached,
+            dirty: row.dirty,
+            pinned: row.pinned,
+            unpublished: row.unpublished,
+            hooks: row.hooks,
+            dependencies: row.dependencies,
+            pr: row.prStatus,
+            sessions: row.sessions,
+            tasks: row.tasks,
+            unknown: row.unknownSources,
+          })
+        );
+    printReport(report);
+  } catch {
+    printReport(
+      createReport({
+        stage: 'inventory',
+        checks: [
+          {
+            id: 'inventory',
+            status: 'blocked',
+            required: true,
+            reason: 'Check options and Git registrations',
+          },
+        ],
+      })
+    );
+  }

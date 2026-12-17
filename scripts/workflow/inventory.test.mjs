@@ -21,7 +21,12 @@ function fixture(t) {
   const cwd = join(root, 'repo'),
     linked = join(root, 'linked path'),
     state = join(root, '.local/state/groupi');
-  const env = { HOME: root, PATH: join(root, 'bin'), GIT_CONFIG_NOSYSTEM: '1' };
+  const env = {
+    GIT_COMMITTER_DATE: '2001-01-01T00:00:00Z',
+    HOME: root,
+    PATH: join(root, 'bin'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
   mkdirSync(env.PATH);
   mkdirSync(cwd);
   symlinkSync(
@@ -213,4 +218,133 @@ test('declines a state location inside a registered checkout', t => {
   const report = run();
   assert.equal(report.indexStatus, 'unavailable');
   assert.throws(() => statSync(join(linked, 'groupi')), { code: 'ENOENT' });
+});
+
+function proposal(f, id, ...args) {
+  const result = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, 'plan.mjs'), '--json', '--id', id, ...args],
+    { cwd: f.cwd, env: f.env, encoding: 'utf8' }
+  );
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.doesNotMatch(
+    result.stdout,
+    /secret-value|private-message|\.env\.private/
+  );
+  return JSON.parse(result.stdout);
+}
+test('proposal refreshes the selected registration and protects ignored secrets without exposing names or content', t => {
+  const f = fixture(t);
+  const [main, topic] = f.run().worktrees;
+  writeFileSync(join(f.cwd, '.git/info/exclude'), '.env*\n');
+  writeFileSync(join(f.linked, '.env.private'), 'secret-value');
+  const plan = proposal(f, topic.id);
+  assert.equal(plan.identity.checkout, f.linked);
+  assert.equal(plan.authorized, false);
+  assert.equal(plan.review, 'protected');
+  assert.deepEqual(plan.ignored.categories, ['environment']);
+  assert.equal(plan.size.bytes, null);
+  assert.match(plan.statusFingerprint, /^[0-9a-f]{64}$/);
+  assert.ok(proposal(f, main.id).risks.includes('primary'));
+  writeFileSync(join(f.linked, 'new'), 'private-message');
+  const changed = proposal(f, topic.id, '--size');
+  assert.ok(changed.risks.includes('dirty'));
+  assert.notEqual(changed.statusFingerprint, plan.statusFingerprint);
+  assert.ok(changed.size.bytes > 0);
+  renameSync(f.linked, f.linked + ' moved');
+  assert.equal(proposal(f, topic.id).review, 'inspect missing registration');
+});
+test('suggests review only for confirmed inactivity, published revisions and matching GitHub evidence', t => {
+  const f = fixture(t);
+  const { git, env, state, run } = f;
+  const topic = run().worktrees[1];
+  git('remote', 'add', 'origin', 'git@github.com:groupi-app/groupi.git');
+  git('update-ref', 'refs/remotes/origin/topic', topic.head);
+  const repo = { full_name: 'groupi-app/groupi' };
+  const old = days => new Date(Date.now() - days * 86400000).toISOString();
+  const pr = {
+    number: 55,
+    state: 'closed',
+    head: { ref: 'topic', sha: topic.head, repo },
+    base: { ref: 'test', repo, sha: 'b'.repeat(40) },
+    merged_at: old(70),
+    updated_at: old(69),
+    merge_commit_sha: 'a'.repeat(40),
+  };
+  const fake = (name, body) =>
+    writeFileSync(join(env.PATH, name), '#!/bin/sh\n' + body, { mode: 0o700 });
+  fake(
+    'rex',
+    `case "$1" in
+ whoami) echo '{"host_id":"local"}';;
+ session) echo '{"sessions":[]}';;
+ esac`
+  );
+  fake('lsof', `printf 'p42\\0\\nfcwd\\0n/\\0\\n'`);
+  const dir = join(state, 'tasks', 'old');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let remoteHead = topic.head;
+  function preview(days, prs = [pr], status = 'completed') {
+    fake(
+      'gh',
+      `case "$*" in
+ *git/ref/heads/topic*) echo '${remoteHead}';;
+ *git/ref/heads/test*) echo '${pr.base.sha}';;
+ *) echo '${JSON.stringify(prs)}';;
+ esac`
+    );
+    writeFileSync(
+      join(dir, 'association.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        taskId: 'old',
+        checkoutId: topic.id,
+        head: topic.head,
+        branch: 'topic',
+        status,
+        target: 'test',
+        updatedAt: old(days),
+      }),
+      { mode: 0o600 }
+    );
+    return proposal(f, topic.id, '--online');
+  }
+  assert.equal(preview(6).review, 'protected');
+  assert.equal(preview(8).review, 'review merged work');
+  assert.equal(
+    preview(70, [{ ...pr, base: { ...pr.base, ref: 'main' } }]).review,
+    'protected'
+  );
+  assert.equal(
+    preview(70, [{ ...pr, head: { ...pr.head, sha: 'd'.repeat(40) } }]).review,
+    'protected'
+  );
+  const closed = [{ ...pr, merged_at: null }];
+  assert.equal(preview(29, closed).review, 'protected');
+  assert.match(preview(31, closed).review, /unmerged.*loss/);
+  assert.equal(preview(59, []).review, 'protected');
+  assert.match(preview(61, []).review, /ownership/);
+  remoteHead = 'f'.repeat(40);
+  assert.equal(preview(61, []).review, 'protected');
+  assert.equal(preview(61, [], 'waiting').review, 'protected');
+  fake('lsof', `printf 'p42\\0\\nfcwd\\0n${f.linked}\\0\\n'`);
+  assert.equal(preview(70).review, 'protected');
+  fake('lsof', 'exit 1');
+  assert.equal(preview(70).operation, null);
+  fake('lsof', `printf 'p42\\0\\nfcwd\\0n/\\0\\n'`);
+  assert.deepEqual(preview(70).operation, [
+    'git',
+    'worktree',
+    'remove',
+    '--',
+    f.linked,
+  ]);
+  git('worktree', 'lock', f.linked);
+  assert.ok(preview(70).risks.includes('locked'));
+  writeFileSync(
+    join(state, 'pins.json'),
+    JSON.stringify({ schemaVersion: 1, ids: [topic.id] }),
+    { mode: 0o600 }
+  );
+  assert.ok(preview(70).risks.includes('pinned'));
 });
