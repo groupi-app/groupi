@@ -272,3 +272,105 @@ test('trusted CI selection handles a merge with deleted navigation, SDK edits an
   );
   assert.ok(select('a'.repeat(40)).decisions.every(c => c.status === 'ready'));
 });
+
+function rehearseDocs(t, edit) {
+  const { git, write, commit, check } = fixture(t);
+  const repo = { full_name: 'groupi-app/groupi' };
+  git(
+    'config',
+    'remote.origin.url',
+    'https://github.com/groupi-app/groupi.git'
+  );
+  const guide = 'docs/group-polls.md';
+  write(guide, '# Polls\n');
+  const base = commit();
+  edit({ guide, write, git });
+  const head = commit();
+  git('checkout', '-q', '--detach', base);
+  git('merge', '--no-ff', '-qm', 'merge', head);
+  const tested = git('rev-parse', 'HEAD');
+  write(
+    'event.json',
+    JSON.stringify({
+      number: 42,
+      repository: repo,
+      pull_request: {
+        number: 42,
+        merge_commit_sha: tested,
+        base: { repo, ref: 'test', sha: base },
+        head: { repo, ref: 'feature', sha: head },
+      },
+    })
+  );
+  write(guide, '# Uncommitted\n');
+  return check(
+    [],
+    {
+      BASE: base,
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_ACTIONS: 'true',
+      GITHUB_REPOSITORY: repo.full_name,
+      GITHUB_REF: 'refs/pull/42/merge',
+      GITHUB_SHA: tested,
+      GITHUB_EVENT_PATH: 'event.json',
+    },
+    fileURLToPath(new URL('./ci-docs.mjs', import.meta.url))
+  );
+}
+
+test('reviewed prose is only a rehearsal candidate with full verification required', t => {
+  const report = rehearseDocs(t, ({ write, guide }) =>
+    write(guide, '# New polls\n\nMembers vote.\n')
+  );
+  assert.equal(report.candidate, true);
+  assert.equal(report.fullVerificationRequired, true);
+  assert.equal(report.exitCode, 0);
+});
+
+test('portal inputs, configuration, deletions and executable modes retain full coverage', async t => {
+  for (const [name, edit] of Object.entries({
+    portal: ({ write }) =>
+      write('docs/adr/0007-optional-convex-sdk-subscriptions.md', '# SDK\n'),
+    mixed: ({ write, guide }) => {
+      write(guide, '# Poll\n');
+      write('turbo.json', '{}');
+    },
+    deletion: ({ git, guide }) => git('rm', guide),
+    executable: ({ git, guide }) => {
+      git('config', 'core.fileMode', 'false');
+      git('update-index', '--chmod=+x', guide);
+    },
+  }))
+    await t.test(name, t => {
+      const report = rehearseDocs(t, edit);
+      assert.equal(report.candidate, false);
+      assert.equal(report.checks[0].status, 'not-applicable');
+    });
+});
+
+test('integrity rejects malformed prose and unsupported Markdown even with a clean working copy', async t => {
+  for (const [name, body] of Object.entries({
+    conflict: '# Polls\n<<<<<<< HEAD\n',
+    missingTitle: 'Untitled\n',
+    code: '# Polls\n~~~sh\nexit\n~~~\n',
+    html: '# Polls\n<script>alert()</script>\n',
+    link: '# Polls\n[missing](bad.md)\n',
+  }))
+    await t.test(name, t => {
+      const report = rehearseDocs(t, ({ write, guide }) => write(guide, body));
+      assert.equal(report.candidate, false);
+      assert.equal(report.exitCode, 1);
+    });
+});
+
+test('missing runner evidence blocks a documentation rehearsal', t => {
+  const { check } = fixture(t);
+  const report = check(
+    [],
+    {},
+    fileURLToPath(new URL('./ci-docs.mjs', import.meta.url))
+  );
+  assert.equal(report.exitCode, 2);
+  assert.equal(report.candidate, false);
+  assert.equal(report.fullVerificationRequired, true);
+});

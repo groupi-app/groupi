@@ -128,3 +128,42 @@ test('planner crash still publishes every group and blocks the summary', t => {
     assert.ok(markdown.includes(id + ' | unknown | unknown'));
   assert.ok(markdown.includes('Rollout blocked'));
 });
+
+test('rollback to all groups rejects stalled and stale evidence until the current revision succeeds', () => {
+  function full(plan) {
+    for (const group of plan.decisions)
+      Object.assign(group, {
+        status: 'ready',
+        reason: 'Repository-wide coverage',
+      });
+  }
+  assert.deepEqual(
+    summary((_, needs) => (needs['test-mobile'].result = 'failure'))
+      .hiddenFailures,
+    ['test-mobile']
+  );
+  assert.equal(
+    summary((plan, needs) => {
+      full(plan);
+      needs['test-mobile'].result = 'skipped';
+    }).exitCode,
+    1
+  );
+  assert.equal(
+    summary((plan, needs) => {
+      full(plan);
+      delete needs['test-mobile'];
+    }).exitCode,
+    1
+  );
+  assert.equal(
+    summary(plan => {
+      full(plan);
+      plan.tested = base;
+    }).exitCode,
+    1
+  );
+  const current = summary(full);
+  assert.equal(current.exitCode, 0);
+  assert.equal(current.checks.filter(c => c.proposal === 'run').length, 9);
+});
