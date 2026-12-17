@@ -77,6 +77,8 @@ process.exit(${scenario === 'failed build' ? 1 : 0});
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         VERCEL_ENV: 'preview',
+        VERCEL_PROJECT_ID: 'prj_test',
+        VERCEL_DEPLOYMENT_ID: 'dpl_test',
         VERCEL_GIT_COMMIT_REF: 'test',
         VERCEL_GIT_COMMIT_SHA:
           scenario === 'wrong revision' ? '0'.repeat(40) : sha,
@@ -92,6 +94,8 @@ process.exit(${scenario === 'failed build' ? 1 : 0});
       const metadata = JSON.parse(readFileSync(join(cwd, output), 'utf8'));
       assert.equal(metadata.commit, sha);
       assert.equal(metadata.fingerprint, tree);
+      assert.equal(metadata.projectId, 'prj_test');
+      assert.equal(metadata.deploymentId, 'dpl_test');
     } else {
       assert.equal(result.status, 1, result.stderr);
       assert.equal(existsSync(join(cwd, output)), false);
