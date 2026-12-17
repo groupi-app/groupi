@@ -1,0 +1,66 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Doctor",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" doctor"
+    },
+    {
+      "name": "Initialize",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" initialize"
+    },
+    {
+      "name": "Repair (preview first)",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" repair"
+    },
+    {
+      "name": "Quick",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" quick"
+    },
+    {
+      "name": "Standard",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" standard"
+    },
+    {
+      "name": "PR readiness (offline)",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" pr"
+    },
+    {
+      "name": "Results",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" results"
+    },
+    {
+      "name": "Convex \u00b7 Focused",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" convex"
+    },
+    {
+      "name": "Web \u00b7 Focused",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" web"
+    },
+    {
+      "name": "Mobile \u00b7 Focused",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" mobile"
+    },
+    {
+      "name": "Shared \u00b7 Focused",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" shared"
+    },
+    {
+      "name": "All \u00b7 Focused",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" all"
+    },
+    {
+      "name": "Runtime status",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" runtime"
+    },
+    {
+      "name": "Branch check",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" branch"
+    },
+    {
+      "name": "Changeset check",
+      "command": "node \"${GROUPI_TRUSTED:?Set GROUPI_TRUSTED to the reviewed tooling root}/scripts/workflow/t3.mjs\" changeset"
+    }
+  ]
+}
