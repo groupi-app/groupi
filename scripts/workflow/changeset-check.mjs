@@ -46,7 +46,20 @@ function withoutScripts(content) {
   return manifest;
 }
 
-function compare(cwd, comparison) {
+function versionOnly(before, after) {
+  const { version: old, ...a } = JSON.parse(before);
+  const { version: next, ...b } = JSON.parse(after);
+  if (
+    !isDeepStrictEqual(a, b) ||
+    ![old, next].every(v => /^\d+\.\d+\.\d+$/.test(v))
+  )
+    return false;
+  const previous = old.split('.').map(Number);
+  const delta = next.split('.').map((value, i) => Number(value) - previous[i]);
+  return delta.find(n => n !== 0) > 0;
+}
+
+function compare(cwd, comparison, localReview, pr) {
   const { mergeBase, base, head, workingTree } = comparison;
   const revisions = workingTree ? [mergeBase] : [mergeBase, head];
   const paths = (...args) =>
@@ -59,12 +72,15 @@ function compare(cwd, comparison) {
     ? paths('ls-files', '--others', '--exclude-standard', '-z')
     : [];
   const changed = new Set([...diff('--no-renames'), ...extra]);
-  const read = file => {
-    if (!workingTree) return git(cwd, 'show', head + ':' + file);
+  const realpathChecked = file => {
     const path = join(cwd, file);
     if (realpathSync(path) !== path || !lstatSync(path).isFile())
       throw Error('Expected ordinary file');
-    return readFileSync(path, 'utf8');
+    return path;
+  };
+  const read = file => {
+    if (!workingTree) return git(cwd, 'show', head + ':' + file);
+    return readFileSync(realpathChecked(file), 'utf8');
   };
   const packages = new Map();
   for (const file of paths(
@@ -82,6 +98,32 @@ function compare(cwd, comparison) {
   const affected = new Set(),
     exemptions = [],
     unknown = [];
+  const material = Object.create(null);
+  const prior = new Map(
+    localReview
+      ? paths('ls-tree', '-rz', mergeBase, '--', 'convex', 'packages').map(
+          row => [row.slice(row.indexOf('\t') + 1), row.split('\t')[0]]
+        )
+      : []
+  );
+  const consumed = [];
+  if (
+    pr?.user?.type === 'Bot' &&
+    pr.user.login === 'github-actions[bot]' &&
+    pr.base.ref === 'main' &&
+    pr.head.ref === 'changeset-release/main' &&
+    pr.head.repo.full_name === pr.base.repo.full_name
+  ) {
+    for (const file of diff('--no-renames', '--diff-filter=D').filter(f =>
+      notePath.test(f)
+    )) {
+      const note = parseNote(
+        git(cwd, 'show', mergeBase + ':' + file),
+        new Set(packages.values())
+      );
+      consumed.push({ file, ...note });
+    }
+  }
   for (const file of changed) {
     if (notePath.test(file)) continue;
     if (
@@ -96,8 +138,33 @@ function compare(cwd, comparison) {
       continue;
     }
     const pkg = packages.get(file.match(/^(convex|packages\/[^/]+)\//)?.[1]);
-    if (pkg) affected.add(pkg);
-    else unknown.push(file);
+    if (
+      pkg &&
+      file.endsWith('/package.json') &&
+      packages.get(dirname(file)) === pkg &&
+      consumed.some(note => Object.hasOwn(note.releases, pkg)) &&
+      versionOnly(git(cwd, 'show', mergeBase + ':' + file), read(file))
+    ) {
+      exemptions.push(file);
+      continue;
+    }
+    if (pkg) {
+      affected.add(pkg);
+      if (localReview) {
+        const stat = lstatSync(join(cwd, file), { throwIfNoEntry: false });
+        const digest = stat
+          ? createHash('sha256')
+              .update(readFileSync(realpathChecked(file)))
+              .digest('hex')
+          : null;
+        (material[pkg] ??= []).push([
+          file,
+          prior.get(file),
+          stat?.mode,
+          digest,
+        ]);
+      }
+    } else unknown.push(file);
   }
   // Git rename detection does not consider untracked files or copies
   // introduced independently on the destination after the branch diverged.
@@ -134,9 +201,31 @@ function compare(cwd, comparison) {
   );
   return {
     ...comparison,
+    linked:
+      changed.has('.changeset/config.json') ||
+      paths('ls-tree', '--name-only', head, '--', '.changeset/config.json')
+        .length
+        ? (JSON.parse(read('.changeset/config.json')).linked ?? [])
+        : [],
+    material: localReview
+      ? Object.fromEntries(
+          Object.entries(material).map(([pkg, items]) => [
+            pkg,
+            createHash('sha256')
+              .update(JSON.stringify(items.sort()))
+              .digest('hex'),
+          ])
+        )
+      : undefined,
     affected: [...affected],
     mixed: affected.size > 0 && exemptions.length + unknown.length > 0,
     exemptions,
+    consumed,
+    exemptionReason: consumed.length
+      ? 'Release automation consumed existing notes. Only matching version changes are exempt.'
+      : exemptions.length
+        ? 'Docs, tests, tooling or generated output with no independent product impact expected.'
+        : null,
     unknown,
     notes,
     missing,
@@ -160,10 +249,10 @@ function pushedHeads(input) {
   return heads;
 }
 
-function run() {
+async function run() {
   const checks = [],
     comparisons = [];
-  let identity;
+  let identity, batch, remind;
   const add = (
     id,
     status,
@@ -183,6 +272,9 @@ function run() {
     const { values } = parseArgs({
       options: {
         target: { type: 'string' },
+        proposals: { type: 'string' },
+        remind: { type: 'boolean' },
+        'record-confirmation': { type: 'string' },
         final: { type: 'boolean' },
         json: { type: 'boolean' },
         'pre-push': { type: 'boolean' },
@@ -206,7 +298,24 @@ function run() {
       branch: git(cwd, 'branch', '--show-current').trim() || null,
       head: git(cwd, 'rev-parse', 'HEAD').trim(),
     };
+    if (
+      [
+        values.final,
+        values['pre-push'],
+        values.remind,
+        values.proposals !== undefined,
+      ].filter(Boolean).length > 1
+    )
+      throw Error('Incompatible comparison modes');
     const pr = eventPR();
+    if (pr && values['pre-push']) throw Error('Cannot mix PR and push input');
+    if (values['record-confirmation'] !== undefined && !values.proposals)
+      throw Error('Specify proposals for confirmation');
+    if (
+      (values.proposals || values.remind) &&
+      (pr || values['pre-push'] || values.final || process.env.CI)
+    )
+      throw Error('Review is local only');
     const heads = values['pre-push']
       ? pushedHeads(readFileSync(0, 'utf8'))
       : [{}];
@@ -215,7 +324,12 @@ function run() {
       const id = remote ? 'push-' + index : 'preview';
       try {
         const base = resolveBase({ cwd, ...values, pr, head });
-        const result = compare(cwd, base);
+        const result = compare(
+          cwd,
+          base,
+          values.proposals || values.remind,
+          pr
+        );
         comparisons.push({ ...result, remote });
         const { unknown, missing, notes, affected, mixed } = result;
         add(
@@ -265,8 +379,26 @@ function run() {
           add(
             id + '-coverage',
             'not-applicable',
-            'No product changes detected. Only docs, tests, tooling, generated files or notes.'
+            result.exemptionReason ??
+              'No product changes detected. Only docs, tests, tooling, generated files or notes.'
           );
+        if (values.remind) {
+          const { reminder } = await import('./changeset-review.mjs');
+          remind = reminder(identity, result);
+        }
+        if (values.proposals) {
+          try {
+            const { review } = await import('./changeset-review.mjs');
+            batch = review(identity, result, values);
+            add(
+              'review',
+              'warning',
+              JSON.stringify(batch) + ' — Confirm before creating any notes.'
+            );
+          } catch (error) {
+            add('review', 'blocked', error.message);
+          }
+        }
       } catch (error) {
         add(
           id,
@@ -284,6 +416,13 @@ function run() {
       'Check Git checkout and command arguments.'
     );
   }
-  return createReport({ stage: 'changeset', identity, checks, comparisons });
+  return createReport({
+    stage: 'changeset',
+    identity,
+    checks,
+    comparisons,
+    batch,
+    remind,
+  });
 }
-printReport(run());
+printReport(await run());

@@ -16,6 +16,7 @@
   "validation": [
     "node scripts/workflow/doctor.mjs",
     "node scripts/workflow/inventory.mjs",
+    "node scripts/workflow/runtime.mjs status",
     "node scripts/workflow/changeset-check.mjs",
     "eslint .",
     "tsc --noEmit",

@@ -9,6 +9,7 @@
 #
 # The check compares against origin/main to detect new changes.
 
+legacy_check() (
 # Skip if SKIP_CHANGESET environment variable is set
 if [ "$SKIP_CHANGESET" = "1" ]; then
   echo "⏭️  Changeset check skipped (SKIP_CHANGESET=1)"
@@ -79,3 +80,12 @@ fi
 
 echo "✅ Changeset found, proceeding with push"
 exit 0
+)
+legacy=0
+legacy_check </dev/null || legacy=$?
+advisory=0
+node "$(dirname "$0")/../scripts/workflow/changeset-check.mjs" --pre-push --json || advisory=$?
+if [ "$legacy" != "$advisory" ]; then
+  echo "Changeset discrepancy: existing=$legacy advisory=$advisory. Review each pushed ref."
+fi
+exit "$legacy"
