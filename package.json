@@ -6,6 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@10.12.1",
   "scripts": {
+    "doctor": "node scripts/workflow/doctor.mjs",
     "dev": "turbo dev --filter=@groupi/web --filter=@groupi/convex",
     "dev:web": "turbo dev --filter=@groupi/web",
     "dev:convex": "turbo dev --filter=@groupi/convex",
