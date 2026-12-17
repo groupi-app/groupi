@@ -9,12 +9,24 @@ function git(...args) {
   }).trim();
 }
 
-export function stagingSource(commit) {
+export function stagingSource(commit, { afterWebBuild = false } = {}) {
   if (!/^[a-f0-9]{40}$/.test(commit) || git('rev-parse', 'HEAD') !== commit)
     throw new Error(
       'The staging source revision must match the exact checkout'
     );
-  if (git('status', '--porcelain', '--untracked-files=normal'))
+  const generatedWebFiles = [
+    ':(exclude)packages/web/lib/_generated-changelog.ts',
+    ':(exclude)packages/web/styles/_generated-tokens.css',
+  ];
+  if (
+    git(
+      'status',
+      '--porcelain',
+      '--untracked-files=normal',
+      '--',
+      ...(afterWebBuild ? generatedWebFiles : [])
+    )
+  )
     throw new Error('Staging source requires a clean checkout');
   return { commit, fingerprint: git('rev-parse', 'HEAD^{tree}') };
 }

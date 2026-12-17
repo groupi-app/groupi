@@ -47,8 +47,11 @@ test('switches between synthetic accounts and signs out', async ({
   authenticatedUser,
   unonboardedUser,
   seeder,
-  signInPage,
 }, testInfo) => {
+  // Two fixture sign-ins, onboarding, account switching, and sign-out share
+  // this budget with the final return to the sign-in form.
+  testInfo.setTimeout(90_000);
+
   const phase = (description: string) =>
     testInfo.annotations.push({ type: 'suite-phase', description });
   phase('setup');
@@ -125,6 +128,15 @@ test('switches between synthetic accounts and signs out', async ({
   expect(session.ok()).toBe(true);
   expect((await session.json())?.user ?? null).toBeNull();
   phase('account-return-to-sign-in');
-  await signInPage.goto();
-  await expect(signInPage.emailInput).toBeVisible();
+  await page
+    .locator('section')
+    .filter({
+      has: page.getByRole('heading', {
+        name: 'Spend less time planning and more time',
+      }),
+    })
+    .getByRole('link', { name: 'Sign In', exact: true })
+    .click();
+  await expect(page).toHaveURL(new URL('/sign-in', baseURL).href);
+  await expect(page.getByLabel('Email or username')).toBeVisible();
 });
