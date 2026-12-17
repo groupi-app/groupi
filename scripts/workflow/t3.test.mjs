@@ -164,3 +164,42 @@ test('A stale terminal Git override cannot redirect the selected action', t => {
   assert.match(result.stderr, /Git environment/);
   assert.ok(!result.stdout.includes(main));
 });
+
+test('Manual handoff retries require explicit selection and propagate missing or recovered state without Rex', t => {
+  const { main, linked, head, run } = pilot(t);
+  const task = 'pilot';
+  const command = 'node scripts/workflow/t3.mjs handoff';
+  const select = path =>
+    path + '\n' + (path === main ? 'test' : 'task') + ' ' + head(path) + '\n';
+  assert.equal(run(command, select(linked)).status, 2);
+  const missing = run(command, select(linked) + task + '\n');
+  assert.equal(missing.status, 2);
+  assert.match(missing.stdout, /\[blocked\] handoff/);
+  const remote = run(
+    'git remote add origin https://github.com/groupi-app/groupi.git'
+  );
+  assert.equal(remote.status, 0, remote.stderr);
+  const saved = run(
+    'cd "$GROUPI_TRUSTED/../task" && node "$GROUPI_TRUSTED/scripts/workflow/handoff.mjs" update --task pilot --json',
+    JSON.stringify({
+      owner: 'lead',
+      issue: 557,
+      pr: null,
+      target: 'test',
+      status: 'active',
+      objective: 'Recover task',
+      decisions: [],
+      acceptance: ['Retry'],
+      blockers: [],
+      nextAction: 'Review pilot',
+      assignments: [],
+      approvals: [],
+    })
+  );
+  assert.equal(saved.status, 0, saved.stdout);
+  for (const path of [linked, main, linked]) {
+    const result = run(command, select(path) + task + '\n');
+    assert.equal(result.status, path === linked ? 0 : 2, result.stdout);
+    assert.equal(result.stdout.includes('Review pilot'), path === linked);
+  }
+});
