@@ -81,6 +81,7 @@
       --color-popover: hsl(0, 0%, 100%);
       --color-popover-foreground: hsl(222.2, 47.4%, 11.2%);
       --color-muted: hsl(210, 40%, 96.1%);
+      --color-sunken-foreground: var(--color-muted-foreground);
       --color-muted-foreground: hsl(215.4, 16.3%, 46.9%);
 
       /* Surfaces */
@@ -178,6 +179,7 @@
       --color-popover: hsl(270, 35%, 15%);
       --color-popover-foreground: hsl(270, 20%, 94%);
       --color-muted: hsl(270, 38%, 13%);
+      --color-sunken-foreground: var(--color-muted-foreground);
       --color-muted-foreground: hsl(270, 15%, 55%);
 
       /* Surfaces */

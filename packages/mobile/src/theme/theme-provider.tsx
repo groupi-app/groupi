@@ -73,7 +73,8 @@ export function tokensToCssVars(
     '--color-popover-foreground': nativeSurfaceForegrounds.popover,
     '--color-muted':
       overrides?.background?.sunken ?? tokens.background.interactive,
-    '--color-muted-foreground': nativeSurfaceForegrounds.muted,
+    '--color-muted-foreground': tokens.text.muted,
+    '--color-sunken-foreground': nativeSurfaceForegrounds.muted,
     '--color-bg-surface':
       overrides?.background?.surface ?? tokens.background.surface,
     '--color-bg-elevated':

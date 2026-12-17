@@ -188,7 +188,7 @@ function GroupIdentity({
             {group.name}
           </Text>
           {role === 'OWNER' || role === 'MODERATOR' ? (
-            <Text className='self-start rounded-badge bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground'>
+            <Text className='self-start rounded-badge bg-muted px-2 py-0.5 text-xs font-medium text-sunken-foreground'>
               {role === 'OWNER' ? 'Owner' : 'Moderator'}
             </Text>
           ) : null}
