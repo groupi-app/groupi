@@ -84,6 +84,10 @@ function webMirror(before, after, previous, markdown, version, notes) {
   )
     return false;
   const changes = [];
+  // The web generator flattens each nonblank continuation into its own
+  // item. Keep note boundaries separately for release coverage.
+  const summaries = [];
+  let current;
   const sections = new Map([
     ['### Major Changes', 'changed'],
     ['### Minor Changes', 'added'],
@@ -93,16 +97,30 @@ function webMirror(before, after, previous, markdown, version, notes) {
     .slice(heading.length + version.length + 4, -tail.length)
     .split('\n')) {
     if (!line.trim()) continue;
-    if (sections.has(line))
+    if (sections.has(line)) {
       changes.push({ type: sections.get(line), items: [] });
-    else if (changes.length && /^(?:- | {2}- )/.test(line))
-      changes
-        .at(-1)
-        .items.push(line.replace(/^- (?:[0-9a-f]{7}: )?/, '').trim());
-    else return false;
+      current = undefined;
+      continue;
+    }
+    if (!changes.length) return false;
+    const bullet = line.match(/^[-*] (.+)/);
+    if (bullet) {
+      current = [];
+      summaries.push(current);
+    } else if (!current || !line.startsWith('  ')) return false;
+    const item = bullet ? bullet[1].replace(/^[0-9a-f]{7}: /, '') : line.trim();
+    current.push(item.trim());
+    changes.at(-1).items.push(item);
   }
-  if (!notes.every(n => changes.some(c => c.items.includes(n.summary))))
-    return false;
+  for (const note of notes) {
+    const lines = note.summary
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+    const index = summaries.findIndex(items => isDeepStrictEqual(items, lines));
+    if (index < 0) return false;
+    summaries.splice(index, 1);
+  }
   const marker = 'export const changelog: ChangelogEntry[] = [\n';
   if (!stamp.test(before) || !stamp.test(after) || !before.includes(marker))
     return false;
