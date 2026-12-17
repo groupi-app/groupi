@@ -38,6 +38,8 @@ const examples = [
   ['pnpm verify:pr --kickoff --issue 533 --target test', 'allow'],
   ['pnpm verify:pr --online --pr 123', 'review'],
   ['pnpm verify:pr --inspect --online', 'review'],
+  ['pnpm digest:preview --explain', 'allow'],
+  ['pnpm digest:preview --send', 'review'],
   ['pnpm watch:plan --pr 533 --json', 'allow'],
   ['pnpm watch:status --pr=533', 'allow'],
   ['pnpm watch:plan --pr 0', 'review'],

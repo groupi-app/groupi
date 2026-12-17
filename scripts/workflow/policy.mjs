@@ -32,6 +32,7 @@ const offlineCommands = new Map([
   ['verify', ['verify.mjs standard', ['--json']]],
   ['verify:pr', ['verify.mjs pr', ['--json', '--inspect', '--kickoff']]],
   ['verify:results', ['verify.mjs results', ['--json']]],
+  ['digest:preview', ['notifications.mjs', reportFlags]],
   ['watch:plan', ['watch.mjs plan', ['--json']]],
   ['watch:status', ['watch.mjs status', ['--json']]],
   ['handoff:show', ['handoff.mjs show', ['--json', '--review']]],

@@ -5,6 +5,7 @@ Use this guide to select a checkout, verify a change and report outstanding acce
 - [Checkout and diagnosis](#checkout-and-diagnosis)
 - [Runtime readiness](#runtime-readiness)
 - [Local verification](#local-verification)
+- [Handoffs and PR watches](#handoffs-and-pr-watches)
 - [Changeset approval](#changeset-approval)
 - [Worktree review](#worktree-review)
 
@@ -54,6 +55,32 @@ node scripts/workflow/verify.mjs results --target test --json
 4. Inspect the latest task report for stage, reuse and stale evidence. Pass the same `--task` ID throughout if overriding the checkout default. Rerun when inputs change. Keep failures reproduced on the base visible.
 
 Report local evidence separately from live CI, deployment and acceptance. Check current branch requirements and the full matrix. The [CI baseline](../ci-baseline.md) describes offline comparison and scheduling rollback. Post-change performance needs comparable live runs.
+
+Use `pnpm verify:pr --kickoff --issue 533 --target test` to identify acceptance scenarios. Substitute the actual issue and target. Run `pnpm verify:pr --target test` for standard offline checks or add `--inspect` to read existing evidence without rerunning them. Live GitHub checks require separate authorization and `--online --pr N`.
+
+## Handoffs and PR watches
+
+Resume with `pnpm handoff:show --task issue-533`. To save a milestone, pass a reviewed JSON record on stdin to `pnpm handoff:update --task issue-533`. Follow the [handoff example](../../scripts/workflow/handoff.test.mjs) and include the latest `milestone.id` as `previousId` after the first update. Keep credentials and raw logs out of records. Recheck approvals before acting.
+
+Use `pnpm watch:plan --pr 123` to preview coverage and `pnpm watch:status --pr 123` for the last saved observation. Replace 123 with the actual PR number. Both commands run offline. Check the native Watch control on the parent T3 thread for live coverage.
+
+For a saved watch with a head revision and events, preview a digest locally. Delivery is simulated.
+
+```sh
+node scripts/workflow/watch.mjs status --pr 123 --json | node scripts/workflow/notifications.mjs --json
+```
+
+For multiple PRs, pass the following JSON on stdin to `pnpm digest:preview`. Populate `reports` with complete watch reports from `--json` and set `at` to the desired UTC time. Set `mobile` to true to simulate mobile delivery.
+
+```json
+{
+  "reports": [],
+  "at": "2026-12-17T15:00:00.000Z",
+  "focus": false,
+  "allowCriticalOvernight": false,
+  "mobile": false
+}
+```
 
 ## Changeset approval
 
