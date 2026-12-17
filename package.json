@@ -54,6 +54,7 @@
     "changeset:add": "changeset add",
     "changeset:version": "changeset version && pnpm mobile:sync-version",
     "changeset:status": "changeset status",
+    "changeset:check": "node scripts/workflow/changeset-check.mjs",
     "commit": "cz",
     "version-packages": "pnpm changeset:version && pnpm generate:changelog",
     "release": "pnpm changeset:version && pnpm generate:changelog && git add -A && git commit -m 'chore(release): version packages'",
