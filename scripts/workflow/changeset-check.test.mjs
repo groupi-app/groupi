@@ -421,3 +421,30 @@ test('only same-repository release automation can consume existing notes in a ve
   head = commit();
   assert.equal(version().exitCode, 1);
 });
+
+test('read-only approvals match the complete reviewed batch and source', t => {
+  const { write, check, commit } = fixture(t);
+  write('packages/web/calendar.ts', 'fix');
+  write(
+    '.git/batch.json',
+    JSON.stringify([
+      {
+        summary: 'Fix calendar editing.',
+        releases: { '@groupi/web': 'patch' },
+      },
+    ])
+  );
+  const args = ['--proposals', '.git/batch.json'];
+  check([...args, '--record-confirmation', check(args).batch.digest]);
+  write(
+    '.changeset/approved.md',
+    '---\n"@groupi/web": patch\n---\nFix calendar editing.'
+  );
+  commit();
+  const inspect = () => check(['--approvals']).comparisons[0].approval;
+  assert.equal(inspect(), 'matched');
+  write('packages/web/calendar.ts', 'other');
+  assert.equal(inspect(), 'unverified');
+  write('packages/web/calendar.ts', 'fix');
+  assert.equal(inspect(), 'matched');
+});

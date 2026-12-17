@@ -40,7 +40,7 @@ function validateChoices(file, comparison) {
   return normalized;
 }
 
-export function review(identity, comparison, options) {
+function batchIdentity(identity, comparison, choices) {
   const { target, material, linked } = comparison;
   const key = hash([
     identity.checkout,
@@ -49,7 +49,7 @@ export function review(identity, comparison, options) {
     target,
   ]);
   const file = 'changesets/' + key + '.json';
-  const choices = validateChoices(options.proposals, comparison);
+
   const ids = choices.map(choice =>
     hash([
       key,
@@ -59,6 +59,32 @@ export function review(identity, comparison, options) {
     ])
   );
   if (new Set(ids).size !== ids.length) throw Error('Duplicate proposal');
+  return { file, ids };
+}
+
+// A matching receipt describes a past review. It never authorizes a write.
+export function approval(identity, comparison) {
+  const { notes, missing, unknown } = comparison;
+  if (missing.length || unknown.length || notes.some(n => n.error))
+    return 'unverified';
+  if (!notes.length) return 'not-applicable';
+  const choices = notes.map(({ summary, releases }) => ({
+    summary,
+    releases: Object.fromEntries(Object.entries(releases).sort()),
+  }));
+  const { file, ids } = batchIdentity(identity, comparison, choices);
+  const saved = readState(file);
+  return saved?.schemaVersion === 1 &&
+    Array.isArray(saved.ids) &&
+    saved.ids.length === ids.length &&
+    ids.every(id => saved.ids.includes(id))
+    ? 'matched'
+    : 'unverified';
+}
+
+export function review(identity, comparison, options) {
+  const choices = validateChoices(options.proposals, comparison);
+  const { file, ids } = batchIdentity(identity, comparison, choices);
   const digest = hash(ids);
   return withLock(file, () => {
     const saved = readState(file);
