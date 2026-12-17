@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 import { createReport, printReport } from './report.mjs';
 
 import { shaPattern } from './base.mjs';
@@ -228,7 +228,7 @@ try {
       explain: { type: 'boolean' },
     },
   });
-  const raw = process.stdin.isTTY ? '' : readFileSync(0, 'utf8').trim();
+  const raw = process.stdin.isTTY ? '' : await text(process.stdin);
   printReport(preview(JSON.parse(raw)));
 } catch {
   printReport(

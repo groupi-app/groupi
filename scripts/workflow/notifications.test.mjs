@@ -186,3 +186,18 @@ test('replaying cumulative watch reports cannot reopen a recovered incident', ()
   });
   assert.equal(result.decisions.filter(d => d.change === 'recovery').length, 1);
 });
+test('accepts a delayed pipe from a watch process', async () => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const child = spawn(process.execPath, [
+    import.meta.dirname + '/notifications.mjs',
+    '--json',
+  ]);
+  let stdout = '';
+  child.stdout.on('data', chunk => (stdout += chunk));
+  const completed = once(child, 'close');
+  const timer = setTimeout(() => child.stdin.end(JSON.stringify(alerts)), 200);
+  const [code] = await completed;
+  clearTimeout(timer);
+  assert.equal(code, 0, stdout);
+});
