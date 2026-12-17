@@ -5,11 +5,11 @@ import { readFileSync } from 'node:fs';
 const workflow = readFileSync('.github/workflows/test.yml', 'utf8');
 
 test('only another update to the same PR supersedes verification', () => {
-  const group = workflow.match(/^  group: (.+)$/m)?.[1];
+  const group = workflow.match(/^ {2}group: (.+)$/m)?.[1];
   assert.ok(group);
   assert.match(
     workflow,
-    /^  cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}$/m
+    /^ {2}cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}$/m
   );
   const key = (id, pr, workflowName = 'suite', repository = 'repo') =>
     group
@@ -36,12 +36,24 @@ test('only another update to the same PR supersedes verification', () => {
 test('nine independent groups feed a strict summary and quality runs portable fixtures', () => {
   const jobs = workflow
     .split('\njobs:\n')[1]
-    .split(/^  (?=[\w-]+:$)/m)
+    .split(/^ {2}(?=[\w-]+:$)/m)
     .filter(Boolean);
   const summary = jobs.pop();
+  const plan = jobs.shift();
+  assert.match(plan, /^plan:/);
+  for (const job of [plan, summary]) {
+    assert.match(job, /contents: read/);
+    assert.match(job, /ref: .*github.event.pull_request.base.sha/);
+    assert.match(job, /persist-credentials: false/);
+    assert.match(job, /trusted\/scripts\/workflow\/ci-shadow.mjs/);
+    assert.match(job, /bootstrap-/);
+  }
+  assert.match(summary, / {8}plan,/);
+  assert.match(summary, /needs.plan.result/);
+  assert.match(summary, /toJSON\(needs\)/);
   assert.equal(jobs.length, 9);
   for (const job of jobs) {
-    assert.doesNotMatch(job, /^    needs:/m);
+    assert.doesNotMatch(job, /^ {4}(?:needs|if):/m);
     const name = job.split(':')[0];
     assert.ok(summary.includes('        ' + name + ','));
     assert.ok(summary.includes('needs.' + name + '.result }}" != "success"'));
