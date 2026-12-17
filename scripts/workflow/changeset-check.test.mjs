@@ -1,3 +1,4 @@
+import process from 'node:process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -10,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 
 const cli = fileURLToPath(new URL('./changeset-check.mjs', import.meta.url));
 const note = "---\n'@groupi/web': patch\n---\nFix calendar editing.";

@@ -1,3 +1,5 @@
+import process from 'node:process';
+import { setTimeout } from 'node:timers';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';

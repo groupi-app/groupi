@@ -93,7 +93,7 @@ export function simulateCleanup({
   failureAt,
   reconciled = false,
 }) {
-  const git = structuredClone(initial);
+  const git = globalThis.structuredClone(initial);
   const commands = [];
   const checks = [];
   const interrupted = git.interrupted;

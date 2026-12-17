@@ -1,7 +1,8 @@
+import process from 'node:process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { manageRuntime } from './runtime.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -104,7 +105,7 @@ test('failed, cancelled or mismatched startup hides URL and retains sanitized ev
       throw Error('private');
     },
     () => {
-      throw new DOMException('private', 'AbortError');
+      throw new globalThis.DOMException('private', 'AbortError');
     },
     () => ({ ready: true }),
     () => ({

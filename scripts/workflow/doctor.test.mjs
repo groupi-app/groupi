@@ -1,3 +1,4 @@
+import process from 'node:process';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import {
@@ -298,8 +299,9 @@ test('authorized preview refresh reports public evidence independently and sanit
     const result = await diagnoseOnline(cwd, args, async (url, options) => {
       calls++;
       assert.equal(options.redirect, 'error');
-      if (!change) throw new DOMException('do-not-emit', 'TimeoutError');
-      return Response.json(
+      if (!change)
+        throw new globalThis.DOMException('do-not-emit', 'TimeoutError');
+      return globalThis.Response.json(
         calls === 1 ? { ...config, ...change } : { status: 'ok' }
       );
     });

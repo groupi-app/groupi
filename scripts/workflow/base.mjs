@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { readFileSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 

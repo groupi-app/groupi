@@ -63,10 +63,13 @@ function fixture(name = 'a') {
     symlink: false,
     primary: false,
   };
-  const current = structuredClone(snapshot);
+  const current = globalThis.structuredClone(snapshot);
   current.plan.observedAt = new Date(now).toISOString();
   current.plan.runId = 'fresh-' + name;
-  const approval = { approved: true, snapshot: structuredClone(snapshot) };
+  const approval = {
+    approved: true,
+    snapshot: globalThis.structuredClone(snapshot),
+  };
   return { snapshot, current, approval };
 }
 
@@ -194,14 +197,14 @@ test('partial failure stops subsequent actions and blocks replay until reconcili
   );
   for (const r of [b, c]) {
     r.snapshot.plan.runId += '-retry';
-    r.approval.snapshot = structuredClone(r.snapshot);
+    r.approval.snapshot = globalThis.structuredClone(r.snapshot);
   }
   // A different proposal ID cannot substitute for a post-failure observation.
   assert.equal(run([b, c], { git: report.git, reconciled: true }).exitCode, 2);
-  const refreshed = structuredClone(report.git);
+  const refreshed = globalThis.structuredClone(report.git);
   for (const [i, r] of [b, c].entries()) {
     r.snapshot.plan.observedAt = new Date(now + 1000).toISOString();
-    r.approval.snapshot = structuredClone(r.snapshot);
+    r.approval.snapshot = globalThis.structuredClone(r.snapshot);
     refreshed.registrations[i].plan.observedAt = new Date(
       now + 2000
     ).toISOString();
@@ -223,7 +226,7 @@ test('reconciling a subset never revives old approvals for skipped targets', () 
   }
   b.snapshot.plan.runId += '-new';
   b.snapshot.plan.observedAt = new Date(now + 1000).toISOString();
-  b.approval.snapshot = structuredClone(b.snapshot);
+  b.approval.snapshot = globalThis.structuredClone(b.snapshot);
   const retry = run([b], { git, reconciled: true, now: now + 2000 });
   assert.equal(retry.exitCode, 0);
   const replay = run([a], { git: retry.git, now: now + 2000 });

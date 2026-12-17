@@ -13,7 +13,7 @@ function validateChoices(file, comparison) {
     if (
       typeof summary !== 'string' ||
       !/[\p{L}]{3}/u.test(summary) ||
-      /[\u0000-\u001f]/.test(summary) ||
+      [...summary].some(char => char.charCodeAt(0) < 32) ||
       /^(fix|update|placeholder|todo|tbd|test|changes?)\W*$/i.test(
         summary.trim()
       )
