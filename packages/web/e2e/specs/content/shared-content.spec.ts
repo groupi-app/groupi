@@ -84,6 +84,8 @@ async function openChoice(
   narrow: boolean,
   phase: (name: string) => void
 ) {
+  // The owner acts sequentially even while another authenticated context is open.
+  await page.bringToFront();
   await page.goto(base);
   const trigger = page
     .getByRole('button', { name: 'New content', exact: true })
@@ -97,13 +99,22 @@ async function openChoice(
       .getByRole('button', { name: 'New content', exact: true })
       .isVisible()
       .catch(() => false);
-    phase(
-      expectedTriggerVisible
-        ? 'shared-chooser-disabled'
-        : anyTriggerVisible
+    if (expectedTriggerVisible) {
+      const visible = await page
+        .evaluate(() => document.visibilityState === 'visible')
+        .catch(() => undefined);
+      if (visible === false) phase('shared-chooser-disabled-background');
+      else if (base.startsWith('/event/'))
+        phase('shared-chooser-disabled-event-layout');
+      else if (narrow) phase('shared-chooser-disabled-group-policies');
+      else phase('shared-chooser-disabled-group-desktop');
+    } else {
+      phase(
+        anyTriggerVisible
           ? 'shared-chooser-layout-changed'
           : 'shared-chooser-disappeared'
-    );
+      );
+    }
     throw error;
   }
   await trigger.click();
