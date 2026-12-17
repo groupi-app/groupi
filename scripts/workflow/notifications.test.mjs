@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from 'node:timers';
 import process from 'node:process';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
