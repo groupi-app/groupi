@@ -6,29 +6,34 @@ owns later production promotion enforcement and merge queue activation.
 
 ## Verified GitHub settings
 
-Read-only inspection of the effective branch rules and ruleset details on
-December 15, 2026 returned the following.
+Read-only inspection on December 16, 2026 confirmed the exact branch
+targets, ruleset parameters and effective rules on both branches.
 
-| Setting                                          | `test`                                                              | `main`                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Active ruleset                                   | [Protect test](https://github.com/groupi-app/groupi/rules/13887664) | [Protect main](https://github.com/groupi-app/groupi/rules/13887660) |
-| PR required                                      | Yes                                                                 | Yes                                                                 |
-| Separate approvals                               | 1, plus extra approval for unattributed changes                     | 0                                                                   |
-| Code owner, named reviewer, latest-push approver | None                                                                | None                                                                |
-| Review conversations required resolved           | No                                                                  | No                                                                  |
-| Effective required status checks                 | None                                                                | None                                                                |
-| Bypass list                                      | Organization admins, always                                         | Organization admins, always                                         |
+| Setting                                                                                   | `test`                                                              | `main`                                                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Active ruleset                                                                            | [Protect test](https://github.com/groupi-app/groupi/rules/13887664) | [Protect main](https://github.com/groupi-app/groupi/rules/13887660) |
+| PR required                                                                               | Yes                                                                 | Yes                                                                 |
+| Separate approvals                                                                        | 0                                                                   | 0                                                                   |
+| Code owner, named reviewer, latest-push approver, extra approval for unattributed changes | None                                                                | None                                                                |
+| Dismiss stale approvals on push                                                           | Yes                                                                 | Yes                                                                 |
+| Resolve review conversations                                                              | Yes                                                                 | Yes                                                                 |
+| Required GitHub Actions checks (app ID 15368)                                             | `Test Summary`                                                      | `Test Summary` and `Check for changeset`                            |
+| Up to date with target branch                                                             | Required                                                            | Required                                                            |
+| Force pushes and deletion                                                                 | Blocked                                                             | Blocked                                                             |
+| Bypass list                                                                               | Empty                                                               | Empty                                                               |
 
-Both legacy branch-protection requests reported that the branch was unprotected.
-Repository auto-merge was disabled. Recent [test PR #500](https://github.com/groupi-app/groupi/pull/500/checks)
-showed passing standard CI, including `Test Summary`, with observation jobs also
-visible. The check-run API identified the source as GitHub Actions (app ID
-15368). [Main PR #467](https://github.com/groupi-app/groupi/pull/467/checks)
-showed successful `Test Summary` and `Check for changeset` jobs. A passing run
-establishes check availability. The effective rules API
-establishes which checks GitHub requires.
+Repository auto-merge was disabled. At head `9ce79409`, [PR #531](https://github.com/groupi-app/groupi/pull/531)
+was open against `test`, GitHub reported `CLEAN`, and the required
+[`Test Summary`](https://github.com/groupi-app/groupi/actions/runs/49929369794/job/153895189110)
+passed. This records GitHub's eligibility readback for that revision. Before
+and after settings snapshots were saved privately.
 
-## Owner rollout
+The rollout used the local policy simulation. A separate protected scratch
+branch rehearsal and production promotion are pending. The hosted evidence
+still needs an observed zero-approval merge and the negative rehearsal cases
+described below.
+
+## Ruleset change and verification procedure
 
 1. Confirm the rollout window, inventory affected open PRs and automation
    identities, and pause merges during the change. Re-read both active rulesets,
@@ -48,9 +53,9 @@ establishes which checks GitHub requires.
    printf '%s\n' "$snapshot"
    ```
 
-2. Rehearse in an explicitly authorized protected non-production target with
-   deployment and release hooks disabled. Apply the settings below there first
-   and collect evidence for the four cases. Confirm any bots follow the PR path.
+2. For future changes, rehearse on an explicitly authorized protected
+   non-production target with deployment and release hooks disabled. Collect
+   the rehearsal evidence below and confirm bots follow the PR path.
 3. In **Settings → Rules → Rulesets**, edit the active rule for each exact branch.
    Keep the PR requirement and stale-approval dismissal. Set approvals to zero,
    clear required reviewers, and turn off code-owner approval, last-push approval

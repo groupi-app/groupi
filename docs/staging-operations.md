@@ -4,7 +4,9 @@
 acceptance for [#501](https://github.com/groupi-app/groupi/issues/501).
 On December 16, 2026, [PR #531](https://github.com/groupi-app/groupi/pull/531)
 was open against `test` at `9ce79409796ab4ed9a73ec627dfc1be0dd3c6335`.
-Read back the actual PR head and hosted evidence before each decision.
+GitHub reported `CLEAN` and the required [`Test Summary`](https://github.com/groupi-app/groupi/actions/runs/49929369794/job/153895189110)
+passed at that revision. Read back the actual PR head and hosted evidence
+before each decision.
 
 The [isolated browser run](https://github.com/groupi-app/groupi/actions/runs/49929369843)
 tested prospective merge `97caa0ee` and passed all 189 Chromium, Firefox and
@@ -105,6 +107,18 @@ Current private evidence needs independent read-only revalidation. Any repair
 requires separate authorization. Keep live Discord, live external email and
 push, physical-device and VoiceOver acceptance deferred.
 
+## Active PR protection
+
+The [ordinary PR protection rules](solo-maintainer-pr-protection.md) are
+active on `test` and `main`. Both require PRs, resolved conversations, an
+up-to-date branch and GitHub Actions `Test Summary`. The `main` ruleset
+also requires `Check for changeset`. Both require zero separate approvals,
+block force pushes and deletions, and have empty bypass lists. Repository
+auto-merge is disabled. Before and after settings snapshots are held
+privately. Hosted rejection cases and a separate protected scratch rehearsal
+remain pending after the local policy simulation. Production promotion
+enforcement remains a separate acceptance milestone.
+
 ## Child evidence at the checkpoint
 
 The short SHAs identify implementation or offline rehearsal evidence. Hosted
@@ -124,7 +138,7 @@ runs are linked where available and their conclusions must be rechecked live.
 | [#511](https://github.com/groupi-app/groupi/issues/511) | `8df8e890`, four-channel capture                                                                | Integrated isolation and scheduled/retry capture on hosted Linux                                                                                         |
 | [#512](https://github.com/groupi-app/groupi/issues/512) | `87a4ef9c`, combined reporting                                                                  | Authoritative hosted results, trusted retention and qualification at zero                                                                                |
 | [#513](https://github.com/groupi-app/groupi/issues/513) | `2d7dec9a`, local policy rehearsal                                                              | Protected real admissions/rejections, ten revisions, owner activation and restoration                                                                    |
-| [#515](https://github.com/groupi-app/groupi/issues/515) | `e65bfd4f`, [reconciliation](staging-reconciliation.md)                                         | Resolve the recorded auth adapter follow-up, verify the final review and confirm landing on `test`                                                       |
+| [#515](https://github.com/groupi-app/groupi/issues/515) | `e65bfd4f`, [reconciliation](staging-reconciliation.md)                                         | Local auth normalization fix `7c32433b` passed focused tests. Verify final CI, hosted create trigger and landing on `test`.                              |
 | [#516](https://github.com/groupi-app/groupi/issues/516) | `54e16645`, [desktop matrix run](https://github.com/groupi-app/groupi/actions/runs/49719000773) | All 189 first-attempt cases passed in the premerge run. Verify final-revision coverage and retained evidence.                                            |
 | [#517](https://github.com/groupi-app/groupi/issues/517) | `b744420d`, Event/Group/guest journeys                                                          | Integrated desktop permission, role and expiry evidence                                                                                                  |
 | [#518](https://github.com/groupi-app/groupi/issues/518) | `664b18be`, multi-session tests                                                                 | Desktop live updates, races, revocation and reconnect evidence                                                                                           |
@@ -137,6 +151,6 @@ runs are linked where available and their conclusions must be rechecked live.
 | [#525](https://github.com/groupi-app/groupi/issues/525) | `c4c187e2`, read-only smoke                                                                     | Three browser results on the actual immutable and alias targets                                                                                          |
 | [#526](https://github.com/groupi-app/groupi/issues/526) | `c9ec84c7`, monitor rehearsal                                                                   | Enabled trusted schedule and observed incident deduplication/recovery                                                                                    |
 | [#527](https://github.com/groupi-app/groupi/issues/527) | `122024fe`, protected checkpoint reader                                                         | Hosted provenance, retention, permissions and forged-result rejection                                                                                    |
-| [#528](https://github.com/groupi-app/groupi/issues/528) | `7897ccb9`, [PR rules plan](solo-maintainer-pr-protection.md)                                   | Owner-approved effective settings and verification on both target branches                                                                               |
+| [#528](https://github.com/groupi-app/groupi/issues/528) | `7897ccb9`, [PR rules plan](solo-maintainer-pr-protection.md)                                   | Effective settings verified on both branches. Observe a zero-approval merge and hosted rejection cases.                                                  |
 | [#529](https://github.com/groupi-app/groupi/issues/529) | `77e912d3`, prospective queue binding                                                           | Trusted hosted dispatch, exact head/base refresh and protected queue outcomes                                                                            |
 | [#530](https://github.com/groupi-app/groupi/issues/530) | This guide and migration inventory                                                              | Provider and owner evidence, verified recovery, retirement and initiative acceptance                                                                     |

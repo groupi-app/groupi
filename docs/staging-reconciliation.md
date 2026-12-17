@@ -189,9 +189,11 @@ with integrated fixture changes.
 ### #504 / #505 auth and independent create-validator extraction
 
 The create validator correction and regression test are preserved. The
-`9ce79409` adapter dropped the explicit username normalization settings
-from #514. Restore these settings and verify the affected auth behavior
-before merging.
+`9ce79409` adapter persisted padded usernames through the signup endpoint.
+Follow-up `7c32433b` restores canonical validation and storage. Nine local
+tests cover canonical signup, collisions, update and availability, sign-in,
+rejected invalid input and legacy dotted sign-in. Hosted create-trigger
+acceptance remains open. The source counts above describe `9ce79409`.
 
 - `convex/auth.ts` (changed in #531)
 - `convex/tests/auth-validator.test.ts`
