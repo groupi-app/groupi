@@ -2,7 +2,17 @@
 
 # Pre-push hook: Checks that a changeset exists for user-facing changes
 #
-# Skip methods:
+mode=$(git config --local --default shadow --get groupi.changesetMode) || exit 2
+checker="$(dirname "$0")/../scripts/workflow/changeset-check.mjs"
+case "$mode" in
+  enforce)
+    exec node "$checker" --pre-push --enforce --json --target "${GROUPI_CHANGESET_TARGET-test}"
+    ;;
+  shadow) ;;
+  *) echo 'Unexpected groupi.changesetMode' >&2; exit 2 ;;
+esac
+
+# Legacy skip methods (shadow only):
 #   1. SKIP_CHANGESET=1 git push
 #   2. git push --no-verify
 #   3. Branch names containing: release, version, chore/release, dependabot
@@ -84,7 +94,7 @@ exit 0
 legacy=0
 legacy_check </dev/null || legacy=$?
 advisory=0
-node "$(dirname "$0")/../scripts/workflow/changeset-check.mjs" --pre-push --json || advisory=$?
+node "$checker" --pre-push --enforce --json --target "${GROUPI_CHANGESET_TARGET-test}" || advisory=$?
 if [ "$legacy" != "$advisory" ]; then
   echo "Changeset discrepancy: existing=$legacy advisory=$advisory. Review each pushed ref."
 fi

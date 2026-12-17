@@ -145,6 +145,8 @@ for (const [path, risk] of [
   ['packages/web/canEditPermissions.ts', 'high'],
   ['convex/schema.ts', 'high'],
   ['pnpm-lock.yaml', 'high'],
+  ['t3.json', 'high'],
+  ['.cursor/worktrees.json', 'high'],
   ['convex/migrations/drop.ts', 'critical'],
   ['docs/intro.md', 'minimal'],
 ]) {
@@ -373,4 +375,13 @@ test('missing runner evidence blocks a documentation rehearsal', t => {
   assert.equal(report.exitCode, 2);
   assert.equal(report.candidate, false);
   assert.equal(report.fullVerificationRequired, true);
+});
+
+test('other Cursor configuration remains unresolved', t => {
+  const { write, check } = fixture(t);
+  write('.cursor/other.json');
+  const plan = check();
+  assert.equal(plan.exitCode, 2);
+  assert.equal(plan.unresolved, true);
+  assert.equal(plan.selected.length, 9);
 });

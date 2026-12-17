@@ -10,6 +10,8 @@ Use this guide to select a checkout, verify a change and report outstanding acce
 
 ## Checkout and diagnosis
 
+For T3 Code, review the [project actions and checkout instructions](t3.md) before importing actions.
+
 Follow [worktree kickoff](worktrees.md) on creation and reopen. Match the canonical checkout, common Git directory, branch and reviewed revision to the task. Run kickoff from independent trusted tooling. Keep reviews install-free. Skipped setup stays pending. For authorized initialization or targeted repair, use the launcher's trust checks and repair preview in that guide.
 
 From a trusted root with Node 22 or 24 and pinned pnpm, run `pnpm run doctor --explain` offline. Keep `run` to select the repository script instead of pnpm’s built-in doctor. For machine-readable output use `node scripts/workflow/doctor.mjs --json` directly to avoid the package manager banner. Combine `--web`, `--mobile`, `--backend`, `--shared` and `--pr` or use `--all`. Doctor reports prerequisites without installing anything. Check [script policy](../../.agents/rules/scripts.md) and use `node scripts/workflow/policy.mjs --json` to check policy alignment. Preserve native enforcement. Client hook interception needs separate verification.

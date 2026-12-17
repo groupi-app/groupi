@@ -112,7 +112,7 @@ function downstream(cwd, comparison, affected) {
 
 const docs = /^(?:docs\/.*|[^/]+|\.changeset\/[^/]+)\.md$/;
 const policy =
-  /^(?:\.(?:github|agents|codex)\/|scripts\/workflow\/|\.husky\/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|\.npmrc$|turbo\.json$|tsconfig.*\.json$)/;
+  /^(?:\.(?:github|agents|codex)\/|t3\.json$|\.cursor\/worktrees\.json$|scripts\/workflow\/|\.husky\/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|\.npmrc$|turbo\.json$|tsconfig.*\.json$)/;
 const sensitive =
   /auth|permissions?|access|roles?|membership|schema|contracts?|generated|package\.json$|pyproject\.toml$|requirements.*\.txt$|lock\.yaml$|\/api\/|\/rest\./i;
 

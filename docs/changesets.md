@@ -158,72 +158,57 @@ Unexpected release edits still require review.
 
 ## Enforcement Mechanisms
 
-### Local Enforcement (Pre-Push Hook)
+### Shadow comparison and activation
 
-A pre-push git hook checks for changesets before you push:
+The default is `shadow`. The existing hook checks against origin/main and can
+accept inherited notes or skip branches by name. The existing CI gate runs
+`pnpm changeset status --since=origin/main` on main unless labeled. The
+branch-aware report runs alongside both. On the first rollout to a base without
+the checker, CI may report a missing script. Treat that as missing evidence.
 
-```bash
-git push origin my-feature
+Before activation, compare hook and CI results for the same revisions and note
+any differences from legacy outcomes. Include a test feature, main hotfix,
+promotion with accumulated notes, and an actual Version Packages PR. Check
+that the bot identity, consumed notes and version changes match. Unexpected
+manifest changes, lockfiles or unclassified edits need investigation before
+switching. Never infer parity from a skipped legacy check. Confirm the target
+has the trusted checker and complete history. Verify repository protections
+for workflow edits and required checks separately. A PR workflow can itself
+be changed by the PR. Preserve Test Summary on test and main and Check for
+changeset on main. Verify develop exists before relying on it.
 
-# If no changeset found:
-# ⚠️  No changeset found!
-# You have source code changes but no changeset file.
-```
+After live parity and rollout approval, set the Actions repository variable
+`GROUPI_CHANGESET_MODE` to `enforce` and pair it with
+`git config --local groupi.changesetMode enforce` in each participating clone
+(shared by its worktrees). Rerun checks and verify the mode. CI runs the
+base revision's checker against the candidate checkout before any package
+installation. In enforcement mode it uses no PR-supplied dependencies.
+Feature pushes default to test. Set `GROUPI_CHANGESET_TARGET=main` for a
+confirmed hotfix or promotion. Direct pushes to test, develop or main use the
+destination and require the local base to match the remote tuple.
 
-The hook runs automatically and:
-
-- Compares your branch against `origin/main`
-- Checks for source code changes in `packages/` or `convex/`
-- Requires a changeset file if source code changed
-
-### CI Enforcement (Pull Request Check)
-
-The existing `pnpm changeset status --since=origin/main` check remains enforced
-on PRs to main unless maintainers authorize the `skip-changeset` label. Record
-the reason and affected scope on the PR. The push hook and CI report any
-disagreement with the advisory comparison. Review discrepancies before
-switching enforcement. Existing exemptions never bypass the advisory.
+**Rollback** both controls to `shadow` and rerun checks. For a code regression
+restore `.husky/pre-push` and `.github/workflows/changeset-check.yml` together
+from the last reviewed advisory revision in a corrective PR. Leave
+`.changeset/`, private approval receipts, labels and authorization records
+intact. Run `node --test scripts/workflow/changeset-check.test.mjs` to exercise
+rollback and reactivation with the same note and approval.
 
 ## Skipping Changeset Checks
 
-### When to Skip
+Only use an authorized exemption for work without independent user impact.
+Record the reason and scope on the PR. In shadow mode the legacy hook still
+recognizes `SKIP_CHANGESET=1` and legacy CI recognizes `skip-changeset`.
 
-Skip changeset checks for changes that don't affect users:
-
-- Documentation updates
-- Test additions/fixes
-- CI/tooling configuration
-- Refactoring with no behavior change
-- Development-only dependencies
-
-### How to Skip
-
-#### Method 1: Environment Variable (Local)
-
-```bash
-SKIP_CHANGESET=1 git push
-```
-
-#### Method 2: No-Verify Flag (Local)
-
-```bash
-git push --no-verify
-```
-
-**Note:** This also skips other git hooks.
-
-#### Method 3: PR Label (CI)
-
-Add the `skip-changeset` label to your pull request. The CI check will pass automatically.
-
-#### Auto-Skipped Branches
-
-These branch patterns automatically skip the check:
-
-- `*release*`
-- `*version*`
-- `chore/release*`
-- `dependabot/*`
+In enforcement mode a local exception requires both `SKIP_CHANGESET=1` and
+`CHANGESET_REASON` for the push. It grants no CI exception. For CI, a
+maintainer must authorize the `skip-changeset` label and set the repository
+variable `GROUPI_CHANGESET_EXEMPTION` to a matching JSON grant, for example
+`{"pr":42,"target":"main","head":"<full head SHA>","reason":"Internal refactor"}`.
+Keep variable access restricted to trusted maintainers. Use a public reason.
+Rerun the check after setting it. Clear the grant after use. A changed head
+or target needs renewed authorization. Only missing package coverage can be
+waived. Malformed notes, unknown impact and invalid history still block.
 
 ## How Releases Work
 
@@ -336,17 +321,13 @@ pnpm changeset
 
 ### Scenario 4: Documentation Only
 
-```bash
-# No changeset needed, skip the check
-git push --no-verify
-# Or add skip-changeset label to PR
-```
+Review the reported exemption for documentation. Keep the hook enabled.
 
 ### Scenario 5: Refactoring
 
 ```bash
 # Internal refactoring without behavior change
-SKIP_CHANGESET=1 git push
+SKIP_CHANGESET=1 CHANGESET_REASON="Internal refactor of test helpers" git push
 ```
 
 ## Troubleshooting
@@ -358,8 +339,7 @@ SKIP_CHANGESET=1 git push
 **Solutions:**
 
 1. Create a changeset: `pnpm changeset`
-2. Skip if not user-facing: `SKIP_CHANGESET=1 git push`
-3. Add `skip-changeset` label to PR
+2. For work without user impact, follow [Skipping Changeset Checks](#skipping-changeset-checks).
 
 ### Changeset Not Being Detected
 
@@ -411,20 +391,7 @@ Shows:
 
 ## Quick Reference
 
-| Command                     | Purpose                    |
-| --------------------------- | -------------------------- |
-| `pnpm changeset`            | Create a new changeset     |
-| `pnpm changeset:status`     | View pending changesets    |
-| `SKIP_CHANGESET=1 git push` | Skip local changeset check |
-| `git push --no-verify`      | Skip all git hooks         |
-
-| PR Label         | Effect                  |
-| ---------------- | ----------------------- |
-| `skip-changeset` | Skip CI changeset check |
-
-| Branch Pattern   | Auto-Skipped?           |
-| ---------------- | ----------------------- |
-| `*release*`      | Yes                     |
-| `*version*`      | Yes                     |
-| `dependabot/*`   | Yes                     |
-| Feature branches | No (changeset required) |
+| Command                 | Purpose                 |
+| ----------------------- | ----------------------- |
+| `pnpm changeset`        | Create a new changeset  |
+| `pnpm changeset:status` | View pending changesets |
