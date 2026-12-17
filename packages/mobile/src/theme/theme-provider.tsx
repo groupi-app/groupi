@@ -67,6 +67,7 @@ export function tokensToCssVars(
     '--color-foreground': tokens.text.primary,
     '--color-card': overrides?.background?.surface ?? tokens.background.surface,
     '--color-card-foreground': nativeSurfaceForegrounds.card,
+    '--color-card-muted-foreground': nativeSurfaceForegrounds.cardMuted,
     '--color-popover':
       overrides?.background?.elevated ?? tokens.background.elevated,
     '--color-popover-foreground': nativeSurfaceForegrounds.popover,

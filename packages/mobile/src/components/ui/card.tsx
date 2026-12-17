@@ -40,7 +40,7 @@ function CardDescription({
 }: React.ComponentProps<typeof Text>) {
   return (
     <Text
-      className={cn('text-muted-foreground text-sm', className)}
+      className={cn('text-card-muted-foreground text-sm', className)}
       {...props}
     />
   );

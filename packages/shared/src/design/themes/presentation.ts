@@ -251,6 +251,11 @@ export function resolveThemePresentation(
       tokens.background.surface,
       page
     ),
+    cardMuted: readableText(
+      overrides.text?.muted ?? source.text.muted,
+      tokens.background.surface,
+      page
+    ),
     popover: readableText(
       overrides.text?.primary ?? source.text.primary,
       tokens.background.elevated,

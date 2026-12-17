@@ -19,7 +19,7 @@ import { ContentPage } from '@/features/content/content-design';
 import { Label } from '@/components/ui/label';
 import { GroupConfirmedAction } from './group-confirmed-action';
 const listCard =
-  'mx-auto w-full min-w-0 max-w-md space-y-3 rounded-card border border-border bg-card p-4 text-foreground';
+  'mx-auto w-full min-w-0 max-w-md space-y-3 rounded-card border border-border bg-card p-4 text-card-foreground';
 const titleField =
   'min-h-8 resize-none border-transparent bg-transparent px-0 font-heading text-base font-semibold leading-snug field-sizing-content';
 const descriptionField =
@@ -1042,7 +1042,7 @@ function EntryEditor({
             >
               <MoreHorizontal className='size-4' aria-hidden='true' />
             </summary>
-            <div className='absolute right-0 z-popover w-56 rounded-input border border-border bg-card p-2 shadow-floating'>
+            <div className='absolute right-0 z-popover w-56 rounded-input border border-border bg-card p-2 text-card-foreground shadow-floating'>
               <GroupConfirmedAction
                 label='Remove entry'
                 confirmation='Confirm removing this entry'

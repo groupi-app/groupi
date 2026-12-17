@@ -44,7 +44,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { GroupConfirmedAction } from './group-confirmed-action';
 const pollCardClass =
-  'w-full min-w-0 max-w-md space-y-3 rounded-card border border-border bg-card p-4 text-foreground';
+  'w-full min-w-0 max-w-md space-y-3 rounded-card border border-border bg-card p-4 text-card-foreground';
 const pollChoiceClass =
   'flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-input border border-transparent bg-bg-sunken px-3 py-2 text-sm leading-snug has-[:checked]:border-primary has-[:checked]:bg-primary/5 focus-within:ring-2 focus-within:ring-ring';
 const failure = (error: unknown) =>

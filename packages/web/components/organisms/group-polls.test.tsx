@@ -717,6 +717,7 @@ it('votes and opens permitted results inside the feed without routing to a poll 
   );
   const u = userEvent.setup();
   const card = screen.getByRole('article');
+  expect(card).toHaveClass('bg-card', 'text-card-foreground');
   expect(
     within(card).queryByRole('button', { name: 'Save vote' })
   ).not.toBeInTheDocument();

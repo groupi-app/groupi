@@ -21,6 +21,15 @@ describe('web theme presentation adapter', () => {
     expect(css).toContain('--primary-foreground: #000000;');
     expect(css).toContain('--primary: #fff;');
   });
+  it('keeps light cards readable when a light theme gets a black page', () => {
+    const css = generateCompleteCustomThemeCSS('test', base, {
+      background: { page: '#000', surface: '#fff' },
+    });
+    expect(css).toContain('--background: #000;');
+    expect(css).toContain('--foreground: #ffffff;');
+    expect(css).toContain('--card: #fff;');
+    expect(css).toContain('--card-foreground: hsl(222.2, 47.4%, 11.2%);');
+  });
   it('ships equivalent generated presentation variables for bundled themes', () => {
     const generated = readFileSync(
       new URL('../styles/_generated-tokens.css', import.meta.url),
