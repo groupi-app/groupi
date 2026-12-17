@@ -406,7 +406,7 @@ test('only same-repository release automation can consume existing notes in a ve
   let head = commit();
   const version = (login = 'github-actions[bot]') =>
     check(
-      ['--final'],
+      ['--final', '--enforce'],
       '',
       runner(git, write, {
         base: { ref: 'main', sha: base },
@@ -416,7 +416,7 @@ test('only same-repository release automation can consume existing notes in a ve
     );
   assert.equal(version().exitCode, 0);
   assert.match(version().comparisons[0].exemptionReason, /consumed/i);
-  assert.equal(version('outsider').exitCode, 1);
+  assert.equal(version('outsider').exitCode, 2);
   write('packages/web/calendar.ts', 'unrelated change');
   head = commit();
   assert.equal(version().exitCode, 1);
@@ -457,4 +457,131 @@ test('read-only approvals match the complete reviewed batch and source', t => {
   assert.equal(inspect(), 'unverified');
   write('packages/web/calendar.ts', 'fix');
   assert.equal(inspect(), 'matched');
+});
+
+test('push enforcement uses committed evidence and rollback keeps notes and approval', t => {
+  const { git, write, commit, base, check } = fixture(t);
+  git('switch', '-qc', 'release-feature');
+  git('branch', 'origin/main');
+  write('packages/web/edit.ts', 'fix');
+  const head = commit();
+  write(
+    '.git/batch.json',
+    JSON.stringify([
+      { summary: 'Fix date editing.', releases: { '@groupi/web': 'patch' } },
+    ])
+  );
+  const args = ['--proposals', '.git/batch.json'];
+  check([...args, '--record-confirmation', check(args).batch.digest]);
+  write('.changeset/new.md', note.replace('calendar', 'date'));
+  const cwd = git('rev-parse', '--show-toplevel');
+  const hook = fileURLToPath(new URL('../../.husky/pre-push', import.meta.url));
+  function push(sha, env = {}) {
+    return spawnSync('sh', ['-e', hook], {
+      cwd,
+      env: { PATH: process.env.PATH, HOME: cwd, ...env },
+      input: 'HEAD ' + sha + ' refs/heads/release-feature ' + base,
+      encoding: 'utf8',
+    });
+  }
+  git('config', 'groupi.changesetMode', 'enforce');
+  assert.equal(push(head).status, 1);
+  assert.equal(push(head, { SKIP_CHANGESET: '1' }).status, 1);
+  const except = push(head, {
+    SKIP_CHANGESET: '1',
+    CHANGESET_REASON: 'Internal refactor',
+  });
+  assert.equal(except.status, 0);
+  assert.match(except.stdout, /Internal refactor/);
+  git('config', 'groupi.changesetMode', 'shadow');
+  assert.equal(push(head).status, 0);
+  assert.equal(check(['--approvals']).comparisons[0].approval, 'matched');
+  git('config', 'groupi.changesetMode', 'enforce');
+  assert.equal(push(commit()).status, 0);
+});
+
+test('CI exempts only explicitly authorized missing coverage at the labeled PR revision', t => {
+  const { git, write, commit, base, check } = fixture(t);
+  write('packages/web/hotfix.ts', 'fix');
+  let head = commit();
+  const run = (grant, labels = [{ name: 'skip-changeset' }]) =>
+    check(['--final', '--enforce'], '', {
+      ...runner(git, write, {
+        base: { ref: 'main', sha: base },
+        head: { ref: 'changeset-release/main', sha: head },
+        labels,
+      }),
+      SKIP_CHANGESET: '1',
+      CHANGESET_REASON: 'local',
+      GROUPI_CHANGESET_EXEMPTION: JSON.stringify(grant),
+    });
+  const approved = {
+    pr: 42,
+    target: 'main',
+    head,
+    reason: 'Internal refactor',
+  };
+  assert.equal(run().exitCode, 1);
+  assert.equal(run(approved, []).exitCode, 1);
+  for (const invalid of [
+    { reason: ' ' },
+    { pr: 43 },
+    { target: 'test' },
+    { head: base },
+  ])
+    assert.equal(run({ ...approved, ...invalid }).exitCode, 1);
+  const report = run(approved);
+  assert.equal(report.exitCode, 0);
+  assert.match(report.checks.at(-1).reason, /Internal refactor/);
+  write('.changeset/new.md', 'invalid');
+  head = commit();
+  assert.equal(run({ ...approved, head }).exitCode, 1);
+});
+
+test('direct pushes follow each destination and agree with CI on release coverage', t => {
+  const { git, write, commit, base, check } = fixture(t);
+  git('branch', 'main');
+  write('packages/web/hotfix.ts', 'fix');
+  const head = commit();
+  git('branch', '-f', 'test', head);
+  const tuple = ref =>
+    'HEAD ' + head + ' refs/heads/' + ref + ' ' + base + '\n';
+  const push = () =>
+    check(['--pre-push', '--enforce'], tuple('main') + tuple('develop'));
+  assert.deepEqual(
+    push().comparisons.map(row => row.target),
+    ['main']
+  );
+  assert.ok(push().openGates.includes('push-1'));
+  git('branch', 'develop', base);
+  const result = push();
+  assert.deepEqual(
+    result.comparisons.map(row => row.target),
+    ['main', 'develop']
+  );
+  for (const row of result.comparisons) {
+    const event = runner(git, write, {
+      base: { ref: row.target, sha: base },
+      head: { sha: head },
+    });
+    const ci = check(['--final', '--enforce'], '', event);
+    assert.equal(ci.exitCode, 1);
+    assert.deepEqual(row.missing, ci.comparisons[0].missing);
+  }
+});
+
+test('enforcement cannot silently drop or corrupt pending notes', t => {
+  const { git, write, commit, base, check } = fixture(t);
+  function inspect() {
+    const sha = commit();
+    return check(
+      ['--final', '--enforce'],
+      '',
+      runner(git, write, { base: { ref: 'test', sha: base }, head: { sha } })
+    );
+  }
+  write('.changeset/old.md', 'malformed');
+  assert.notEqual(inspect().exitCode, 0);
+  git('rm', '.changeset/old.md');
+  assert.notEqual(inspect().exitCode, 0);
 });

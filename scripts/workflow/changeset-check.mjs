@@ -59,7 +59,7 @@ function versionOnly(before, after) {
   return delta.find(n => n !== 0) > 0;
 }
 
-function compare(cwd, comparison, localReview, pr) {
+function compare(cwd, comparison, localReview, pr, enforce) {
   const { mergeBase, base, head, workingTree } = comparison;
   const revisions = workingTree ? [mergeBase] : [mergeBase, head];
   const paths = (...args) =>
@@ -124,8 +124,17 @@ function compare(cwd, comparison, localReview, pr) {
       consumed.push({ file, ...note });
     }
   }
+  const versioned = new Set();
   for (const file of changed) {
-    if (notePath.test(file)) continue;
+    if (notePath.test(file)) {
+      if (enforce && !consumed.some(n => n.file === file)) {
+        if (!/^100(644|755) blob /.test(git(cwd, 'ls-tree', head, '--', file)))
+          throw Error('Unexpected release note deletion or file type: ' + file);
+        if (git(cwd, 'ls-tree', mergeBase, '--', file))
+          parseNote(read(file), new Set(packages.values()));
+      }
+      continue;
+    }
     if (
       exempt.test(file) ||
       file === '.cursor/worktrees.json' ||
@@ -146,6 +155,7 @@ function compare(cwd, comparison, localReview, pr) {
       consumed.some(note => Object.hasOwn(note.releases, pkg)) &&
       versionOnly(git(cwd, 'show', mergeBase + ':' + file), read(file))
     ) {
+      versioned.add(pkg);
       exemptions.push(file);
       continue;
     }
@@ -167,6 +177,13 @@ function compare(cwd, comparison, localReview, pr) {
       }
     } else unknown.push(file);
   }
+  if (
+    enforce &&
+    consumed.some(note =>
+      Object.keys(note.releases).some(pkg => !versioned.has(pkg))
+    )
+  )
+    throw Error('Consumed release note has no matching version bump');
   // Git rename detection does not consider untracked files or copies
   // introduced independently on the destination after the branch diverged.
   const existing = new Set(),
@@ -245,9 +262,26 @@ function pushedHeads(input) {
       !shaPattern.test(previous)
     )
       throw Error('Invalid pre-push input');
-    if (!/^0+$/.test(head)) heads.push({ head, remote });
+    if (!/^0+$/.test(head)) heads.push({ head, remote, previous });
   }
   return heads;
+}
+
+// CI supplies only the repository-controlled grant to the trusted base checker.
+function exceptionReason(pr) {
+  if (!pr)
+    return (
+      process.env.SKIP_CHANGESET === '1' && process.env.CHANGESET_REASON?.trim()
+    );
+  if (!pr.labels?.some(label => label.name === 'skip-changeset')) return;
+  const grant = JSON.parse(process.env.GROUPI_CHANGESET_EXEMPTION || 'null');
+  if (
+    grant?.pr === pr.number &&
+    grant.target === pr.base.ref &&
+    grant.head === pr.head.sha &&
+    typeof grant.reason === 'string'
+  )
+    return grant.reason.trim();
 }
 
 async function run() {
@@ -278,6 +312,7 @@ async function run() {
         remind: { type: 'boolean' },
         'record-confirmation': { type: 'string' },
         final: { type: 'boolean' },
+        enforce: { type: 'boolean' },
         json: { type: 'boolean' },
         'pre-push': { type: 'boolean' },
         quiet: { type: 'boolean' },
@@ -310,7 +345,11 @@ async function run() {
       ].filter(Boolean).length > 1
     )
       throw Error('Incompatible comparison modes');
+    if (values.enforce && !values.final && !values['pre-push'])
+      throw Error('Expected push or final mode');
     const pr = eventPR();
+    const exemption = values.enforce && exceptionReason(pr);
+
     if (pr && values['pre-push']) throw Error('Cannot mix PR and push input');
     if (values['record-confirmation'] !== undefined && !values.proposals)
       throw Error('Specify proposals for confirmation');
@@ -323,15 +362,27 @@ async function run() {
       ? pushedHeads(readFileSync(0, 'utf8'))
       : [{}];
     if (!heads.length) add('push', 'not-applicable', 'Only deleting refs.');
-    for (const [index, { head, remote }] of heads.entries()) {
+    for (const [index, { head, remote, previous }] of heads.entries()) {
       const id = remote ? 'push-' + index : 'preview';
       try {
-        const base = resolveBase({ cwd, ...values, pr, head });
+        const destination = remote?.match(
+          /^refs\/heads\/(main|test|develop)$/
+        )?.[1];
+        const base = resolveBase({
+          cwd,
+          ...values,
+          target: destination ?? values.target,
+          pr,
+          head,
+        });
+        if (destination && previous !== base.base)
+          throw Error('Direct push destination does not match the local base');
         const result = compare(
           cwd,
           base,
           values.proposals || values.remind || values.approvals,
-          pr
+          pr,
+          values.enforce
         );
         if (values.approvals) {
           if (pr || !base.workingTree)
@@ -381,8 +432,10 @@ async function run() {
         if (missing.length)
           add(
             id + '-coverage',
-            'failed',
-            'Missing new changeset for ' + missing.join(', ')
+            exemption ? 'not-applicable' : 'failed',
+            'Missing new changeset for ' +
+              missing.join(', ') +
+              (exemption ? ' — Explicit exception: ' + exemption : '')
           );
         else if (!affected.length && !unknown.length)
           add(
