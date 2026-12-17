@@ -209,3 +209,162 @@ test('hook environment cannot redirect a probe into a different checkout', t => 
   assert.equal(report.identity.checkout, cwd);
   assert.equal(report.exitCode, 0);
 });
+
+test('web and shared checks are offline and independent of native and signed-in acceptance', t => {
+  const { run, file, git, env } = healthy(t);
+  env.NEXT_PUBLIC_CONVEX_URL = 'do-not-emit';
+  file('packages/web/.env.local', 'NEXT_PUBLIC_CONVEX_SITE_URL=do-not-emit');
+  for (const tool of [
+    'curl',
+    'xcrun',
+    'xcodebuild',
+    'rex',
+    'gh',
+    'workmux',
+    't3',
+  ])
+    file('../bin/' + tool, '#!/bin/sh\n: > invoked\n', 0o755);
+  const before = git('status', '--porcelain');
+  const result = run(['--json', '--web', '--shared', '--web']);
+  assert.equal(result.status, 0);
+  const { checks } = JSON.parse(result.stdout);
+  assert.equal(new Set(checks.map(c => c.id)).size, checks.length);
+  assert.ok(!checks.some(c => c.id.startsWith('mobile')));
+  assert.equal(checks.find(c => c.id === 'signed-in').status, 'blocked');
+  assert.equal(
+    checks.filter(
+      c => c.id.startsWith('config.NEXT_PUBLIC') && c.status === 'ready'
+    ).length,
+    2
+  );
+  assert.equal(checks.find(c => c.id === 'generated-types').status, 'blocked');
+  assert.equal(checks.find(c => c.id === 'shared').status, 'ready');
+  assert.equal(git('status', '--porcelain'), before);
+});
+
+test('all profiles expose independent native, PR and backend gaps without running tools', t => {
+  const { file, git, run } = healthy(t);
+  for (const tool of [
+    'xcrun',
+    'xcodebuild',
+    'gh',
+    'adb',
+    'simctl',
+    'curl',
+    'expo',
+  ])
+    file('../bin/' + tool, '#!/bin/sh\n: > invoked\n', 0o755);
+  const before = git('status', '--porcelain');
+  const { checks } = JSON.parse(run(['--all', '--json']).stdout);
+  for (const id of [
+    'mobile.device',
+    'mobile.build',
+    'mobile.accessibility',
+    'backend.source',
+    'backend.health',
+    'pr.changeset',
+    'tool.gh',
+    'config.EXPO_PUBLIC_CONVEX_URL',
+    'config.CONVEX_DEPLOYMENT',
+  ])
+    assert.ok(
+      checks.some(c => c.id === id),
+      id
+    );
+  assert.equal(checks.find(c => c.id === 'mobile.device').status, 'unverified');
+  assert.equal(git('status', '--porcelain'), before);
+});
+
+test('authorized preview refresh reports public evidence independently and sanitizes failures', async t => {
+  const { git, cwd } = healthy(t);
+  const { diagnoseOnline } = await import('./doctor.mjs');
+  const sha = git('rev-parse', 'HEAD');
+  const backend = 'https://expected.convex.cloud';
+  const args = [
+    '--web',
+    '--online',
+    '--url=https://test.groupi.gg',
+    '--backend=' + backend,
+    '--sha=' + sha,
+  ];
+  const config = { commit: sha, convexUrl: backend, environment: 'preview' };
+  for (const [change, pattern] of [
+    [{ commit: 'bad' }, /commit/],
+    [{ convexUrl: 'https://other.convex.cloud' }, /backend/],
+    [null, /timed out/],
+    [{}, null],
+  ]) {
+    let calls = 0;
+    const result = await diagnoseOnline(cwd, args, async (url, options) => {
+      calls++;
+      assert.equal(options.redirect, 'error');
+      if (!change) throw new DOMException('do-not-emit', 'TimeoutError');
+      return Response.json(
+        calls === 1 ? { ...config, ...change } : { status: 'ok' }
+      );
+    });
+    assert.doesNotMatch(JSON.stringify(result), /do-not-emit/);
+    assert.equal(calls, pattern ? 1 : 2);
+    const get = id => result.checks.find(c => c.id === id);
+    if (pattern) {
+      assert.match(get('web.preview').reason, pattern);
+      assert.equal(result.exitCode, 2);
+    } else {
+      assert.equal(result.exitCode, 0);
+      assert.equal(get('backend.health').status, 'ready');
+      assert.ok(get('backend.health').evidenceAgeMs >= 0);
+      assert.equal(get('backend.source').status, 'unverified');
+      assert.equal(get('signed-in').status, 'blocked');
+    }
+  }
+});
+
+test('invalid targets and missing online authorization never contact a service', async t => {
+  const { cwd, git, run } = healthy(t);
+  const { diagnoseOnline } = await import('./doctor.mjs');
+  let calls = 0;
+  const args = [
+    '--pr',
+    '--sha=' + git('rev-parse', 'HEAD'),
+    '--backend=https://expected.convex.cloud',
+  ];
+  for (const target of [
+    ['--url=https://test.groupi.gg'],
+    ['--online', '--url=https://do-not-emit@test.groupi.gg'],
+    ['--online', '--url=https://127.0.0.1'],
+    ['--online', '--url=https://test.groupi.gg', '--invalid'],
+  ]) {
+    const report = await diagnoseOnline(
+      cwd,
+      [...args, ...target],
+      () => calls++
+    );
+    assert.equal(report.exitCode, 2);
+    assert.doesNotMatch(JSON.stringify(report), /do-not-emit/);
+  }
+  assert.equal(calls, 0);
+  assert.equal(run(['--json', '--pr', '--online']).status, 2);
+});
+
+test('generated declarations distinguish HEAD provenance from live schema proof', t => {
+  const { git, file, run } = fixture(t);
+  for (const name of ['api', 'server', 'dataModel'])
+    file('convex/_generated/' + name + '.d.ts', 'export {};');
+  git('add', 'convex/_generated');
+  git(
+    '-c',
+    'user.name=test',
+    '-c',
+    'user.email=test@example.com',
+    'commit',
+    '-qm',
+    'types'
+  );
+  const types = () =>
+    JSON.parse(run(['--backend', '--json']).stdout).checks.find(
+      c => c.id === 'generated-types'
+    );
+  assert.match(types().reason, /match HEAD/);
+  file('convex/_generated/api.d.ts', 'do-not-emit');
+  assert.match(types().reason, /differ from HEAD/);
+});

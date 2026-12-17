@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import { resolve, join, delimiter, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkReadiness } from '../verification-readiness.mjs';
 import { createReport, printReport } from './report.mjs';
 
 function read(path) {
@@ -33,6 +34,8 @@ function executable(path) {
   }
 }
 
+const profiles = ['web', 'shared', 'backend', 'mobile', 'pr'];
+
 export function diagnose(cwd = process.cwd(), args = []) {
   const startedAt = new Date().toISOString();
   const checks = [];
@@ -50,13 +53,27 @@ export function diagnose(cwd = process.cwd(), args = []) {
   }
   const report = () =>
     createReport({ stage: 'doctor', startedAt, checks, identity });
-  if (args.some(arg => !['--json', '--quiet', '--explain'].includes(arg)))
+  const selected = profiles.filter(
+    p => args.includes('--all') || args.includes('--' + p)
+  );
+  if (
+    args.some(
+      arg =>
+        ![
+          '--json',
+          '--quiet',
+          '--explain',
+          '--all',
+          ...profiles.map(p => '--' + p),
+        ].includes(arg)
+    )
+  )
     add(
       'arguments',
       'blocked',
       'Unsupported option',
       'Doctor',
-      'Use --json, --quiet or --explain'
+      'Use --web, --mobile, --backend, --shared, --pr or --all with --json, --quiet or --explain'
     );
   try {
     // Hook environments can identify a different index, checkout or object store.
@@ -240,6 +257,165 @@ export function diagnose(cwd = process.cwd(), args = []) {
       'Local Git checks',
       'Inspect core.hooksPath and hook installation'
     );
+    const advisory = (id, status, reason, work, action) =>
+      add(id, status, reason, work, action, false);
+    function config(folder, names) {
+      const files = ['.env.local', '.env'].map(f => read(path(folder, f)));
+      for (const name of names) {
+        const pattern = new RegExp(
+          '^\\s*(?:export\\s+)?' + name + '\\s*=\\s*(.*)$'
+        );
+        const value =
+          process.env[name] ??
+          files
+            .flatMap(f => f?.split(/\r?\n/) ?? [])
+            .map(line => pattern.exec(line)?.[1])
+            .find(v => v !== undefined);
+        const present = value && !/^(?:#|""|''|$)/.test(value.trim());
+        advisory(
+          'config.' + name,
+          present ? 'ready' : 'blocked',
+          name + (present ? ' present (value unchecked)' : ' missing'),
+          folder + ' runtime',
+          'Review local configuration names'
+        );
+      }
+    }
+    if (selected.includes('shared')) {
+      const found =
+        manifest(path('packages/shared/package.json'))?.name ===
+        '@groupi/shared';
+      add(
+        'shared',
+        found ? 'ready' : 'blocked',
+        found ? 'Shared manifest present' : 'Missing shared package',
+        'Shared work',
+        'Inspect packages/shared/package.json'
+      );
+    }
+    if (selected.length) {
+      const tools = ['rex', 'workmux', 'gh', 't3'];
+      if (selected.includes('mobile')) tools.push('xcodebuild', 'adb');
+      for (const name of tools) {
+        const found = (process.env.PATH ?? '')
+          .split(delimiter)
+          .some(dir => executable(resolve(cwd, dir, name)));
+        advisory(
+          'tool.' + name,
+          found ? 'ready' : 'warning',
+          found
+            ? 'Executable on PATH (not invoked)'
+            : 'Optional executable absent',
+          name + ' integration',
+          'Review tool availability if needed'
+        );
+      }
+    }
+    if (selected.includes('pr')) {
+      const policy = spawnSync(
+        process.execPath,
+        [join(import.meta.dirname, 'policy.mjs'), '--json'],
+        { cwd: checkout, env, timeout: 1500, encoding: 'utf8' }
+      );
+      const ok = policy.status === 0;
+      advisory(
+        'pr.policy',
+        ok ? 'ready' : 'blocked',
+        ok ? 'Policy matches guidance' : 'Policy unavailable or inconsistent',
+        'PR readiness',
+        'Review policy.mjs --json'
+      );
+      const base = git('rev-parse', '--verify', 'refs/remotes/origin/test');
+      advisory(
+        'pr.changeset',
+        base && identity.branch ? 'unverified' : 'blocked',
+        base
+          ? 'Cached origin/test ' + base + ' only'
+          : 'Missing cached origin/test',
+        'Changeset coverage',
+        'Confirm PR target and run changeset-check.mjs with the intended base'
+      );
+    }
+    if (selected.includes('mobile')) {
+      config('packages/mobile', ['EXPO_PUBLIC_CONVEX_URL']);
+      for (const [id, reason] of [
+        ['device', 'Booted device unconfirmed'],
+        ['build', 'Installed build and backend unconfirmed'],
+        ['accessibility', 'Guided VoiceOver evidence missing'],
+      ]) {
+        advisory(
+          'mobile.' + id,
+          'unverified',
+          reason,
+          'Native acceptance',
+          'Confirm on an authorized running device'
+        );
+      }
+    }
+    if (selected.includes('backend')) config('convex', ['CONVEX_DEPLOYMENT']);
+    if (selected.some(p => ['web', 'backend', 'pr'].includes(p))) {
+      advisory(
+        'web.preview',
+        'unverified',
+        'Preview revision unchecked',
+        'Public preview',
+        'Supply an authorized online target'
+      );
+      advisory(
+        'backend.health',
+        'unverified',
+        'Backend reachability unchecked',
+        'Backend API',
+        'Supply an authorized online target'
+      );
+    }
+    if (selected.some(p => p !== 'shared')) {
+      advisory(
+        'backend.source',
+        'unverified',
+        'Backend commit and schema compatibility unknown',
+        'Source compatibility',
+        'Compare deployment evidence against HEAD'
+      );
+    }
+    if (selected.includes('web') || selected.includes('pr')) {
+      config('packages/web', [
+        'NEXT_PUBLIC_CONVEX_URL',
+        'NEXT_PUBLIC_CONVEX_SITE_URL',
+      ]);
+      advisory(
+        'signed-in',
+        'blocked',
+        'No verified isolated identity or authenticated navigation',
+        'Signed-in web acceptance',
+        'Arrange isolated authenticated browser verification'
+      );
+    }
+    if (selected.some(p => p !== 'shared')) {
+      const types = ['api', 'dataModel', 'server'].map(
+        name => 'convex/_generated/' + name + '.d.ts'
+      );
+      const contents = types.map(name => read(path(name)));
+      const present = contents.every(content => content?.trim());
+      const matches =
+        present &&
+        types.every(
+          (name, index) =>
+            git('cat-file', 'blob', 'HEAD:' + name) ===
+            contents[index].replace(/\n$/, '')
+        );
+      advisory(
+        'generated-types',
+        matches ? 'unverified' : 'blocked',
+        present
+          ? matches
+            ? 'Generated declarations match HEAD, schema compatibility unknown'
+            : 'Generated declarations differ from HEAD or revision unavailable'
+          : 'Missing generated Convex declarations',
+        'Type checks',
+        'Verify declarations against the selected schema'
+      );
+    }
   } catch {
     add(
       'internal',
@@ -252,8 +428,83 @@ export function diagnose(cwd = process.cwd(), args = []) {
   return report();
 }
 
+export async function diagnoseOnline(cwd, args, fetcher = fetch) {
+  const options = {};
+  const local = [];
+  for (const arg of args) {
+    const match = /^--(url|sha|backend)=(.+)$/.exec(arg);
+    if (match && !options[match[1]]) options[match[1]] = match[2];
+    else if (arg !== '--online') local.push(arg);
+  }
+  const { identity, checks, startedAt } = diagnose(cwd, local);
+  const report = () =>
+    createReport({ stage: 'doctor', startedAt, identity, checks });
+  const preview = checks.find(c => c.id === 'web.preview');
+  const health = checks.find(c => c.id === 'backend.health');
+  if (
+    !args.includes('--online') ||
+    !preview ||
+    !health ||
+    checks.some(c => ['arguments', 'internal'].includes(c.id)) ||
+    !/^https:\/\/(?:test\.groupi\.gg|groupi-[a-z0-9-]+\.vercel\.app)$/.test(
+      options.url
+    ) ||
+    !/^https:\/\/[a-z0-9-]+\.convex\.cloud$/.test(options.backend) ||
+    !options.sha ||
+    options.sha !== identity.head
+  ) {
+    checks.push({
+      id: 'online',
+      status: 'blocked',
+      required: true,
+      evidenceAgeMs: 0,
+      reason: 'Incomplete or invalid authorized preview target',
+      affectedWork: 'Public readiness',
+      nextAction:
+        'Use --web, --pr or --backend with --online --url=<Groupi preview origin> --sha=<HEAD> --backend=<Convex origin>',
+    });
+    return report();
+  }
+  preview.required = health.required = true;
+  try {
+    const evidence = await checkReadiness(options, fetcher);
+    const evidenceAgeMs = Math.max(
+      0,
+      Date.now() - Date.parse(evidence.checkedAt)
+    );
+    for (const check of [preview, health])
+      Object.assign(check, {
+        status: 'ready',
+        evidenceAgeMs,
+        nextAction: null,
+      });
+    preview.reason =
+      'Preview matches ' + evidence.web.commit + ' at ' + evidence.checkedAt;
+    health.reason = 'Expected backend reachable at ' + evidence.checkedAt;
+  } catch (error) {
+    preview.status = 'blocked';
+    preview.reason =
+      error?.name === 'TimeoutError'
+        ? 'Public readiness timed out'
+        : error?.message?.startsWith('Deployment commit')
+          ? 'Preview commit mismatch'
+          : error?.message?.startsWith('Deployment backend')
+            ? 'Unexpected backend'
+            : 'Public preview or health check unavailable';
+    preview.nextAction =
+      'Verify preview access, revision and backend before retrying';
+  }
+  return report();
+}
+
 if (
   process.argv[1] &&
   realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
-)
-  printReport(diagnose(process.cwd(), process.argv.slice(2)));
+) {
+  const args = process.argv.slice(2);
+  printReport(
+    args.includes('--online')
+      ? await diagnoseOnline(process.cwd(), args)
+      : diagnose(process.cwd(), args)
+  );
+}
