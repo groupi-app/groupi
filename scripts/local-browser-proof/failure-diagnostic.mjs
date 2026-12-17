@@ -37,6 +37,9 @@ const categories = [
   'page-navigation-abort',
   'page-abort',
   'page-network',
+  'page-chunk-load',
+  'page-resize-observer',
+  'page-script-error',
   'page-reference',
   'page-type',
   'page-runtime',
@@ -55,6 +58,7 @@ const phases = [
   'bring-compete',
   'bring-after-claim',
   'shared-post',
+  'shared-event-post-return',
   'shared-form',
   'shared-list',
   'shared-poll',
@@ -120,6 +124,7 @@ const phases = [
 
 const routes = [
   'other',
+  'group-content-settings',
   ...['event', 'group'].flatMap(scope =>
     [
       'feed',

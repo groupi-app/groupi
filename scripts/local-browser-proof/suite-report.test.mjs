@@ -159,3 +159,34 @@ test('preserves fixed Group loading and navigation abort diagnostics', () => {
     );
   }
 });
+
+test('preserves fixed page errors during the Event Post return', () => {
+  const outcomes = { [first]: ['failed'] };
+  for (const category of ['page-chunk-load', 'page-resize-observer']) {
+    assert.equal(
+      validFailureDiagnostic(
+        [first, 0, category, 'shared-event-post-return', 123, 'event-post'],
+        outcomes
+      ),
+      true
+    );
+  }
+});
+
+test('preserves a generic browser script error on Group content settings', () => {
+  const outcomes = { [first]: ['failed'] };
+  assert.equal(
+    validFailureDiagnostic(
+      [
+        first,
+        0,
+        'page-script-error',
+        'shared-group-cross-parent',
+        123,
+        'group-content-settings',
+      ],
+      outcomes
+    ),
+    true
+  );
+});

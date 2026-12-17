@@ -65,8 +65,22 @@ function pageErrorCategory(error: Error) {
     return 'page-navigation-abort';
   if (error.name === 'AbortError' || /^AbortError\b/.test(message))
     return 'page-abort';
+  if (
+    error.name === 'ChunkLoadError' ||
+    /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|loading chunk .+ failed/i.test(
+      message
+    )
+  )
+    return 'page-chunk-load';
+  if (
+    /ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/i.test(
+      message
+    )
+  )
+    return 'page-resize-observer';
   if (/failed to fetch|load failed|networkerror|websocket/i.test(message))
     return 'page-network';
+  if (/^Script error\.?$/i.test(message.trim())) return 'page-script-error';
   if (error.name === 'ReferenceError') return 'page-reference';
   if (error.name === 'TypeError') return 'page-type';
   return 'page-runtime';
@@ -78,6 +92,8 @@ function pageErrorRoute(url: string) {
   const scope = parent === 'event' ? 'event' : 'group';
   if (!section) return `${scope}-feed`;
   if (section === 'addon') return `${scope}-addon`;
+  if (scope === 'group' && section === 'settings' && leaf === 'content')
+    return 'group-content-settings';
   if (section === 'new-post' || section === 'post' || section === 'posts')
     return `${scope}-post`;
   if (section === 'forms' || section === 'lists' || section === 'polls')
@@ -94,7 +110,7 @@ async function openChoice(
 ) {
   // The owner acts sequentially even while another authenticated context is open.
   await page.bringToFront();
-  await page.goto(base);
+  if (new URL(page.url()).pathname !== base) await page.goto(base);
   const trigger = page
     .getByRole('button', { name: 'New content', exact: true })
     .and(page.locator(`[aria-haspopup="${narrow ? 'dialog' : 'menu'}"]`));
@@ -185,6 +201,15 @@ async function createContent(
   await expect(
     page.getByText(`Persisted ${context} discussion ${suffix}`, { exact: true })
   ).toBeVisible();
+
+  if (context === 'event') {
+    phase('shared-event-post-return');
+    await page
+      .getByRole('link', { name: /^Back to / })
+      .and(page.locator(`a[href="${base}"]`))
+      .click();
+    await expect(page).toHaveURL(url => url.pathname === base);
+  }
 
   phase('shared-form');
   await openChoice(page, base, 'Form', narrow, phase);
@@ -306,9 +331,9 @@ async function verifyManagerGroupLinks(
   suffix: string,
   phase: (name: string) => void
 ) {
-  for (const kind of ['Form', 'List', 'Poll'] as const) {
+  const kinds = ['Form', 'List', 'Poll'] as const;
+  for (const kind of kinds) {
     const collection = `${kind.toLowerCase()}s`;
-    const title = `Acceptance group ${kind} ${suffix}`;
     phase('shared-group-manager-index');
     await manager.goto(`${base}/${collection}`);
     await expect(manager).toHaveURL(
@@ -316,12 +341,21 @@ async function verifyManagerGroupLinks(
         url.pathname === `${base}/settings/content` &&
         url.hash === `#${collection}`
     );
-    await expect(
-      manager
-        .getByRole('region', { name: `${kind}s`, exact: true })
-        .getByRole('link', { name: `Manage ${title}`, exact: true })
-    ).toBeVisible();
-
+    // This settings page mounts all three collections concurrently.
+    await Promise.all(
+      kinds.map(item =>
+        expect(
+          manager
+            .getByRole('region', { name: `${item}s`, exact: true })
+            .getByRole('link', {
+              name: `Manage Acceptance group ${item} ${suffix}`,
+              exact: true,
+            })
+        ).toBeVisible()
+      )
+    );
+  }
+  for (const kind of kinds) {
     phase('shared-group-cross-parent');
     // Even a creator cannot access the same tool through another parent.
     await manager.goto(content[kind].replace(base, eventBase));
