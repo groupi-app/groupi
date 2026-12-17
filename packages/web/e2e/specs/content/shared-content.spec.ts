@@ -202,17 +202,23 @@ async function createContent(
     page.getByText(`Persisted ${context} discussion ${suffix}`, { exact: true })
   ).toBeVisible();
 
-  if (context === 'event') {
-    phase('shared-event-post-return');
-    await page
-      .getByRole('link', { name: /^Back to / })
-      .and(page.locator(`a[href="${base}"]`))
-      .click();
+  if (context === 'event') phase('shared-event-post-return');
+  await page
+    .getByRole('link', { name: /^Back to / })
+    .and(page.locator(`a[href="${base}"]`))
+    .click();
+  await expect(page).toHaveURL(url => url.pathname === base);
+
+  // Tool details have no feed return link. The chooser and successful create
+  // each push a history entry, so go back past the submitted creation page.
+  async function returnFromTool() {
+    await page.evaluate(() => window.history.go(-2));
     await expect(page).toHaveURL(url => url.pathname === base);
   }
 
   phase('shared-form');
   await openChoice(page, base, 'Form', narrow, phase);
+  await expect(page).toHaveURL(url => url.pathname === `${base}/forms/new`);
   await page.getByLabel('Form title', { exact: true }).fill(title('Form'));
   await page.getByRole('button', { name: 'Add question', exact: true }).click();
   const question = 'What would you like us to know?';
@@ -240,8 +246,10 @@ async function createContent(
     ).toHaveValue(`Feedback ${suffix}`);
   }
 
+  await returnFromTool();
   phase('shared-list');
   await openChoice(page, base, 'List', narrow, phase);
+  await expect(page).toHaveURL(url => url.pathname === `${base}/lists/new`);
   await page.getByLabel('List title', { exact: true }).fill(title('List'));
   await page.getByRole('button', { name: 'Create list', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/lists/(?!new$)[^/]+$`));
@@ -267,8 +275,10 @@ async function createContent(
     ).toBeVisible();
   }
 
+  await returnFromTool();
   phase('shared-poll');
   await openChoice(page, base, 'Poll', narrow, phase);
+  await expect(page).toHaveURL(url => url.pathname === `${base}/polls/new`);
   await page.getByLabel('Poll title', { exact: true }).fill(title('Poll'));
   await page.getByRole('button', { name: 'Create poll', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/polls/(?!new$)[^/]+$`));
@@ -286,7 +296,7 @@ async function createContent(
 
     phase('shared-reopen-form');
     // Reopen the saved interactions in the feed, independently of settings.
-    await page.goto(base);
+    await returnFromTool();
     const feed = page.getByRole('region', { name: 'Feed', exact: true });
     const formCard = feed.locator('[data-slot="card"]').filter({
       has: page.getByRole('heading', { name: title('Form'), exact: true }),
@@ -674,6 +684,8 @@ for (const { narrow, journey } of [
       );
       if (journey === 'Group navigation') {
         phase('shared-group-navigation');
+        const ownerContext = page.context();
+        await page.close();
         const memberToken = await authenticatedContext.request.get(
           new URL('/api/auth/convex/token', baseURL).href
         );
@@ -719,8 +731,6 @@ for (const { narrow, journey } of [
         }
         const groupBase = `/groups/${groupId}`;
         // Each manager URL starts in a new page in the same signed-in context.
-        const ownerContext = page.context();
-        await page.close();
         await verifyManagerGroupLinks(
           ownerContext,
           prepareOwnerPage,
