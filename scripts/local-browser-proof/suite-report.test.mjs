@@ -135,3 +135,27 @@ test('preserves safe diagnostics for shared persistence feed revisits', () => {
     );
   }
 });
+
+test('preserves fixed Group loading and navigation abort diagnostics', () => {
+  const outcomes = { [first]: ['failed'] };
+  for (const phase of [
+    'shared-group-member-feed-loading-form',
+    'shared-group-member-feed-loading-list',
+    'shared-group-member-feed-loading-poll',
+    'shared-group-member-poll-loading',
+  ]) {
+    assert.equal(
+      validFailureDiagnostic([first, 0, 'assertion', phase, 123], outcomes),
+      true
+    );
+  }
+  for (const category of ['page-navigation-abort', 'page-abort']) {
+    assert.equal(
+      validFailureDiagnostic(
+        [first, 0, category, 'shared-group-manager-unload', 123, 'other'],
+        outcomes
+      ),
+      true
+    );
+  }
+});

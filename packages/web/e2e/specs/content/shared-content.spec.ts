@@ -57,6 +57,14 @@ function pageErrorCategory(error: Error) {
     )
   )
     return 'page-closed';
+  if (
+    /net::ERR_ABORTED|NS_BINDING_ABORTED|(?:frame load|navigation) (?:was )?(?:interrupted|cancelled|canceled)/i.test(
+      message
+    )
+  )
+    return 'page-navigation-abort';
+  if (error.name === 'AbortError' || /^AbortError\b/.test(message))
+    return 'page-abort';
   if (/failed to fetch|load failed|networkerror|websocket/i.test(message))
     return 'page-network';
   if (error.name === 'ReferenceError') return 'page-reference';
@@ -350,8 +358,19 @@ async function verifyMemberGroupLinks(
         phase('shared-group-member-feed-absent');
       } else if (await visible(feed.getByRole('alert'))) {
         phase('shared-group-member-feed-error');
-      } else if (await visible(feed.getByRole('status'))) {
-        phase('shared-group-member-feed-loading');
+      } else if (
+        await visible(
+          feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
+        )
+      ) {
+        phase(`shared-group-member-feed-loading-${kind.toLowerCase()}`);
+      } else if (
+        kind === 'Poll' &&
+        (await visible(
+          feed.getByRole('status').filter({ hasText: /^Loading poll…$/ })
+        ))
+      ) {
+        phase('shared-group-member-poll-loading');
       } else {
         phase(`shared-group-member-feed-missing-${kind.toLowerCase()}`);
       }
@@ -636,8 +655,11 @@ for (const { narrow, journey } of [
           phase
         );
 
-        // Close the manager app before mounting the member's live subscriptions.
+        // Unload the cross-parent document before closing its page and mounting
+        // the member's live subscriptions.
         const ownerContext = page.context();
+        phase('shared-group-manager-unload');
+        await page.goto('about:blank');
         await page.close();
         const member = await authenticatedContext.newPage();
         try {
