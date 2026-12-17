@@ -160,7 +160,10 @@ export const test = base.extend<GroupiFixtures>({
   },
 
   authenticatedContext: async ({ authenticatedPage }, use) => {
-    await use(authenticatedPage.context());
+    const context = authenticatedPage.context();
+    // Context-only consumers need the session without an active Events page.
+    await authenticatedPage.close();
+    await use(context);
   },
 
   // Unonboarded user - authenticated but no person record (for onboarding tests)

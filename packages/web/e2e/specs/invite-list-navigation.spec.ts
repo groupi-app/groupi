@@ -32,6 +32,9 @@ for (const legacy of [false, true]) {
       usesSettingsSidebar ? '/settings/notifications' : '/settings',
       { waitUntil: 'domcontentloaded' }
     );
+    if (legacy) {
+      expect(await page.evaluate(() => window.navigation)).toBeUndefined();
+    }
     await page.getByRole('link', { name: 'Account', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
