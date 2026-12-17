@@ -224,3 +224,143 @@ test('isolated quick run avoids unrelated suites and invalidates on tool or lock
   file('pnpm-lock.yaml', 'changed');
   assert.equal(run('quick').exitCode, 2);
 });
+
+test('PR kickoff lists relevant acceptance scenarios without running suites', t => {
+  const { file, run } = fixture(t);
+  file('packages/web/view.tsx');
+  const r = run('pr', '--kickoff');
+  assert.equal(r.stage, 'kickoff');
+  for (const scenario of [
+    'success',
+    'failure',
+    'permissions',
+    'signed-in',
+    'accessibility',
+  ])
+    assert.ok(r.scenarios.includes(scenario));
+  assert.ok(!r.scenarios.includes('native'));
+});
+
+test('offline PR inspection preserves local verification and discloses draft blockers without rerunning checks', t => {
+  const { file, git, run, commands } = fixture(t);
+  file('docs/a.md', 'doc');
+  git('add', '.');
+  git('commit', '-qm', 'doc');
+  const local = run('standard');
+  const before = commands();
+  const r = run('pr', '--inspect', '--issue', '545');
+  assert.equal(r.standard, local.runId);
+  assert.equal(r.progress.locallyVerified, true);
+  assert.equal(r.progress.draftReady, true);
+  assert.equal(r.progress.mergeReady, false);
+  assert.match(r.draft, /#545/);
+  assert.match(r.draft, /github/);
+  assert.deepEqual(commands(), before);
+  file('docs/a.md', 'changed');
+  assert.equal(run('pr', '--inspect').progress.locallyVerified, false);
+});
+
+test('online refresh binds GitHub status to exact revisions and fails closed on unknown mergeability', t => {
+  const { file, git, run, env } = fixture(t);
+  file('docs/a.md', 'doc');
+  git('add', '.');
+  git('commit', '-qm', 'doc');
+  file('../bin/gh', '#!/bin/sh\necho "$RESULT"\n', 0o755);
+  const remote = {
+    number: 123,
+    headRefName: 'feature',
+    headRefOid: git('rev-parse', 'HEAD'),
+    baseRefName: 'test',
+    baseRefOid: git('rev-parse', 'test'),
+    isCrossRepository: false,
+    mergeable: 'MERGEABLE',
+    state: 'OPEN',
+    mergeStateStatus: 'CLEAN',
+    reviewDecision: 'APPROVED',
+    isDraft: false,
+    statusCheckRollup: [{ state: 'SUCCESS' }],
+  };
+  const inspect = overrides => {
+    env.RESULT = JSON.stringify({ ...remote, ...overrides });
+    return run('pr', '--inspect', '--online', '--pr', '123');
+  };
+  assert.equal(run('pr').progress.locallyVerified, true);
+  assert.ok(
+    inspect({ headRefOid: 'f'.repeat(40) }).openGates.includes('github')
+  );
+  assert.ok(
+    inspect({ mergeable: 'UNKNOWN' }).openGates.includes('mergeability')
+  );
+  assert.equal(inspect({}).progress.mergeReady, true);
+  assert.equal(inspect({ state: 'CLOSED' }).progress.merged, false);
+});
+
+test('a public preview never proves isolated sign-in, matching backend or native availability', t => {
+  const { file, git, run } = fixture(t);
+  file('packages/web/example.tsx', 'web');
+  file('packages/mobile/example.tsx', 'mobile');
+  git('add', '.');
+  git('commit', '-qm', 'ui');
+  const r = run('pr');
+  assert.equal(r.progress.draftReady, true);
+  for (const id of [
+    'signed-in',
+    'backend',
+    'native',
+    'accessibility',
+    'preview',
+  ])
+    assert.ok(r.openGates.includes(id), id);
+  assert.equal(r.progress.accepted, false);
+});
+
+test('live observations require same checkout, same backend and current isolated run', t => {
+  const { file, git, env, run } = fixture(t);
+  file('packages/web/view.tsx', 'web');
+  git('add', '.');
+  git('commit', '-qm', 'web');
+  file('../bin/gh', '#!/bin/sh\nexit 1\n', 0o755);
+  const local = run('standard');
+  const cwd = git('rev-parse', '--show-toplevel');
+  assert.equal(local.exitCode, 0);
+  const code = `
+ import {verify} from '${import.meta.resolve('./verify.mjs')}';
+ import {readiness} from '${import.meta.resolve('./readiness.mjs')}';
+ const inspect=patch=>readiness({inspect:true,online:true,pr:'123'},verify,
+ challenge=>({...challenge,backendRevision:challenge.head,frontendRevision:challenge.head,previewExercised:true,schemaCompatible:true,isolated:true,authorizedIdentity:true,authorizedMutations:true,capturedDelivery:true,cleanupVerified:true,authenticatedNavigation:true,...patch})).openGates;
+ console.log(JSON.stringify([inspect({}),inspect({backendRevision:'a'.repeat(40)}),inspect({cleanupVerified:false}),inspect({checkout:'/other'}),inspect({nonce:'old'})]));
+ `;
+  const [fresh, mismatch, publicOnly, other, stale] = JSON.parse(
+    execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd,
+      env,
+    })
+  );
+  assert.ok(!fresh.includes('signed-in'));
+  assert.ok(mismatch.includes('backend'));
+  assert.ok(!publicOnly.includes('preview'));
+  for (const gates of [mismatch, publicOnly, other, stale])
+    assert.ok(gates.includes('signed-in'));
+});
+
+test('inspection rejects a record with transplanted identity or missing executable proof', t => {
+  const { file, run } = fixture(t);
+  const local = run('standard');
+  const path =
+    '../state/groupi/tasks/' +
+    local.taskId +
+    '/verification/' +
+    local.runId +
+    '.json';
+  for (const tampered of [
+    { identity: { ...local.identity, checkout: '/other' } },
+    {
+      checks: local.checks.map(c =>
+        c.id === 'check' ? { ...c, attempts: [] } : c
+      ),
+    },
+  ]) {
+    file(path, JSON.stringify({ ...local, ...tampered }));
+    assert.ok(!run('pr', '--inspect').progress?.locallyVerified);
+  }
+});

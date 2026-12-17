@@ -12,18 +12,18 @@ Use this guide to select a checkout, verify a change and report outstanding acce
 
 Follow [worktree kickoff](worktrees.md) on creation and reopen. Match the canonical checkout, common Git directory, branch and reviewed revision to the task. Run kickoff from independent trusted tooling. Keep reviews install-free. Skipped setup stays pending. For authorized initialization or targeted repair, use the launcher's trust checks and repair preview in that guide.
 
-From a trusted root with Node 22 or 24 and pinned pnpm, run `pnpm doctor --explain` offline. Combine `--web`, `--mobile`, `--backend`, `--shared` and `--pr` or use `--all`. Doctor reports prerequisites without installing anything. Check [script policy](../../.agents/rules/scripts.md) and use `node scripts/workflow/policy.mjs --json` to check policy alignment. Preserve native enforcement. Client hook interception needs separate verification.
+From a trusted root with Node 22 or 24 and pinned pnpm, run `pnpm run doctor --explain` offline. Keep `run` to select the repository script instead of pnpm’s built-in doctor. For machine-readable output use `node scripts/workflow/doctor.mjs --json` directly to avoid the package manager banner. Combine `--web`, `--mobile`, `--backend`, `--shared` and `--pr` or use `--all`. Doctor reports prerequisites without installing anything. Check [script policy](../../.agents/rules/scripts.md) and use `node scripts/workflow/policy.mjs --json` to check policy alignment. Preserve native enforcement. Client hook interception needs separate verification.
 
 For structured reports append `--json`. Read individual checks and open gates even on mixed outcomes. Exit 3 indicates an internal error, 1 a failed check, 2 a blocked prerequisite and 0 no blocking result for the selected scope.
 
 ## Runtime readiness
 
-At kickoff list the browser and device checks the feature needs. Use `pnpm runtime:status --port 3000 --json` with the intended port to inspect local ownership. Leave borrowed processes running. Local starts, previews, builds and Convex dev/deploy remain blocked under the [command policy](../../.agents/rules/command-policy.json). Keep [authenticated browser isolation](../adr/0014-isolated-authenticated-browser-verification.md) in scope. [Local verification](../adr/0015-local-browser-verification.md) remains proposed.
+At kickoff list the browser and device checks the feature needs. Use `node scripts/workflow/runtime.mjs status --port 3000 --json` with the intended port to inspect local ownership. Leave borrowed processes running. Local runtime starts, previews, builds and Convex dev/deploy remain blocked. See the [command policy](../../.agents/rules/command-policy.json). Keep [authenticated browser isolation](../adr/0014-isolated-authenticated-browser-verification.md) in scope. [Local verification](../adr/0015-local-browser-verification.md) remains proposed.
 
 For an authorized public preview, set PREVIEW and BACKEND to the expected HTTPS origins and run from the candidate checkout.
 
 ```sh
-pnpm doctor --web --online --url="$PREVIEW" --sha="$(git rev-parse HEAD)" --backend="$BACKEND" --json
+node scripts/workflow/doctor.mjs --web --online --url="$PREVIEW" --sha="$(git rev-parse HEAD)" --backend="$BACKEND" --json
 ```
 
 Follow [verification readiness](../verification-readiness.md) for deployment discovery. Record each prerequisite as ready, missing or unverified and recheck after source or deployment changes.
@@ -43,7 +43,7 @@ Use the intended target consistently. Local comparisons can use stale refs. Conf
 node scripts/workflow/impact.mjs --target test --json
 pnpm verify:quick --target test
 pnpm verify --target test
-pnpm verify:results --target test --json
+node scripts/workflow/verify.mjs results --target test --json
 ```
 
 1. Inspect changed paths, downstream consumers, risk and reasons for excluded checks. Resolve uncertain comparisons.
@@ -55,10 +55,10 @@ Report local evidence separately from live CI, deployment and acceptance. Check 
 
 ## Changeset approval
 
-Run `pnpm changeset:check --target test --json` against the intended target. Review exemptions, mixed work and package coverage. Follow [batch review](../changesets.md#branch-aware-advice-and-batch-review) to present all pending summaries, packages and bumps together. Obtain explicit user confirmation before creating one note per feature or fix. Reuse existing approval within scope and reconfirm only changed choices. Implementation approval and local receipts alone grant no authority. Recheck coverage after creation.
+Run `node scripts/workflow/changeset-check.mjs --target test --json` against the intended target. Review exemptions, mixed work and package coverage. Follow [batch review](../changesets.md#branch-aware-advice-and-batch-review) to present all pending summaries, packages and bumps together. Obtain explicit user confirmation before creating one note per feature or fix. Reuse existing approval within scope and reconfirm only changed choices. Implementation approval and local receipts alone grant no authority. Recheck coverage after creation.
 
 ## Worktree review
 
-Run `pnpm worktree:inventory --json` for local registrations and associations. A scan can refresh the private index under `$XDG_STATE_HOME/groupi` (default `~/.local/state/groupi`). Use `--cached` for display only. Pins are separate. Unknown activity or ownership needs investigation.
+Run `node scripts/workflow/inventory.mjs --json` for local registrations and associations. A scan can refresh the private index under `$XDG_STATE_HOME/groupi` (default `~/.local/state/groupi`). Use `--cached` for display only. Pins are separate. Unknown activity or ownership needs investigation.
 
-Preview one current inventory ID with `pnpm worktree:plan --id "$ID" --json`. Add `--size` for an estimate. Both inventory and plan accept `--online` for authorized GitHub reads. Inspect risks, ignored data, unpublished work and active sessions. A preview never authorizes deletion. Obtain separate approval for each exact target and operation, including pruning registrations. Refresh the plan and revalidate identity and status before acting. Stop on any change.
+Preview one current inventory ID with `node scripts/workflow/plan.mjs --id "$ID" --json`. Add `--size` for an estimate. Both inventory and plan accept `--online` for authorized GitHub reads. Inspect risks, ignored data, unpublished work and active sessions. A preview never authorizes deletion. Obtain separate approval for each exact target and operation, including pruning registrations. Refresh the plan and revalidate identity and status before acting. Stop on any change.

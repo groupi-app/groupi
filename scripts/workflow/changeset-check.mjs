@@ -274,6 +274,7 @@ async function run() {
       options: {
         target: { type: 'string' },
         proposals: { type: 'string' },
+        approvals: { type: 'boolean' },
         remind: { type: 'boolean' },
         'record-confirmation': { type: 'string' },
         final: { type: 'boolean' },
@@ -304,6 +305,7 @@ async function run() {
         values.final,
         values['pre-push'],
         values.remind,
+        values.approvals,
         values.proposals !== undefined,
       ].filter(Boolean).length > 1
     )
@@ -328,9 +330,15 @@ async function run() {
         const result = compare(
           cwd,
           base,
-          values.proposals || values.remind,
+          values.proposals || values.remind || values.approvals,
           pr
         );
+        if (values.approvals) {
+          if (pr || !base.workingTree)
+            throw Error('Inspect approvals in a local checkout');
+          const { approval } = await import('./changeset-review.mjs');
+          result.approval = approval(identity, result);
+        }
         comparisons.push({ ...result, remote });
         const { unknown, missing, notes, affected, mixed } = result;
         add(

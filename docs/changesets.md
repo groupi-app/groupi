@@ -112,7 +112,7 @@ Fix event date formatting in UTC timezones
 
 ## Branch-aware advice and batch review
 
-Run `pnpm changeset:check --json` to compare the working tree with the local
+Run `node scripts/workflow/changeset-check.mjs --json` to compare the working tree with the local
 merge base of `test`. Use `--target main` for a confirmed hotfix or promotion,
 or `--target develop` for a task targeting develop. Local refs may be stale.
 The report lists the revisions, linked groups, affected packages, exempt paths
@@ -136,7 +136,7 @@ For example, a batch could contain both of these choices.
 ]
 ```
 
-1. Run `pnpm changeset:check --proposals /path/to/batch.json --json`. Present
+1. Run `node scripts/workflow/changeset-check.mjs --proposals /path/to/batch.json --json`. Present
    `batch.pending` together and get explicit confirmation of the exact choices.
 2. Only after confirmation, repeat with `--record-confirmation DIGEST` using
    `batch.digest`. Review again if the digest changed. The private receipt in
