@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import { label, withCurrentWatch } from './watch.mjs';
 import { withLock } from './state.mjs';
@@ -146,7 +146,7 @@ function simulate(input, s, entries, entry) {
       : null,
   });
 }
-function main() {
+async function main() {
   const command = process.argv[2];
   const { values: v } = parseArgs({
     args: process.argv.slice(3),
@@ -158,7 +158,7 @@ function main() {
     },
   });
   requireValid(!process.stdin.isTTY);
-  const input = JSON.parse(readFileSync(0, 'utf8'));
+  const input = JSON.parse(await text(process.stdin));
   const { actor, reason } = input;
   requireValid(label(actor) && label(reason));
   return withLock('watches/managed', () => {
@@ -225,7 +225,7 @@ function main() {
   });
 }
 try {
-  printReport(main());
+  printReport(await main());
 } catch {
   printReport(
     report(

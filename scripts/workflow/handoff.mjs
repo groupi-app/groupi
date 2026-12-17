@@ -1,7 +1,7 @@
 import console from 'node:console';
 import process from 'node:process';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 import { hostname } from 'node:os';
 import { parseArgs } from 'node:util';
 import { git, shaPattern } from './base.mjs';
@@ -321,7 +321,7 @@ try {
   });
   requireValid(['show', 'update'].includes(action) && id(task));
   const input =
-    action === 'update' ? JSON.parse(readFileSync(0, 'utf8')) : null;
+    action === 'update' ? JSON.parse(await text(process.stdin)) : null;
   requireValid(safe(task) && (!review || action === 'show'));
   const result =
     action === 'update'
@@ -330,7 +330,7 @@ try {
           action,
           task,
           null,
-          review ? JSON.parse(readFileSync(0, 'utf8')) : []
+          review ? JSON.parse(await text(process.stdin)) : []
         );
   if (!process.argv.includes('--json'))
     console.log(
