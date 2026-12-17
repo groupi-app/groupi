@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "decisions": {
+    "allow": "Ordinary checks within a trusted checkout and authorized scope.",
+    "runtime": "Servers, previews and builds are blocked pending reviewed isolation and ownership.",
+    "remote": "Stop for exact target and effect authorization. Convex dev and deploy remain prohibited.",
+    "review": "Unresolved command or scope. Inspect effects and reconcile conflicting instructions before proceeding.",
+    "prohibited": "Use pnpm and follow the repository commit rules."
+  },
+  "runtime": [
+    "dev",
+    "build",
+    "start",
+    "preview"
+  ],
+  "validation": [
+    "node scripts/workflow/doctor.mjs",
+    "eslint .",
+    "tsc --noEmit",
+    "tsc --project tests/tsconfig.json",
+    "prettier --check .",
+    "node scripts/check-convex-contracts.mjs",
+    "node scripts/check-workspace-source.mjs",
+    "node scripts/convex-codegen.mjs",
+    "tsx scripts/lint-tokens.ts",
+    "vitest run",
+    "vitest run --coverage",
+    "tsx scripts/generate.ts --check",
+    "python3 scripts/generate-clients.py --check",
+    "python3 scripts/check-python-types.py",
+    "node --test tests/*.test.mjs",
+    "python3 -m unittest discover -s ../python-sdk/tests",
+    "vitest run --config vitest.config.ts",
+    "changeset status"
+  ],
+  "examples": {
+    "pnpm check": "allow",
+    "pnpm test:run": "allow",
+    "pnpm run preview": "runtime",
+    "pnpm run convex:deploy": "remote",
+    "pnpm run unknown": "review",
+    "yarn": "prohibited"
+  }
+}

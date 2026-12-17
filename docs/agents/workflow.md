@@ -4,6 +4,8 @@ Establish verification prerequisites early and present release-note decisions to
 
 ## Runtime readiness
 
+Follow the [command policy](../../.agents/rules/command-policy.json). Local runtime starts, previews, builds and Convex dev/deploy remain blocked. Reuse only verified, authorized endpoints. Leave borrowed processes running. ADR 0015 remains proposed.
+
 Use the [verification readiness command](../verification-readiness.md) for public
 deployment checks and its explicit authentication/device limitations.
 
