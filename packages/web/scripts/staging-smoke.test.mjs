@@ -118,13 +118,16 @@ for (const drift of [
 // Replay browser traffic at the adapter boundary with no network or deployment access.
 function browserFixture(faults = {}) {
   const forwarded = [];
+  const contained = [];
   const browserTypes = Object.fromEntries(
     ['chromium', 'firefox', 'webkit'].map(engine => [
       engine,
       {
         launch: async () => ({
           close: async () => {},
-          newContext: async () => {
+          newContext: async options => {
+            assert.deepEqual(options, { serviceWorkers: 'block' });
+            let scriptInstalled = false;
             let http;
             let ws;
             let contextEvents = {};
@@ -138,7 +141,9 @@ function browserFixture(faults = {}) {
                   isNavigationRequest: () => resourceType === 'document',
                 }),
                 abort: async () => {},
-                fulfill: async () => {},
+                fulfill: async response => {
+                  if (response.status === 204) contained.push(url);
+                },
                 fetch: async () => {
                   forwarded.push(method);
                   return {
@@ -151,6 +156,12 @@ function browserFixture(faults = {}) {
             };
             return {
               close: async () => {},
+              addInitScript: async script => {
+                const navigator = { prototype: { serviceWorker: {} } };
+                new Function('Navigator', `(${script})()`)(navigator);
+                assert.equal('serviceWorker' in navigator.prototype, false);
+                scriptInstalled = true;
+              },
               route: async (_, callback) => {
                 http = callback;
               },
@@ -162,9 +173,18 @@ function browserFixture(faults = {}) {
                   contextEvents[event] = callback;
                 },
                 goto: async url => {
+                  assert.equal(scriptInstalled, true);
                   origin = url;
                   await fixture(origin, 'document');
                   await fixture(origin + '/_next/static/chunk.js', 'script');
+                  if (faults.telemetry)
+                    await fixture(origin + '/monitoring?o=1', 'fetch', 'POST');
+                  if (faults.telemetryLookalike)
+                    await fixture(
+                      origin + '/monitoring/extra',
+                      'fetch',
+                      'POST'
+                    );
                   if (faults.httpWrite)
                     await fixture(
                       origin + '/api/auth/sign-in/magic-link',
@@ -183,6 +203,13 @@ function browserFixture(faults = {}) {
                       send: () => forwarded.push('WebSocket'),
                     }),
                     onMessage: callback => {
+                      if (faults.socketQuery)
+                        callback(
+                          JSON.stringify({
+                            type: 'ModifyQuerySet',
+                            modifications: [faults.socketQuery],
+                          })
+                        );
                       if (faults.socketWrite)
                         callback(
                           '{"type":"Mutation","udfPath":"presence:updateLastSeen","args":[{}]}'
@@ -209,7 +236,7 @@ function browserFixture(faults = {}) {
       },
     ])
   );
-  return { browserTypes, forwarded };
+  return { browserTypes, forwarded, contained };
 }
 
 test('reports both verified targets for every browser and marks signed-in behavior unverified', async () => {
@@ -266,3 +293,76 @@ test('blocks Convex mutation frames even on the verified backend socket', async 
   assert.deepEqual(result.checks[0].failures, ['socket-write-blocked']);
   assert.ok(forwarded.every(method => method === 'GET'));
 });
+
+test('contains same-origin telemetry without forwarding it', async () => {
+  const { browserTypes, forwarded, contained } = browserFixture({
+    telemetry: true,
+  });
+  const result = await runStagingSmoke(expected, browserTypes, {
+    checkPair: async () => pair,
+    fetcher: configFetcher(),
+  });
+  assert.equal(result.status, 'passed');
+  assert.ok(result.checks.every(check => check.containedTelemetry === 1));
+  assert.equal(contained.length, result.checks.length);
+  assert.ok(forwarded.every(method => method === 'GET'));
+});
+
+test('rejects POSTs to telemetry lookalike paths', async () => {
+  const { browserTypes, forwarded, contained } = browserFixture({
+    telemetryLookalike: true,
+  });
+  const result = await runStagingSmoke(expected, browserTypes, {
+    checkPair: async () => pair,
+    fetcher: configFetcher(),
+  });
+  assert.deepEqual(result.checks[0].failures, ['http-write-blocked']);
+  assert.deepEqual(contained, []);
+  assert.ok(forwarded.every(method => method === 'GET'));
+});
+
+for (const udfPath of [
+  'auth/queries:getCurrentUser',
+  'notifications/queries:getUnreadNotificationCount',
+  'friends/queries:getPendingRequests',
+]) {
+  test(`allows the anonymous ${udfPath} subscription`, async () => {
+    const { browserTypes, forwarded } = browserFixture({
+      socketQuery: { type: 'Add', udfPath, args: [{}] },
+    });
+    const result = await runStagingSmoke(expected, browserTypes, {
+      checkPair: async () => pair,
+      fetcher: configFetcher(),
+    });
+    assert.equal(result.status, 'passed');
+    assert.equal(
+      forwarded.filter(method => method === 'WebSocket').length,
+      result.checks.length
+    );
+  });
+}
+
+for (const [name, overrides] of Object.entries({
+  'non-allowlisted path': { udfPath: 'friends/queries:list' },
+  'non-empty args': { args: [{ userId: 'fixture' }] },
+  'empty array arg': { args: [[]] },
+  'null arg': { args: [null] },
+  'component path': { componentPath: 'fixture' },
+})) {
+  test(`blocks a subscription with ${name}`, async () => {
+    const { browserTypes, forwarded } = browserFixture({
+      socketQuery: {
+        type: 'Add',
+        udfPath: 'friends/queries:getPendingRequests',
+        args: [{}],
+        ...overrides,
+      },
+    });
+    const result = await runStagingSmoke(expected, browserTypes, {
+      checkPair: async () => pair,
+      fetcher: configFetcher(),
+    });
+    assert.deepEqual(result.checks[0].failures, ['socket-write-blocked']);
+    assert.ok(forwarded.every(method => method === 'GET'));
+  });
+}

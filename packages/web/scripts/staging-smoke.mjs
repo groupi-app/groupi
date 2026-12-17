@@ -6,6 +6,11 @@ const engines = ['chromium', 'firefox', 'webkit'];
 const sessionPath = '/api/auth/get-session';
 const timeout = 10000;
 const publicQuery = 'auth/queries:getCurrentUser';
+const anonymousQueries = new Set([
+  publicQuery,
+  'notifications/queries:getUnreadNotificationCount',
+  'friends/queries:getPendingRequests',
+]);
 const syncProtocolVersion = '1.31.4';
 const allowedAuthPaths = [sessionPath, '/api/auth/convex/token'];
 const requiredSettings = ['auth', 'discordOAuth', 'googleOAuth'];
@@ -73,10 +78,13 @@ function allowSocketMessage(raw) {
           change =>
             change.type === 'Remove' ||
             (change.type === 'Add' &&
-              change.udfPath === publicQuery &&
+              anonymousQueries.has(change.udfPath) &&
               change.componentPath === undefined &&
               Array.isArray(change.args) &&
               change.args.length === 1 &&
+              change.args[0] !== null &&
+              typeof change.args[0] === 'object' &&
+              !Array.isArray(change.args[0]) &&
               Object.keys(change.args[0]).length === 0)
         )
       );
@@ -107,8 +115,12 @@ function allowRequest(request, origin) {
 async function checkBrowserTarget(browser, origin, pair, checked) {
   const failures = new Set();
   let context;
+  let containedTelemetry = 0;
   try {
     context = await browser.newContext({ serviceWorkers: 'block' });
+    await context.addInitScript(() => {
+      delete Navigator.prototype.serviceWorker;
+    });
     let scriptLoaded = false;
     const wsOrigin = pair.web.convexUrl.replace(/^https:/, 'wss:');
     await context.routeWebSocket('**/*', socket => {
@@ -137,6 +149,16 @@ async function checkBrowserTarget(browser, origin, pair, checked) {
       const request = route.request();
       const url = new URL(request.url());
       const type = request.resourceType();
+      if (
+        url.origin === origin &&
+        url.pathname === '/monitoring' &&
+        !request.isNavigationRequest() &&
+        request.method() === 'POST'
+      ) {
+        await route.fulfill({ status: 204 });
+        containedTelemetry++;
+        return;
+      }
       if (!allowRequest(request, origin)) {
         if (
           !['GET', 'HEAD'].includes(request.method()) &&
@@ -295,6 +317,7 @@ async function checkBrowserTarget(browser, origin, pair, checked) {
     ...checked,
     status: failures.size ? 'failed' : 'passed',
     failures: [...failures].sort(),
+    containedTelemetry,
   };
 }
 
