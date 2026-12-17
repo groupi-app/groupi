@@ -77,6 +77,7 @@ export const test = base.extend<GroupiFixtures>({
   // Seeder - auto-cleanup after each test
 
   // Playwright parses fixture dependencies from this destructuring pattern.
+  // eslint-disable-next-line no-empty-pattern
   seeder: async ({}, use, testInfo) => {
     const seeder = new ConvexSeeder();
     try {

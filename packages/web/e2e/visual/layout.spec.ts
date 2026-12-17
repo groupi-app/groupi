@@ -28,7 +28,7 @@ test('synthetic Event creation, invitations, shared content and navigation fit',
   baseURL,
   authenticatedUser,
   seeder,
-}) => {
+}, testInfo) => {
   const personId = authenticatedUser.personId;
   if (!personId) throw new Error('Expected an onboarded synthetic user');
 
@@ -51,7 +51,19 @@ test('synthetic Event creation, invitations, shared content and navigation fit',
   );
 
   await page.goto('/settings/account');
-  const inviteLists = page.locator('a[href="/settings/invite-lists"]');
+  if (testInfo.project.use.isMobile) {
+    const settingsBack = page.getByRole('link', {
+      name: 'Settings',
+      exact: true,
+    });
+    await expectUnclipped(settingsBack, 'Settings back link');
+    await settingsBack.click();
+    await expect(page).toHaveURL(/\/settings$/);
+  }
+  const inviteLists = page.getByRole('link', {
+    name: 'Invite lists',
+    exact: true,
+  });
   await expectUnclipped(inviteLists, 'Invite lists navigation');
   await inviteLists.click();
   await expect(page).toHaveURL(/\/settings\/invite-lists$/);
