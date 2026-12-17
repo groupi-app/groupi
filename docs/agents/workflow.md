@@ -1,27 +1,64 @@
 # Agent Workflow
 
-Establish verification prerequisites early and present release-note decisions together.
+Use this guide to select a checkout, verify a change and report outstanding acceptance checks.
+
+- [Checkout and diagnosis](#checkout-and-diagnosis)
+- [Runtime readiness](#runtime-readiness)
+- [Local verification](#local-verification)
+- [Changeset approval](#changeset-approval)
+- [Worktree review](#worktree-review)
+
+## Checkout and diagnosis
+
+Follow [worktree kickoff](worktrees.md) on creation and reopen. Match the canonical checkout, common Git directory, branch and reviewed revision to the task. Run kickoff from independent trusted tooling. Keep reviews install-free. Skipped setup stays pending. For authorized initialization or targeted repair, use the launcher's trust checks and repair preview in that guide.
+
+From a trusted root with Node 22 or 24 and pinned pnpm, run `pnpm doctor --explain` offline. Combine `--web`, `--mobile`, `--backend`, `--shared` and `--pr` or use `--all`. Doctor reports prerequisites without installing anything. Check [script policy](../../.agents/rules/scripts.md) and use `node scripts/workflow/policy.mjs --json` to check policy alignment. Preserve native enforcement. Client hook interception needs separate verification.
+
+For structured reports append `--json`. Read individual checks and open gates even on mixed outcomes. Exit 3 indicates an internal error, 1 a failed check, 2 a blocked prerequisite and 0 no blocking result for the selected scope.
 
 ## Runtime readiness
 
-Follow the [command policy](../../.agents/rules/command-policy.json). Local runtime starts, previews, builds and Convex dev/deploy remain blocked. Reuse only verified, authorized endpoints. Leave borrowed processes running. ADR 0015 remains proposed.
+At kickoff list the browser and device checks the feature needs. Use `pnpm runtime:status --port 3000 --json` with the intended port to inspect local ownership. Leave borrowed processes running. Local starts, previews, builds and Convex dev/deploy remain blocked under the [command policy](../../.agents/rules/command-policy.json). Keep [authenticated browser isolation](../adr/0014-isolated-authenticated-browser-verification.md) in scope. [Local verification](../adr/0015-local-browser-verification.md) remains proposed.
 
-Use the [verification readiness command](../verification-readiness.md) for public
-deployment checks and its explicit authentication/device limitations.
+For an authorized public preview, set PREVIEW and BACKEND to the expected HTTPS origins and run from the candidate checkout.
 
-At feature kickoff, identify every required browser/device check and discover the available setup using read-only evidence: the user's supplied URL, current integration record, deployment metadata, public runtime configuration, and booted device inventory. Record:
+```sh
+pnpm doctor --web --online --url="$PREVIEW" --sha="$(git rev-parse HEAD)" --backend="$BACKEND" --json
+```
 
-- Frontend URL and exact source/deployment SHA; whether it includes the feature under test.
-- Backend URL/environment and evidence that its API/schema match that frontend. An HTTP 200 alone does not prove matching source.
-- An isolated signed-in session/test identity and which data mutations the user has authorized.
-- For native checks, installed feature build, device/simulator availability, matching backend, and a plan for actual VoiceOver observation.
+Follow [verification readiness](../verification-readiness.md) for deployment discovery. Record each prerequisite as ready, missing or unverified and recheck after source or deployment changes.
 
-Mark each prerequisite ready, missing, or unverified. Recheck when deployment/source/backend changes. Continue independent implementation and unit tests when a prerequisite is missing; report the exact blocked check and request only the missing setup or authorization. Use the [script policy](../../.agents/rules/scripts.md) for runtime boundaries. Existing approval remains valid within its scope.
+- Frontend URL and deployed SHA containing the feature.
+- Matching backend API and schema revision. Health proves reachability only.
+- Isolated signed-in test identity and authorized mutations. Signed-out smoke tests leave authenticated navigation open.
+- For native checks, matching installed build, backend and available device or simulator. Verify VoiceOver by observing focus and announcements.
 
-A signed-out route smoke test, mocked router test, or accessibility tree inspection is evidence only for what it exercises. Authenticated navigation needs the real app session; VoiceOver needs observed focus and announcements. Record unavailable checks as open gates, never as successful skips. Keep current gates in the [integration status](integration/current-status.md).
+Continue independent checks when blocked. Request only missing setup or authorization. Record exact outstanding checks in [integration status](integration/current-status.md) and verify dated evidence before relying on it.
+
+## Local verification
+
+Use the intended target consistently. Local comparisons can use stale refs. Confirm the actual PR base and head before reporting readiness.
+
+```sh
+node scripts/workflow/impact.mjs --target test --json
+pnpm verify:quick --target test
+pnpm verify --target test
+pnpm verify:results --target test --json
+```
+
+1. Inspect changed paths, downstream consumers, risk and reasons for excluded checks. Resolve uncertain comparisons.
+2. Use quick checks during edits for eligible file formatting, lint, affected types and tests. For tests alone use `pnpm verify --suite affected` or select `web`, `mobile`, `shared`, `convex` or `all`.
+3. Standard verification includes `pnpm check`, workspace source validation and selected tests. Check which commands ran. Changed Convex inputs or declarations can block execution. Follow script policy for separately authorized generation and backend validation. A manual generation claim cannot clear the freshness gate.
+4. Inspect the latest task report for stage, reuse and stale evidence. Pass the same `--task` ID throughout if overriding the checkout default. Rerun when inputs change. Keep failures reproduced on the base visible.
+
+Report local evidence separately from live CI, deployment and acceptance. Check current branch requirements and the full matrix. The [CI baseline](../ci-baseline.md) describes offline comparison and scheduling rollback. Post-change performance needs comparable live runs.
 
 ## Changeset approval
 
-After an agreed batch of user-facing work is concrete, prepare all proposed changesets together: each feature/fix summary, affected packages, and bump type. Present that batch once for user confirmation before creating the files. One approval covers the agreed summaries and package/bump choices; do not interrupt each ticket for the same decision. If existing session approval already covers those exact choices, proceed.
+Run `pnpm changeset:check --target test --json` against the intended target. Review exemptions, mixed work and package coverage. Follow [batch review](../changesets.md#branch-aware-advice-and-batch-review) to present all pending summaries, packages and bumps together. Obtain explicit user confirmation before creating one note per feature or fix. Reuse existing approval within scope and reconfirm only changed choices. Implementation approval and local receipts alone grant no authority. Recheck coverage after creation.
 
-Create separate changesets where the features/fixes warrant them; batching approval does not require combining unrelated release notes. If scope changes materially, present only the changed choices for confirmation. User confirmation is still required; broad implementation approval alone is not approval of a release-note summary. Follow [Changesets Guide](../changesets.md) for mechanics and non-user-facing exemptions.
+## Worktree review
+
+Run `pnpm worktree:inventory --json` for local registrations and associations. A scan can refresh the private index under `$XDG_STATE_HOME/groupi` (default `~/.local/state/groupi`). Use `--cached` for display only. Pins are separate. Unknown activity or ownership needs investigation.
+
+Preview one current inventory ID with `pnpm worktree:plan --id "$ID" --json`. Add `--size` for an estimate. Both inventory and plan accept `--online` for authorized GitHub reads. Inspect risks, ignored data, unpublished work and active sessions. A preview never authorizes deletion. Obtain separate approval for each exact target and operation, including pruning registrations. Refresh the plan and revalidate identity and status before acting. Stop on any change.
