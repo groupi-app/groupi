@@ -77,6 +77,7 @@ export const test = base.extend<GroupiFixtures>({
   // Seeder - auto-cleanup after each test
 
   // Playwright parses fixture dependencies from this destructuring pattern.
+  // eslint-disable-next-line no-empty-pattern
   seeder: async ({}, use, testInfo) => {
     const seeder = new ConvexSeeder();
     try {
@@ -137,8 +138,8 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Browser context with auth - uses E2E login endpoint for proper authentication
-  authenticatedContext: async (
+  // Keep the verified landing page and its session for the test.
+  authenticatedPage: async (
     { browser, baseURL, authenticatedUser, seeder },
     use
   ) => {
@@ -152,18 +153,14 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/events'
       );
-      await page.close();
-      await use(context);
+      await use(page);
     } finally {
       await context.close();
     }
   },
 
-  // Page with auth already set up
-  authenticatedPage: async ({ authenticatedContext }, use) => {
-    const page = await authenticatedContext.newPage();
-    await use(page);
-    await page.close();
+  authenticatedContext: async ({ authenticatedPage }, use) => {
+    await use(authenticatedPage.context());
   },
 
   // Unonboarded user - authenticated but no person record (for onboarding tests)
@@ -184,8 +181,8 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Browser context for unonboarded user
-  unonboardedContext: async (
+  // Keep the verified onboarding page so the form can finish loading.
+  unonboardedPage: async (
     { browser, baseURL, unonboardedUser, seeder },
     use
   ) => {
@@ -199,18 +196,14 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/onboarding'
       );
-      await page.close();
-      await use(context);
+      await use(page);
     } finally {
       await context.close();
     }
   },
 
-  // Page for unonboarded user
-  unonboardedPage: async ({ unonboardedContext }, use) => {
-    const page = await unonboardedContext.newPage();
-    await use(page);
-    await page.close();
+  unonboardedContext: async ({ unonboardedPage }, use) => {
+    await use(unonboardedPage.context());
   },
 });
 

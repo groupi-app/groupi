@@ -20,9 +20,6 @@ test.describe('Onboarding', () => {
   test('displays onboarding form for new users', async ({
     unonboardedPage,
   }) => {
-    // Navigate to onboarding
-    await unonboardedPage.goto('/onboarding');
-
     // Wait for page to load
     const usernameInput = unonboardedPage.locator('#username');
 
@@ -33,9 +30,6 @@ test.describe('Onboarding', () => {
   test('completes onboarding with valid profile data', async ({
     unonboardedPage,
   }) => {
-    // Navigate to onboarding
-    await unonboardedPage.goto('/onboarding');
-
     // Create onboarding page object
     const { OnboardingPage } = await import(
       '../../page-objects/onboarding.page'
@@ -69,8 +63,6 @@ test.describe('Onboarding', () => {
   });
 
   test('validates username requirements', async ({ unonboardedPage }) => {
-    await unonboardedPage.goto('/onboarding');
-
     const usernameInput = unonboardedPage.locator('#username');
     await expect(usernameInput).toBeVisible({ timeout: 10000 });
 
@@ -92,8 +84,6 @@ test.describe('Onboarding', () => {
       name: 'Existing User',
     });
 
-    await unonboardedPage.goto('/onboarding');
-
     const usernameInput = unonboardedPage.locator('#username');
     await expect(usernameInput).toBeVisible({ timeout: 10000 });
     await usernameInput.fill(existingUsername);
@@ -107,8 +97,6 @@ test.describe('Onboarding', () => {
   });
 
   test('allows skipping optional fields', async ({ unonboardedPage }) => {
-    await unonboardedPage.goto('/onboarding');
-
     const usernameInput = unonboardedPage.locator('#username');
     await expect(usernameInput).toBeVisible({ timeout: 10000 });
 
@@ -128,8 +116,6 @@ test.describe('Onboarding', () => {
   test('preserves form data on validation error', async ({
     unonboardedPage,
   }) => {
-    await unonboardedPage.goto('/onboarding');
-
     const usernameInput = unonboardedPage.locator('#username');
     await expect(usernameInput).toBeVisible({ timeout: 10000 });
 
