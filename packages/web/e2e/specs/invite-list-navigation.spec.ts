@@ -18,7 +18,11 @@ for (const legacy of [false, true]) {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.bringToFront();
-    await page.goto('/settings/account', { waitUntil: 'domcontentloaded' });
+    // Enter Account through the authenticated Settings layout so the account
+    // query starts after the browser has resolved auth and onboarding.
+    await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: 'Account', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
     const listsLink = page.locator('a[href="/settings/invite-lists"]');
     await expect(listsLink).toBeVisible(); // A sign-in redirect must fail, not skip.
