@@ -276,8 +276,19 @@ test('all profiles expose independent native, PR and backend gaps without runnin
   assert.equal(git('status', '--porcelain'), before);
 });
 
+// In-process checks need the same pinned pnpm and Git configuration as run().
+function onlineFixture(t) {
+  const f = healthy(t);
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  process.env = { ...f.env };
+  return f;
+}
+
 test('authorized preview refresh reports public evidence independently and sanitizes failures', async t => {
-  const { git, cwd } = healthy(t);
+  const { git, cwd } = onlineFixture(t);
   const { diagnoseOnline } = await import('./doctor.mjs');
   const sha = git('rev-parse', 'HEAD');
   const backend = 'https://expected.convex.cloud';
@@ -325,7 +336,7 @@ test('authorized preview refresh reports public evidence independently and sanit
 });
 
 test('invalid targets and missing online authorization never contact a service', async t => {
-  const { cwd, git, run } = healthy(t);
+  const { cwd, git, run } = onlineFixture(t);
   const { diagnoseOnline } = await import('./doctor.mjs');
   let calls = 0;
   const args = [
