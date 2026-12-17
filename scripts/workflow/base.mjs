@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 export function git(cwd, ...args) {
@@ -35,10 +35,29 @@ export function git(cwd, ...args) {
 export function eventPR(env = process.env) {
   if (!['pull_request', 'pull_request_target'].includes(env.GITHUB_EVENT_NAME))
     return;
-  const pr = JSON.parse(
-    readFileSync(env.GITHUB_EVENT_PATH, 'utf8')
-  ).pull_request;
-  if (!pr) throw Error('Missing PR metadata');
+  const repository = 'groupi-app/groupi';
+  if (
+    env.GITHUB_EVENT_NAME !== 'pull_request' ||
+    env.GITHUB_ACTIONS !== 'true' ||
+    env.GITHUB_REPOSITORY !== repository ||
+    !lstatSync(env.GITHUB_EVENT_PATH).isFile()
+  )
+    throw Error('Expected a Groupi pull request runner event');
+  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+  const pr = event.pull_request;
+  if (
+    !Number.isSafeInteger(pr?.number) ||
+    pr.number <= 0 ||
+    pr.number !== event.number ||
+    env.GITHUB_REF !== 'refs/pull/' + pr.number + '/merge' ||
+    event.repository?.full_name !== repository ||
+    pr.base?.repo?.full_name !== repository ||
+    !pr.head?.repo?.full_name ||
+    !pr.head.ref ||
+    !shaPattern.test(env.GITHUB_SHA) ||
+    ![pr.head.sha, pr.merge_commit_sha].includes(env.GITHUB_SHA)
+  )
+    throw Error('Incomplete or conflicting runner and PR metadata');
   return pr;
 }
 
@@ -63,6 +82,22 @@ export function resolveBase({
       (head !== undefined && head !== pr.head.sha)
     )
       throw Error('Requested target or revision conflicts with the PR');
+    const origin = git(cwd, 'config', '--get', 'remote.origin.url').trim();
+    if (
+      !/^(?:https:\/\/github\.com\/|git@github\.com:)groupi-app\/groupi(?:\.git)?$/i.test(
+        origin
+      )
+    )
+      throw Error('Expected Groupi origin');
+    const checkout = git(cwd, 'rev-parse', 'HEAD').trim();
+    if (
+      pr.head.sha === pr.base.sha ||
+      (checkout !== pr.head.sha &&
+        (checkout !== pr.merge_commit_sha ||
+          git(cwd, 'show', '-s', '--format=%P', checkout).trim() !==
+            pr.base.sha + ' ' + pr.head.sha))
+    )
+      throw Error('Expected exact PR head or its two-parent merge checkout');
     target = pr.base.ref;
     head = pr.head.sha;
   } else if (final) throw Error('Final readiness needs verified PR revisions');
@@ -107,7 +142,7 @@ export function resolveBase({
     base,
     head,
     mergeBase,
-    freshness: pr ? 'verified' : 'local',
+    freshness: pr ? 'event-snapshot' : 'local',
     workingTree,
     promotion,
   };

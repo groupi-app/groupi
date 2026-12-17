@@ -110,6 +110,52 @@ Create a file in `.changeset/` with a random name (e.g., `.changeset/my-change.m
 Fix event date formatting in UTC timezones
 ```
 
+## Branch-aware advice and batch review
+
+Run `pnpm changeset:check --json` to compare the working tree with the local
+merge base of `test`. Use `--target main` for a confirmed hotfix or promotion,
+or `--target develop` for a task targeting develop. Local refs may be stale.
+The report lists the revisions, linked groups, affected packages, exempt paths
+and reasons, unresolved paths, and missing or malformed notes. Check that each
+summary covers its feature. A linked group still needs explicit selections for
+the packages with changes. Review mixed work separately.
+
+Prepare a JSON array outside the checkout, with one entry per feature or fix.
+For example, a batch could contain both of these choices.
+
+```json
+[
+  {
+    "summary": "Fix event date formatting in UTC.",
+    "releases": { "@groupi/web": "patch" }
+  },
+  {
+    "summary": "Add weekly reminder scheduling.",
+    "releases": { "@groupi/shared": "minor", "@groupi/mobile": "minor" }
+  }
+]
+```
+
+1. Run `pnpm changeset:check --proposals /path/to/batch.json --json`. Present
+   `batch.pending` together and get explicit confirmation of the exact choices.
+2. Only after confirmation, repeat with `--record-confirmation DIGEST` using
+   `batch.digest`. Review again if the digest changed. The private receipt in
+   `$XDG_STATE_HOME/groupi/changesets` (default `~/.local/state/groupi/changesets`)
+   stores hashes. It helps recall unchanged choices and grants no authority.
+   Recheck instructions and any revocations before acting.
+3. After approval, use `pnpm changeset` per approved choice and check the
+   resulting files. The comparison never creates notes. Missing notes continue
+   to fail even after confirmation. Exit 1 indicates a failed check, 2 a
+   blocked comparison and 3 an internal error.
+
+The Stop hook advises once per material change. The push advisory reads each
+nondeleted Git ref tuple independently and ignores working-only notes. CI uses
+the runner event for PRs to test, develop and main. Its snapshot binds the
+checkout to the exact head or merge parents and cannot establish later remote
+freshness. Same-repository promotions retain accumulated notes. The GitHub
+Actions version PR can consume existing notes for matching version-only bumps.
+Unexpected release edits still require review.
+
 ## Enforcement Mechanisms
 
 ### Local Enforcement (Pre-Push Hook)
@@ -132,10 +178,11 @@ The hook runs automatically and:
 
 ### CI Enforcement (Pull Request Check)
 
-The `changeset-check.yml` workflow runs on all PRs to `main`:
-
-- Fails if no changeset is found
-- Can be skipped with the `skip-changeset` label
+The existing `pnpm changeset status --since=origin/main` check remains enforced
+on PRs to main unless maintainers authorize the `skip-changeset` label. Record
+the reason and affected scope on the PR. The push hook and CI report any
+disagreement with the advisory comparison. Review discrepancies before
+switching enforcement. Existing exemptions never bypass the advisory.
 
 ## Skipping Changeset Checks
 
