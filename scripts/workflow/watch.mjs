@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url';
+import { managedStatus } from './managed.mjs';
 import process from 'node:process';
 // Manual observation adapter. Normalized input from a supervising parent is
 // evidence only. Never subscribe, poll, execute fork code or grant authority.
@@ -11,7 +13,7 @@ function requireValid(ok) {
   if (!ok) throw Error();
 }
 const sha = v => typeof v === 'string' && shaPattern.test(v);
-const label = v =>
+export const label = v =>
   typeof v === 'string' &&
   /^[a-zA-Z0-9_-]{1,128}$/.test(v) &&
   !/gh[pousr]_|github_pat_|bearer|password|secret|token|xox[baprs]-|sk-|[a-z0-9]{40}/i.test(
@@ -228,6 +230,13 @@ function coverage(s, hold) {
   if (n.state !== 'active' || !n.lastSync) return 'unverified';
   return Date.now() - Date.parse(n.lastSync) > 120000 ? 'stale' : 'healthy';
 }
+export function withCurrentWatch(pr, fn) {
+  return withLock('watches/groupi-app-groupi-' + pr, () => {
+    const { snapshot: s, hold } = observe(pr, null, 'status');
+    requireValid(s && !s.fork && coverage(s, hold) === 'healthy');
+    return fn(s);
+  });
+}
 function main() {
   const action = process.argv[2];
   const { values } = parseArgs({
@@ -254,6 +263,7 @@ function main() {
     events,
     newEvents,
   } = observe(pr, input, action);
+  const managed = managedStatus(pr);
   if (!s)
     return createReport({
       stage: 'watch',
@@ -261,6 +271,7 @@ function main() {
         repository,
         pr,
         mode: 'observe',
+        managed,
         eligible: null,
         health: 'unverified',
         owner: null,
@@ -311,6 +322,7 @@ function main() {
     ...s,
     generation,
     events,
+    managed,
     released,
     integration,
     mode: 'observe',
@@ -338,6 +350,7 @@ function main() {
         status: covered ? 'ready' : 'unverified',
         reason: [
           `PR #${pr} (${s.owner})`,
+          'Managed pause ' + (managed.pause?.scope ?? 'none'),
           watch.expected,
           s.native.state,
           health,
@@ -350,21 +363,22 @@ function main() {
     ],
   });
 }
-try {
-  printReport(main());
-} catch {
-  printReport(
-    createReport({
-      stage: 'watch',
-      checks: [
-        {
-          id: 'watch',
-          status: 'blocked',
-          required: true,
-          reason:
-            'Verify PR identity, coordinator, snapshot order and private watch state.',
-        },
-      ],
-    })
-  );
-}
+if (import.meta.url === pathToFileURL(process.argv[1]).href)
+  try {
+    printReport(main());
+  } catch {
+    printReport(
+      createReport({
+        stage: 'watch',
+        checks: [
+          {
+            id: 'watch',
+            status: 'blocked',
+            required: true,
+            reason:
+              'Verify PR identity, coordinator, snapshot order and private watch state.',
+          },
+        ],
+      })
+    );
+  }
