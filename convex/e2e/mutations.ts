@@ -842,29 +842,29 @@ async function retireAttempt(
       const where = [
         { field: 'userId' as const, operator: 'eq' as const, value: userId },
       ];
-      const { page } = await ctx.runQuery(
-        components.betterAuth.adapter.findMany,
-        {
-          model,
-          where,
-          paginationOpts: { cursor: null, numItems: 100 },
-        }
-      );
-      for (const row of page) {
-        await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
-          input: {
+      const removedIds = new Set<string>();
+      // Deleting a page exposes the next page at the start of the index.
+      while (true) {
+        const { page } = await ctx.runQuery(
+          components.betterAuth.adapter.findMany,
+          {
             model,
-            where: [{ field: '_id', operator: 'eq', value: String(row._id) }],
-          },
-        });
-      }
-      if (
-        await ctx.runQuery(components.betterAuth.adapter.findOne, {
-          model,
-          where,
-        })
-      ) {
-        throw new Error('Fixture credentials remain');
+            where,
+            paginationOpts: { cursor: null, numItems: 100 },
+          }
+        );
+        if (!page.length) break;
+        for (const row of page) {
+          const id = String(row._id);
+          if (removedIds.has(id)) throw new Error('Fixture credentials remain');
+          await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
+            input: {
+              model,
+              where: [{ field: '_id', operator: 'eq', value: id }],
+            },
+          });
+          removedIds.add(id);
+        }
       }
     }
     await retireAuthRecord(ctx, 'user', userId);
@@ -909,6 +909,13 @@ async function retireAttempt(
     await cascadeDeleteEventData(ctx, eventId);
   }
   await retireFixtureGroups(ctx, attempt);
+  for (const groupId of attempt.groupIds) {
+    const departures = ctx.db
+      .query('groupMembershipDepartures')
+      .withIndex('by_groupId_and_personId', q => q.eq('groupId', groupId));
+    for await (const departure of departures)
+      await ctx.db.delete(departure._id);
+  }
   for (const inviteId of attempt.inviteIds) {
     if (await ctx.db.get(inviteId)) await ctx.db.delete(inviteId);
   }
@@ -948,16 +955,16 @@ async function retireAttempt(
     }
   }
   for (const personId of attempt.personIds) {
-    for (const { roomId } of await fixturePresence.listUser(
-      ctx,
-      personId,
-      false,
-      100
-    )) {
-      await fixturePresence.removeRoomUser(ctx, roomId, personId);
-    }
-    if ((await fixturePresence.listUser(ctx, personId, false, 1)).length) {
-      throw new Error('Fixture room participation remains');
+    const removedRoomIds = new Set<string>();
+    while (true) {
+      const rooms = await fixturePresence.listUser(ctx, personId, false, 100);
+      if (!rooms.length) break;
+      for (const { roomId } of rooms) {
+        if (removedRoomIds.has(roomId))
+          throw new Error('Fixture room participation remains');
+        await fixturePresence.removeRoomUser(ctx, roomId, personId);
+        removedRoomIds.add(roomId);
+      }
     }
     for (const table of [
       'personPresence',
@@ -1032,6 +1039,16 @@ async function retireAttempt(
     ...membershipIds,
   ]) {
     if (await ctx.db.get(id)) throw new Error('Fixture data remains');
+  }
+  for (const groupId of attempt.groupIds) {
+    if (
+      await ctx.db
+        .query('groupMembershipDepartures')
+        .withIndex('by_groupId_and_personId', q => q.eq('groupId', groupId))
+        .first()
+    ) {
+      throw new Error('Fixture Group departures remain');
+    }
   }
   for (const user of users) await ctx.db.delete(user._id);
   const retiredAt = Date.now();

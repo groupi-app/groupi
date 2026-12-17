@@ -138,7 +138,7 @@ describe('native E2E fixtures', () => {
         name: 'Disposable Group',
       }
     );
-    const fixtureMembership = await t.run(async ctx => {
+    const { fixtureMembership, departures } = await t.run(async ctx => {
       await ctx.db.patch(sharedGroup, { memberCount: 2 });
       const now = Date.now();
       await ctx.db.insert('communityExclusions', {
@@ -153,12 +153,31 @@ describe('native E2E fixtures', () => {
         createdAt: now,
         updatedAt: now,
       });
-      return ctx.db.insert('groupMemberships', {
+      const fixtureMembership = await ctx.db.insert('groupMemberships', {
         groupId: sharedGroup,
         personId: fixture.personId,
         role: 'MEMBER',
         joinedAt: now,
       });
+      const departures = await Promise.all(
+        [ownedGroup, sharedGroup].map(async groupId => {
+          const groupMembershipId = await ctx.db.insert('groupMemberships', {
+            groupId,
+            personId: owner.personId,
+            role: 'MEMBER',
+            joinedAt: now,
+          });
+          await ctx.db.delete(groupMembershipId);
+          return ctx.db.insert('groupMembershipDepartures', {
+            groupId,
+            personId: owner.personId,
+            groupMembershipId,
+            endedAt: now,
+            cleanup: 'COMPLETE',
+          });
+        })
+      );
+      return { fixtureMembership, departures };
     });
 
     expect(
@@ -168,6 +187,8 @@ describe('native E2E fixtures', () => {
       })
     ).toMatchObject({ success: true });
     expect(await t.run(ctx => ctx.db.get(ownedGroup))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(departures[0]))).toBeNull();
+    expect(await t.run(ctx => ctx.db.get(departures[1]))).not.toBeNull();
     expect(await t.run(ctx => ctx.db.get(fixtureMembership))).toBeNull();
     expect(await t.run(ctx => ctx.db.get(sharedGroup))).toMatchObject({
       memberCount: 1,
@@ -592,7 +613,7 @@ describe('native E2E fixtures', () => {
       vi.useRealTimers();
     }
   });
-  it('continues job retirement after an attempt fails and retries it after recovery', async () => {
+  it('retires all session and presence pages before issuing a receipt', async () => {
     const t = createE2ETestInstance();
     const runId = 'cleanup-failure';
     vi.stubEnv('GROUPI_TEST_RUN_ID', runId);
@@ -628,11 +649,70 @@ describe('native E2E fixtures', () => {
             },
           },
         });
-      let extraSessionId: string | undefined;
-      for (let index = 0; index < 100; index++) {
-        const session = await addSession(index);
-        extraSessionId = session._id;
+      for (let index = 0; index <= 100; index++) {
+        await addSession(index);
+        await t.mutation(components.presence.public.heartbeat, {
+          roomId: `fixture-room-${index}`,
+          userId: user.personId,
+          sessionId: `fixture-presence-${index}`,
+          interval: 10_000,
+        });
       }
+
+      const result = await t.action(api.e2e.mutations.cleanupFixtureRun, args);
+      expect(result).toMatchObject({
+        receipts: [{ attemptId: 'first', success: true }],
+        unconfirmedAttemptIds: [],
+      });
+      expect(
+        await t.query(components.betterAuth.adapter.findOne, {
+          model: 'session',
+          where: [{ field: 'userId', operator: 'eq', value: user.userId }],
+        })
+      ).toBeNull();
+      expect(
+        await t.query(components.presence.public.listUser, {
+          userId: user.personId,
+        })
+      ).toEqual([]);
+      expect(await t.run(ctx => ctx.db.get(user.personId))).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('continues job retirement after an attempt fails and retries it after recovery', async () => {
+    const t = createE2ETestInstance();
+    const runId = 'cleanup-failure';
+    vi.stubEnv('GROUPI_TEST_RUN_ID', runId);
+    vi.stubEnv('GROUPI_TEST_RUN_EXPIRES_AT', String(Date.now() + 60_000));
+    vi.stubEnv('GROUPI_TEST_DELIVERY_MODE', 'capture');
+    try {
+      const args = { fixtureKey: FIXTURE_KEY, runId };
+      const fixtureId = await t.mutation(
+        api.e2e.mutations.beginFixtureAttempt,
+        {
+          ...args,
+          attemptId: 'first',
+        }
+      );
+      const user = await t.mutation(api.e2e.mutations.createTestSession, {
+        fixtureId,
+        fixtureKey: FIXTURE_KEY,
+        email: 'cleanup-failure@example.invalid',
+        name: 'Fixture',
+        username: 'cleanup-failure',
+      });
+      const now = Date.now();
+      const untrackedGroup = await t.run(ctx =>
+        ctx.db.insert('groups', {
+          name: 'Untracked Group',
+          ownerId: user.personId,
+          memberCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        })
+      );
       await t.mutation(api.e2e.mutations.beginFixtureAttempt, {
         ...args,
         attemptId: 'second',
@@ -649,12 +729,7 @@ describe('native E2E fixtures', () => {
         cursor: failed.nextCursor,
       });
       expect(next.receipts).toMatchObject([{ attemptId: 'second' }]);
-      await t.mutation(components.betterAuth.adapter.deleteOne, {
-        input: {
-          model: 'session',
-          where: [{ field: '_id', operator: 'eq', value: extraSessionId }],
-        },
-      });
+      await t.run(ctx => ctx.db.delete(untrackedGroup));
       const recovered = await t.action(
         api.e2e.mutations.cleanupFixtureRun,
         args
