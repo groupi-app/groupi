@@ -4,6 +4,57 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
+// Forward only known flags to the exact root script they describe.
+const reportFlags = ['--json', '--quiet', '--explain'];
+const offlineCommands = new Map([
+  [
+    'doctor',
+    [
+      'doctor.mjs',
+      [
+        ...reportFlags,
+        '--all',
+        '--web',
+        '--mobile',
+        '--backend',
+        '--shared',
+        '--pr',
+      ],
+    ],
+  ],
+  [
+    'changeset:check',
+    ['changeset-check.mjs', [...reportFlags, '--final', '--pre-push']],
+  ],
+  ['runtime:status', ['runtime.mjs status', reportFlags]],
+  ['worktree:inventory', ['inventory.mjs', ['--json', '--cached']]],
+]);
+
+function offlineOptions([name, ...args], scripts) {
+  const entry = offlineCommands.get(name);
+  if (!entry || scripts[name] !== 'node scripts/workflow/' + entry[0])
+    return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (entry[1].includes(arg)) continue;
+    if (
+      name === 'changeset:check' &&
+      (arg === '--target' || arg.startsWith('--target='))
+    ) {
+      const target = arg === '--target' ? args[++i] : arg.slice(9);
+      if (['test', 'main', 'develop'].includes(target)) continue;
+    }
+    if (
+      name === 'worktree:inventory' &&
+      arg === '--selected' &&
+      /^[a-f0-9]{64}$/.test(args[++i])
+    )
+      continue;
+    return false;
+  }
+  return true;
+}
+
 function classify(command, policy) {
   const packages = [
     '.',
@@ -35,13 +86,22 @@ function classify(command, policy) {
     return inspect(scripts[name], dir, new Set([...visited, key]));
   }
   function inspect(line, dir, visited) {
-    if (/[\\`$;|<>\n\r()]/.test(line)) return 'review';
+    if (/[\\`$;|<>\n\r]/.test(line)) return 'review';
     const decisions = line
       .split('&&')
       .map(part => simple(part.trim(), dir, visited));
     return decisions.find(d => d !== 'allow') ?? 'allow';
   }
   function simple(part, dir, visited) {
+    // Literal Git arguments at the shell boundary do not invoke a manager.
+    // Keep wrappers, shell expansion and arbitrary Git options under review.
+    if (
+      !visited.size &&
+      (/^git\s+grep\s+(?:[\w./]+|'(?!-)[^']+'|"(?!-)[^"]+")$/.test(part) ||
+        /^git\s+commit\s+-m\s+(?:'[^']+'|"[^"]+")$/.test(part))
+    )
+      return 'allow';
+    if (/[()]/.test(part)) return 'review';
     if (policy.validation.includes(part)) return 'allow';
     // Accept quoting of literal word fragments only. No shell evaluation.
     part = part.replace(/'([\w@.:/-]*)'|"([\w@.:/-]*)"/g, (_, a, b) => a ?? b);
@@ -90,12 +150,11 @@ function classify(command, policy) {
       return script('.', 'generate', visited);
     if (words[0] === 'run') words.shift();
     if (
-      words[0] === 'doctor' &&
-      words
-        .slice(1)
-        .every(arg => ['--json', '--quiet', '--explain'].includes(arg))
+      words.length > 1 &&
+      dir === '.' &&
+      offlineOptions(words, manifests.get(dir).scripts)
     )
-      return script(dir, 'doctor', visited);
+      return script(dir, words[0], visited);
     if (words[0] === 'exec')
       return simple(words.slice(1).join(' '), dir, visited);
     if (['publish', 'convex:deploy', 'convex:dev', 'deploy'].includes(words[0]))

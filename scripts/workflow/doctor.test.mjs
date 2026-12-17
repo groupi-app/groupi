@@ -305,6 +305,9 @@ test('authorized preview refresh reports public evidence independently and sanit
     });
     assert.doesNotMatch(JSON.stringify(result), /do-not-emit/);
     assert.equal(calls, pattern ? 1 : 2);
+    assert.equal(result.identity.previewOrigin, 'https://test.groupi.gg');
+    assert.equal(result.identity.backendOrigin, backend);
+    assert.equal(result.identity.ownership, 'unverified');
     const get = id => result.checks.find(c => c.id === id);
     if (pattern) {
       assert.match(get('web.preview').reason, pattern);
@@ -341,6 +344,8 @@ test('invalid targets and missing online authorization never contact a service',
     );
     assert.equal(report.exitCode, 2);
     assert.doesNotMatch(JSON.stringify(report), /do-not-emit/);
+    assert.equal(report.identity.previewOrigin, undefined);
+    assert.equal(report.identity.backendOrigin, undefined);
   }
   assert.equal(calls, 0);
   assert.equal(run(['--json', '--pr', '--online']).status, 2);

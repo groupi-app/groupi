@@ -458,13 +458,20 @@ export async function diagnoseOnline(cwd, args, fetcher = fetch) {
       status: 'blocked',
       required: true,
       evidenceAgeMs: 0,
-      reason: 'Incomplete or invalid authorized preview target',
+      reason:
+        'Incomplete or invalid online target. Verify ownership and permission separately.',
       affectedWork: 'Public readiness',
       nextAction:
         'Use --web, --pr or --backend with --online --url=<Groupi preview origin> --sha=<HEAD> --backend=<Convex origin>',
     });
     return report();
   }
+  // Host syntax limits public requests but cannot establish ownership.
+  Object.assign(identity, {
+    previewOrigin: options.url,
+    backendOrigin: options.backend,
+    ownership: 'unverified',
+  });
   preview.required = health.required = true;
   try {
     const evidence = await checkReadiness(options, fetcher);

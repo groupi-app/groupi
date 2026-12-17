@@ -12,7 +12,7 @@ from typing import Optional
 # Dispatch only repository script invocations. This hook cannot establish trust
 # in a checkout, infer an interactive alias, or authorize a native tool call.
 SCRIPT = re.compile(
-    r"(?:^|[\s/;&|(])(?:pnpm|pnpx|npm|yarn|npx|next|turbo|convex|expo|vite)"
+    r"(?:^|[\s/=;&|(])(?:pnpm|pnpx|npm|yarn|npx|next|turbo|convex|expo|vite)"
     r"(?=\s|$|[;&|)])|\brex\s+run\b|^\s*(?:(?:ba|z)?sh\s+-\w*c|eval\s)"
 )
 COMMIT_TYPE = r"(?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
