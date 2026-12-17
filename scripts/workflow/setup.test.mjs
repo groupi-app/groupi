@@ -249,3 +249,148 @@ test('hook repair rejects a modified installer helper', t => {
   assert.equal(f.run('repair', '--only', 'hooks').exitCode, 2);
   assert.equal(existsSync(join(f.cwd, '.husky/_/h')), false);
 });
+
+function kickoff(f, client, ...args) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, 'kickoff.mjs'),
+      '--client',
+      client,
+      '--checkout',
+      f.cwd,
+      '--branch',
+      'task',
+      '--common-dir',
+      join(f.cwd, '.git'),
+      '--json',
+      ...args,
+    ],
+    { cwd: f.home, env: f.env, encoding: 'utf8' }
+  );
+  assert.equal(result.stderr, '');
+  const report = JSON.parse(result.stdout);
+  assert.equal(result.status, report.exitCode);
+  return report;
+}
+
+test('creation clients show pending setup for the selected native checkout without installing', t => {
+  const f = fixture(t);
+  for (const client of ['codex', 'cursor', 'workmux', 't3', 'git']) {
+    const report = kickoff(f, client);
+    assert.equal(report.identity.checkout, f.cwd);
+    assert.equal(report.exitCode, 2);
+    assert.match(
+      report.checks.find(c => c.id === 'initialization').reason,
+      /--initialize/
+    );
+  }
+  assert.equal(f.calls(), '');
+  assert.equal(existsSync(f.env.XDG_STATE_HOME), false);
+});
+
+test('authorized kickoff initializes once and reopen checks readiness without repeating setup', t => {
+  const f = fixture(t);
+  const report = kickoff(
+    f,
+    't3',
+    '--initialize',
+    '--trusted-head',
+    f.git('rev-parse', 'HEAD')
+  );
+  assert.equal(report.exitCode, 0, JSON.stringify(report));
+  assert.equal(report.setup.stage, 'setup');
+  assert.equal(
+    f.calls(),
+    'install --frozen-lockfile\ncheck:workspace-source\n'
+  );
+  const reopened = kickoff(f, 'cursor');
+  assert.equal(reopened.exitCode, 0, JSON.stringify(reopened));
+  assert.equal(
+    f.calls(),
+    'install --frozen-lockfile\ncheck:workspace-source\n'
+  );
+});
+
+test('review kickoff stays read-only even with an initialization request or mismatched target', t => {
+  const f = fixture(t);
+  const args = ['--initialize', '--trusted-head', f.git('rev-parse', 'HEAD')];
+  assert.equal(
+    kickoff(f, 'git', '--review').checks.find(c => c.id === 'initialization')
+      .status,
+    'not-applicable'
+  );
+  assert.equal(kickoff(f, 'git', '--review', ...args).exitCode, 2);
+  assert.equal(
+    kickoff(f, 'git', '--initialize', '--trusted-head', '0'.repeat(40))
+      .exitCode,
+    2
+  );
+  f.git('branch', '-m', 'other');
+  assert.equal(kickoff(f, 'git', ...args).exitCode, 2);
+  assert.equal(f.calls(), '');
+});
+
+test('Cursor bootstrap announces pending initialization without running checkout code', () => {
+  const config = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, '../../.cursor/worktrees.json'),
+      'utf8'
+    )
+  );
+  assert.deepEqual(config['setup-worktree'], [
+    'echo "Groupi setup pending. Run trusted kickoff, then --initialize after review. See docs/agents/worktrees.md"',
+  ]);
+});
+
+test('sibling checkout dependency versions stay isolated through a failed kickoff and retry', t => {
+  const first = fixture(t);
+  const second = fixture(t);
+  second.env.XDG_STATE_HOME = first.env.XDG_STATE_HOME;
+  function initialize(f, client, version) {
+    f.file(
+      'pnpm-lock.yaml',
+      'importers:\n  .:\n    dependencies:\n      example: ' + version + '\n'
+    );
+    f.commit();
+    return kickoff(
+      f,
+      client,
+      '--initialize',
+      '--trusted-head',
+      f.git('rev-parse', 'HEAD')
+    );
+  }
+  assert.equal(initialize(first, 'codex', '1.0.0').exitCode, 0);
+  assert.equal(second.calls(), '');
+  second.file('../offline');
+  const failure = initialize(second, 'workmux', '2.0.0');
+  assert.equal(failure.exitCode, 1);
+  assert.match(
+    failure.checks.find(c => c.id === 'initialization').reason,
+    /pending/i
+  );
+  rmSync(join(second.home, 'offline'));
+  assert.equal(
+    kickoff(
+      second,
+      'workmux',
+      '--initialize',
+      '--trusted-head',
+      second.git('rev-parse', 'HEAD')
+    ).exitCode,
+    0
+  );
+  assert.match(
+    readFileSync(join(first.cwd, 'node_modules/.pnpm/lock.yaml'), 'utf8'),
+    /example: 1\.0\.0/
+  );
+  assert.match(
+    readFileSync(join(second.cwd, 'node_modules/.pnpm/lock.yaml'), 'utf8'),
+    /example: 2\.0\.0/
+  );
+  assert.equal(
+    first.calls(),
+    'install --frozen-lockfile\ncheck:workspace-source\n'
+  );
+});
