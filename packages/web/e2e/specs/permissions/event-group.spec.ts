@@ -191,6 +191,9 @@ test('Organizer saves an Event edit and an Attendee cannot open its settings', a
   await owner.page.reload({ waitUntil: 'domcontentloaded' });
   await expect(title).toHaveValue('Fixture Event renamed by Organizer');
 
+  // Release the Organizer's live subscriptions before signing in the Attendee.
+  await owner.page.close();
+
   phase('permissions-attendee-settings');
   await attendee.authenticate(settings);
   await expect(
@@ -234,6 +237,9 @@ test('Organizer can open their private Group and an Attendee cannot', async ({
   await expect(
     owner.page.getByRole('heading', { name: groupName, exact: true })
   ).toBeVisible();
+
+  // Release the Organizer's live subscriptions before signing in the Attendee.
+  await owner.page.close();
 
   phase('permissions-attendee-group-auth');
   await attendee.authenticate('/events', 'fallback');
