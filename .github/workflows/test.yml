@@ -20,6 +20,47 @@ env:
   NODE_ENV: 'test'
 
 jobs:
+  plan:
+    # Independent observation only. No coverage job waits for or obeys the proposal.
+    name: Shadow selection
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.base.sha || 'missing-base' }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: scripts/workflow
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          path: tested
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Propose coverage with trusted code
+        id: select
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && ! -e trusted/scripts/workflow/ci-shadow.mjs ]]; then
+            echo "plan=bootstrap-$BASE-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "Base predates shadow reporting. Select all nine groups."
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            cd tested
+            node ../trusted/scripts/workflow/ci-shadow.mjs plan --json
+          else
+            node trusted/scripts/workflow/ci-shadow.mjs plan --json
+          fi
+
   test-sdks:
     name: Test SDKs
     runs-on: ubuntu-latest
@@ -392,8 +433,13 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     needs:
       [
+        plan,
         test-shared,
         test-convex,
         test-web,
@@ -407,8 +453,33 @@ jobs:
     if: always()
 
     steps:
-      - name: Check test results
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.base.sha || 'missing-base' }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: scripts/workflow
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compare against full verification
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PLAN: ${{ needs.plan.outputs.plan }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && ! -e trusted/scripts/workflow/ci-shadow.mjs ]]; then
+            [[ "$PLAN" == "bootstrap-$BASE-$GITHUB_SHA" ]]
+            echo "Base $BASE predates shadow reporting. All nine groups selected for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          else
+            node trusted/scripts/workflow/ci-shadow.mjs summary --json
+          fi
+
+      - name: Check test results
+        if: always()
+        run: |
+          exec > >(tee -a "$GITHUB_STEP_SUMMARY")
+          echo "Planner: ${{ needs.plan.result }}"
           echo "Shared tests: ${{ needs.test-shared.result }}"
           echo "Convex tests: ${{ needs.test-convex.result }}"
           echo "Web tests: ${{ needs.test-web.result }}"
@@ -419,7 +490,8 @@ jobs:
           echo "Build tests: ${{ needs.test-builds.result }}"
           echo "Quality checks: ${{ needs.quality-checks.result }}"
 
-          if [[ "${{ needs.test-shared.result }}" != "success" || \
+          if [[ "${{ needs.plan.result }}" != "success" || \
+                "${{ needs.test-shared.result }}" != "success" || \
                 "${{ needs.test-convex.result }}" != "success" || \
                 "${{ needs.test-web.result }}" != "success" || \
                 "${{ needs.test-history.result }}" != "success" || \

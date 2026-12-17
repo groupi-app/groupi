@@ -1,10 +1,11 @@
+import process from 'node:process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 
 const cli = fileURLToPath(new URL('./impact.mjs', import.meta.url));
 function fixture(t) {
@@ -48,10 +49,10 @@ function fixture(t) {
   write('packages/web/card.test.ts');
   const base = commit();
   git('branch', 'test');
-  function check(args = [], extra = {}) {
+  function check(args = [], extra = {}, command = cli) {
     const { stdout, stderr, status } = spawnSync(
       process.execPath,
-      [cli, '--json', ...args],
+      [command, '--json', ...args],
       { cwd, env: { ...env, ...extra }, encoding: 'utf8' }
     );
     assert.ok(stdout, stderr);
@@ -208,4 +209,66 @@ test('policy changes force full coverage even when unstaged content cancels the 
   assert.equal(plan.unresolved, false);
   assert.equal(plan.selected.length, 9);
   assert.ok(plan.paths.includes('packages/web/card.tsx'));
+});
+
+test('trusted CI selection handles a merge with deleted navigation, SDK edits and untrusted policy input', t => {
+  const { git, write, commit, base, check } = fixture(t);
+  const repository = { full_name: 'groupi-app/groupi' };
+  git(
+    'config',
+    'remote.origin.url',
+    'https://github.com/groupi-app/groupi.git'
+  );
+  git('rm', 'packages/web/card.tsx');
+  write('packages/sdk/new.ts');
+  const head = commit();
+  git('checkout', '-q', 'test');
+  git('merge', '--no-ff', '-qm', 'merge', head);
+  const tested = git('rev-parse', 'HEAD');
+  write('scripts/workflow/impact.mjs', 'throw Error("untrusted")');
+  function select(baseSha) {
+    write(
+      'event.json',
+      JSON.stringify({
+        number: 42,
+        repository,
+        pull_request: {
+          number: 42,
+          merge_commit_sha: tested,
+          base: { repo: repository, ref: 'test', sha: baseSha },
+          head: { repo: repository, ref: 'feature', sha: head },
+        },
+      })
+    );
+    return check(
+      ['plan'],
+      {
+        BASE: baseSha,
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: 'event.json',
+        GITHUB_ACTIONS: 'true',
+        GITHUB_REPOSITORY: repository.full_name,
+        GITHUB_REF: 'refs/pull/42/merge',
+        GITHUB_SHA: tested,
+      },
+      fileURLToPath(new URL('./ci-shadow.mjs', import.meta.url))
+    ).plan;
+  }
+  const plan = select(base);
+  assert.equal(plan.tested, tested);
+  assert.deepEqual(
+    plan.decisions
+      .filter(c => c.status === 'ready')
+      .map(c => c.id)
+      .sort(),
+    [
+      'quality-checks',
+      'test-builds',
+      'test-history',
+      'test-portal',
+      'test-sdks',
+      'test-web',
+    ]
+  );
+  assert.ok(select('a'.repeat(40)).decisions.every(c => c.status === 'ready'));
 });
