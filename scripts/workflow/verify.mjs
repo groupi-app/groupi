@@ -218,6 +218,30 @@ function history(dir, taskId) {
     .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
 }
 
+function completePass(record, identity, work) {
+  return (
+    record?.exitCode === 0 &&
+    !record.openGates.length &&
+    Object.entries(identity).every(
+      ([key, value]) => record.identity[key] === value
+    ) &&
+    !createReport({ checks: record.checks }).exitCode &&
+    work.every(([id, ...args]) =>
+      record.checks.some(c => {
+        const last = c.attempts?.at(-1);
+        return (
+          c.id === id &&
+          c.status === 'ready' &&
+          last?.kind === 'pass' &&
+          last.rawExit === 0 &&
+          /^[a-f0-9]{64}$/.test(last.fingerprint) &&
+          JSON.stringify(c.command) === JSON.stringify(['pnpm', ...args])
+        );
+      })
+    )
+  );
+}
+
 export function verify({
   stage = 'standard',
   suite,
@@ -258,6 +282,8 @@ export function verify({
         checks: [blocked('missing', 'Run verification first')],
       });
     if (
+      (last.exitCode !== 0 ||
+        completePass(last, identity, jobs(last.stage, last.suite, plan))) &&
       last.fingerprint === fingerprint &&
       last.commandHash ===
         key(last.stage, last.suite, jobs(last.stage, last.suite, plan))
@@ -327,17 +353,7 @@ export function verify({
     }
   const prior = previous.find(r => r.commandHash === commandHash);
   const reusable =
-    prior?.exitCode === 0 &&
-    !prior.openGates.length &&
-    prior.fingerprint === fingerprint &&
-    work.every(([id, ...args]) =>
-      prior.checks.some(
-        c =>
-          c.id === id &&
-          c.status === 'ready' &&
-          JSON.stringify(c.command) === JSON.stringify(['pnpm', ...args])
-      )
-    );
+    prior?.fingerprint === fingerprint && completePass(prior, identity, work);
   let reusedFrom;
   if (!doctor.exitCode && current) {
     if (reusable) {
@@ -402,15 +418,42 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { values } = parseArgs({
       args: process.argv.slice(3),
       options: {
-        'generated-for': { type: 'string' },
-        suite: { type: 'string' },
+        ...(process.argv[2] === 'pr'
+          ? {
+              kickoff: { type: 'boolean' },
+              inspect: { type: 'boolean' },
+              online: { type: 'boolean' },
+              pr: { type: 'string' },
+              issue: { type: 'string' },
+            }
+          : {
+              'generated-for': { type: 'string' },
+              suite: { type: 'string' },
+            }),
         target: { type: 'string' },
         task: { type: 'string' },
         json: { type: 'boolean' },
       },
     });
-    const result = verify({ ...values, stage: process.argv[2] ?? '' });
+    const result =
+      process.argv[2] === 'pr'
+        ? (await import('./readiness.mjs')).readiness(values, verify)
+        : verify({ ...values, stage: process.argv[2] ?? '' });
     if (!values.json) {
+      if (result.scenarios)
+        console.log('Acceptance', result.scenarios.join(', '));
+      if (result.draft) {
+        console.log(result.draft);
+        console.log(
+          'Divergence',
+          result.ahead,
+          'ahead',
+          result.behind,
+          'behind'
+        );
+        console.log('Mergeability', result.github.mergeability);
+        console.log('Progress', result.progress);
+      }
       console.log(result.stage, result.runId);
       if (result.reusedFrom)
         console.log('Reused verification', result.reusedFrom);
