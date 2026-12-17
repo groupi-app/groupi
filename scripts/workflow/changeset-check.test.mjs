@@ -422,6 +422,14 @@ test('only same-repository release automation can consume existing notes in a ve
   assert.equal(version().exitCode, 1);
 });
 
+test('only the root T3 manifest gets a tooling exemption', t => {
+  const { write, check } = fixture(t);
+  write('t3.json', '{}');
+  assert.equal(check().exitCode, 0);
+  write('t3.other.json', '{}');
+  assert.deepEqual(check().comparisons[0].unknown, ['t3.other.json']);
+});
+
 test('only the Cursor worktree configuration gets a tooling exemption', t => {
   const { write, check } = fixture(t);
   write('.cursor/worktrees.json', '{}');

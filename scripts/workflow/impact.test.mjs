@@ -145,6 +145,7 @@ for (const [path, risk] of [
   ['packages/web/canEditPermissions.ts', 'high'],
   ['convex/schema.ts', 'high'],
   ['pnpm-lock.yaml', 'high'],
+  ['t3.json', 'high'],
   ['.cursor/worktrees.json', 'high'],
   ['convex/migrations/drop.ts', 'critical'],
   ['docs/intro.md', 'minimal'],

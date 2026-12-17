@@ -32,6 +32,7 @@ const offlineCommands = new Map([
   ['verify', ['verify.mjs standard', ['--json']]],
   ['verify:pr', ['verify.mjs pr', ['--json', '--inspect', '--kickoff']]],
   ['verify:results', ['verify.mjs results', ['--json']]],
+  ['handoff:show', ['handoff.mjs show', ['--json', '--review']]],
   ['worktree:plan', ['plan.mjs', ['--json', '--size']]],
   ['worktree:inventory', ['inventory.mjs', ['--json', '--cached']]],
 ]);
@@ -43,6 +44,13 @@ function offlineOptions([name, ...args], scripts) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (entry[1].includes(arg)) continue;
+    if (
+      name === 'handoff:show' &&
+      arg === '--task' &&
+      args[i + 1] &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(args[++i])
+    )
+      continue;
     if (entry[0].startsWith('verify.mjs ')) {
       const [flag, inline] = arg.split(/=(.*)/s);
       const value = inline ?? args[++i];

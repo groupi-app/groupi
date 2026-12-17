@@ -137,6 +137,7 @@ function compare(cwd, comparison, localReview, pr, enforce) {
     }
     if (
       exempt.test(file) ||
+      file === 't3.json' ||
       file === '.cursor/worktrees.json' ||
       (file === 'package.json' &&
         isDeepStrictEqual(

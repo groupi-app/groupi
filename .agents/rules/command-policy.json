@@ -19,6 +19,7 @@
     "node scripts/workflow/verify.mjs standard",
     "node scripts/workflow/verify.mjs pr",
     "node scripts/workflow/verify.mjs results",
+    "node scripts/workflow/handoff.mjs show",
     "node scripts/workflow/plan.mjs",
     "node scripts/workflow/inventory.mjs",
     "node scripts/workflow/runtime.mjs status",

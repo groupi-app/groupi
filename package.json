@@ -11,6 +11,8 @@
     "verify": "node scripts/workflow/verify.mjs standard",
     "verify:pr": "node scripts/workflow/verify.mjs pr",
     "verify:results": "node scripts/workflow/verify.mjs results",
+    "handoff:show": "node scripts/workflow/handoff.mjs show",
+    "handoff:update": "node scripts/workflow/handoff.mjs update",
     "worktree:plan": "node scripts/workflow/plan.mjs",
     "worktree:inventory": "node scripts/workflow/inventory.mjs",
     "worktree:setup": "node scripts/workflow/setup.mjs",
