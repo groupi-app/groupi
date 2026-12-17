@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { readState, writeState, stateDir } from './state.mjs';
+import { setupPrefix } from './setup-state.mjs';
 import { diagnose } from './doctor.mjs';
 import { createReport, printReport } from './report.mjs';
 
@@ -86,6 +87,7 @@ function setup() {
     allowPositionals: true,
     options: {
       checkout: { type: 'string' },
+      'common-dir': { type: 'string' },
       branch: { type: 'string' },
       'trusted-head': { type: 'string' },
       only: { type: 'string' },
@@ -155,6 +157,8 @@ function setup() {
     const id = doctor.identity;
     requireSafe(
       id.checkout === cwd &&
+        (values['common-dir'] === undefined ||
+          values['common-dir'] === id.commonDir) &&
         id.branch === branch &&
         id.head === values['trusted-head'] &&
         (!identity.commonDir || identity.commonDir === id.commonDir),
@@ -346,7 +350,7 @@ function setup() {
       );
     return;
   }
-  const prefix = 'setup/' + createHash('sha256').update(cwd).digest('hex');
+  const prefix = setupPrefix(cwd);
   reserve(prefix + '.lock');
   const current = inspect();
   const previous = prefix + '.json';

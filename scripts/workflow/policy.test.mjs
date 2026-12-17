@@ -27,11 +27,21 @@ test('ordinary validation resolves the checkout scripts', () => {
 });
 
 const examples = [
+  ['pnpm verify:quick --target test --json', 'allow'],
+  ['pnpm verify --suite=affected --task issue-533', 'allow'],
+  [`pnpm verify --generated-for ${'a'.repeat(64)}`, 'allow'],
+  ['pnpm verify:results --json --target=main', 'allow'],
+  ['pnpm verify:quick --suite web', 'review'],
+  ['pnpm verify --suite deploy', 'review'],
+  ['pnpm verify:results --online', 'review'],
   ['pnpm runtime:status --json', 'allow'],
   ['pnpm runtime:status --start', 'review'],
   ["git commit -m 'fix(ci): update pnpm checks'", 'allow'],
   ['pnpm worktree:inventory --cached --json', 'allow'],
   ['pnpm worktree:inventory --online', 'review'],
+  [`pnpm worktree:plan --id ${'a'.repeat(64)} --size --json`, 'allow'],
+  [`pnpm worktree:plan --id ${'a'.repeat(64)} --online`, 'review'],
+  ['pnpm worktree:plan --id invalid', 'review'],
   ['git grep pnpm', 'allow'],
   ["git grep '--open-files-in-pager=pnpm build'", 'review'],
   ["git grep 'pnpm build'", 'allow'],

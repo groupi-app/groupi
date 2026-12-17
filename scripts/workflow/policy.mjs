@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { createReport, printReport } from './report.mjs';
 const startedAt = new Date().toISOString();
 import { readFileSync, readdirSync } from 'node:fs';
@@ -27,6 +28,10 @@ const offlineCommands = new Map([
     ['changeset-check.mjs', [...reportFlags, '--final', '--pre-push']],
   ],
   ['runtime:status', ['runtime.mjs status', reportFlags]],
+  ['verify:quick', ['verify.mjs quick', ['--json']]],
+  ['verify', ['verify.mjs standard', ['--json']]],
+  ['verify:results', ['verify.mjs results', ['--json']]],
+  ['worktree:plan', ['plan.mjs', ['--json', '--size']]],
   ['worktree:inventory', ['inventory.mjs', ['--json', '--cached']]],
 ]);
 
@@ -37,6 +42,27 @@ function offlineOptions([name, ...args], scripts) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (entry[1].includes(arg)) continue;
+    if (entry[0].startsWith('verify.mjs ')) {
+      const [flag, inline] = arg.split(/=(.*)/s);
+      const value = inline ?? args[++i];
+      if (!value) return false;
+      if (flag === '--target' && ['test', 'main', 'develop'].includes(value))
+        continue;
+      if (flag === '--task' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)) continue;
+      if (
+        flag === '--suite' &&
+        name === 'verify' &&
+        ['affected', 'convex', 'web', 'mobile', 'shared', 'all'].includes(value)
+      )
+        continue;
+      if (
+        flag === '--generated-for' &&
+        name !== 'verify:results' &&
+        /^[a-f0-9]{64}$/.test(value)
+      )
+        continue;
+      return false;
+    }
     if (
       name === 'changeset:check' &&
       (arg === '--target' || arg.startsWith('--target='))
@@ -45,8 +71,8 @@ function offlineOptions([name, ...args], scripts) {
       if (['test', 'main', 'develop'].includes(target)) continue;
     }
     if (
-      name === 'worktree:inventory' &&
-      arg === '--selected' &&
+      ((name === 'worktree:inventory' && arg === '--selected') ||
+        (name === 'worktree:plan' && arg === '--id')) &&
       /^[a-f0-9]{64}$/.test(args[++i])
     )
       continue;
@@ -169,6 +195,12 @@ function classify(command, policy) {
 
 function report(args) {
   const policy = read('.agents/rules/command-policy.json');
+  if (args[0] === '--no-generation') {
+    args.shift();
+    policy.validation = policy.validation.filter(
+      command => command !== 'node scripts/convex-codegen.mjs'
+    );
+  }
   if (policy.schemaVersion !== 1) throw Error('Unsupported policy');
   if (args.length) {
     const decision =
