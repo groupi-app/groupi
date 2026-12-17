@@ -27,6 +27,7 @@ const offlineCommands = new Map([
     ['changeset-check.mjs', [...reportFlags, '--final', '--pre-push']],
   ],
   ['runtime:status', ['runtime.mjs status', reportFlags]],
+  ['worktree:plan', ['plan.mjs', ['--json', '--size']]],
   ['worktree:inventory', ['inventory.mjs', ['--json', '--cached']]],
 ]);
 
@@ -45,8 +46,8 @@ function offlineOptions([name, ...args], scripts) {
       if (['test', 'main', 'develop'].includes(target)) continue;
     }
     if (
-      name === 'worktree:inventory' &&
-      arg === '--selected' &&
+      ((name === 'worktree:inventory' && arg === '--selected') ||
+        (name === 'worktree:plan' && arg === '--id')) &&
       /^[a-f0-9]{64}$/.test(args[++i])
     )
       continue;

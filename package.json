@@ -7,6 +7,7 @@
   "packageManager": "pnpm@10.12.1",
   "scripts": {
     "doctor": "node scripts/workflow/doctor.mjs",
+    "worktree:plan": "node scripts/workflow/plan.mjs",
     "worktree:inventory": "node scripts/workflow/inventory.mjs",
     "worktree:setup": "node scripts/workflow/setup.mjs",
     "worktree:repair": "node scripts/workflow/setup.mjs repair",
