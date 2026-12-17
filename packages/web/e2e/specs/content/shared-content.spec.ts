@@ -157,7 +157,8 @@ async function openChoice(
 }
 
 async function createContent(
-  page: Page,
+  initialPage: Page,
+  replaceOwnerPage: () => Promise<Page>,
   base: string,
   context: 'event' | 'group',
   narrow: boolean,
@@ -166,6 +167,7 @@ async function createContent(
   phase: (name: string) => void,
   verifyPersistence = true
 ) {
+  let page = initialPage;
   const title = (kind: string) => `Acceptance ${context} ${kind} ${suffix}`;
   phase('shared-post');
   await openChoice(page, base, 'Post', narrow, phase);
@@ -209,10 +211,11 @@ async function createContent(
     .click();
   await expect(page).toHaveURL(url => url.pathname === base);
 
-  // Tool details have no feed return link. The chooser and successful create
-  // each push a history entry, so go back past the submitted creation page.
+  // Tool details have no feed return link. Open the feed in a fresh document
+  // after closing the page that held the detail subscriptions.
   async function returnFromTool() {
-    await page.evaluate(() => window.history.go(-2));
+    page = await replaceOwnerPage();
+    await page.goto(base);
     await expect(page).toHaveURL(url => url.pathname === base);
   }
 
@@ -542,6 +545,14 @@ for (const { narrow, journey } of [
       await watchPageErrors(owner);
       await owner.setViewportSize(viewport);
     }
+    async function replaceOwnerPage() {
+      const ownerContext = page.context();
+      await page.close();
+      page = await ownerContext.newPage();
+      await prepareOwnerPage(page);
+      await page.bringToFront();
+      return page;
+    }
     let firstPageError:
       | {
           category: string;
@@ -665,6 +676,7 @@ for (const { narrow, journey } of [
       if (journey === 'persistence')
         await createContent(
           page,
+          replaceOwnerPage,
           `/event/${eventId}`,
           'event',
           narrow,
@@ -674,6 +686,7 @@ for (const { narrow, journey } of [
         );
       const groupContent = await createContent(
         page,
+        replaceOwnerPage,
         `/groups/${groupId}`,
         'group',
         narrow,
