@@ -20,7 +20,11 @@ for (const legacy of [false, true]) {
     await page.bringToFront();
     // Enter Account through the authenticated Settings layout so the account
     // query starts after the browser has resolved auth and onboarding.
-    await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+    const usesSettingsSidebar = await page.evaluate(() => innerWidth >= 768);
+    await page.goto(
+      usesSettingsSidebar ? '/settings/notifications' : '/settings',
+      { waitUntil: 'domcontentloaded' }
+    );
     await page.getByRole('link', { name: 'Account', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
