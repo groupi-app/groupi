@@ -118,7 +118,8 @@ async function launch(action) {
     changeset: ['changeset-check'],
   };
   const focused = ['convex', 'web', 'mobile', 'shared', 'all'].includes(action);
-  if (!focused && !Object.hasOwn(commands, action)) return 2;
+  if (action !== 'handoff' && !focused && !Object.hasOwn(commands, action))
+    return 2;
   if (
     (await ask(
       'To run in this reviewed checkout, enter the expected branch and full SHA separated by a space:'
@@ -126,6 +127,7 @@ async function launch(action) {
     branch + ' ' + head
   )
     return 2;
+  const task = action === 'handoff' ? await ask('Existing task ID?') : null;
   const now = diagnose(checkout).identity;
   if (
     now.checkout !== checkout ||
@@ -134,6 +136,8 @@ async function launch(action) {
     now.head !== head
   )
     return 2;
+  if (action === 'handoff')
+    return task ? run('handoff', 'show', '--task=' + task) : 2;
   if (focused) {
     console.log('Focused tests only:', action);
     return run('verify', 'standard', '--suite', action);
