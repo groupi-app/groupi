@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const workflow = readFileSync('.github/workflows/test.yml', 'utf8');
+
+test('only another update to the same PR supersedes verification', () => {
+  const group = workflow.match(/^  group: (.+)$/m)?.[1];
+  assert.ok(group);
+  assert.match(
+    workflow,
+    /^  cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}$/m
+  );
+  const key = (id, pr, workflowName = 'suite', repository = 'repo') =>
+    group
+      .replaceAll('${{ github.repository }}', repository)
+      .replaceAll('${{ github.workflow }}', workflowName)
+      .replaceAll('${{ github.event_name }}', pr ? 'pull_request' : 'push')
+      .replaceAll(
+        '${{ github.event.number || github.run_id }}',
+        String(pr || id)
+      );
+  const runs = [
+    key(1, 5),
+    key(2, 5),
+    key(3, 6),
+    key(4, 5, 'other'),
+    key(5),
+    key(6),
+    key(7, 5, 'suite', 'fork'),
+  ];
+  assert.equal(runs[0], runs[1]);
+  assert.equal(new Set(runs).size, 6);
+});
+
+test('nine independent groups feed a strict summary and quality runs portable fixtures', () => {
+  const jobs = workflow
+    .split('\njobs:\n')[1]
+    .split(/^  (?=[\w-]+:$)/m)
+    .filter(Boolean);
+  const summary = jobs.pop();
+  assert.equal(jobs.length, 9);
+  for (const job of jobs) {
+    assert.doesNotMatch(job, /^    needs:/m);
+    const name = job.split(':')[0];
+    assert.ok(summary.includes('        ' + name + ','));
+    assert.ok(summary.includes('needs.' + name + '.result }}" != "success"'));
+  }
+  assert.match(summary, /name: Test Summary/);
+  assert.match(summary, /if: always\(\)/);
+  assert.ok(
+    jobs
+      .find(job => job.startsWith('quality-checks:'))
+      .includes('node --test scripts/workflow/*.test.mjs')
+  );
+});

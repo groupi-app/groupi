@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, test, develop]
 
+concurrency:
+  group: ${{ github.repository }}-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Global test environment variables
   CONVEX_URL: 'https://test.convex.cloud'
@@ -290,7 +294,6 @@ jobs:
   test-builds:
     name: Test Builds
     runs-on: ubuntu-latest
-    needs: [test-shared, test-web]
 
     steps:
       - name: Checkout code
@@ -334,7 +337,6 @@ jobs:
   quality-checks:
     name: Quality Checks
     runs-on: ubuntu-latest
-    needs: [test-shared, test-web]
 
     steps:
       - name: Checkout code
@@ -379,6 +381,9 @@ jobs:
 
       - name: Test verification readiness gate
         run: node --test scripts/verification-readiness.test.mjs scripts/staging-readiness.test.mjs
+
+      - name: Test portable workflow tools
+        run: node --test scripts/workflow/*.test.mjs
 
       - name: Test Codex hooks
         run: python3 .codex/hooks/test_format_edited_files.py
