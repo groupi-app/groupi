@@ -41,10 +41,8 @@ export function evaluateStagingQualification({
     )
       throw new Error('Conflicting staging generation');
     generations.set(report.generation, report);
-    if (report.status === 'reset') {
-      rejected.add(report.revision);
-      count = 0;
-    }
+    if (report.status === 'reset') rejected.add(report.revision);
+    if (report.status === 'reset' || report.status === 'blocked') count = 0;
     if (
       report.status === 'clean' &&
       report.runAttempt === 1 &&

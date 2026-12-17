@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { renderAdvisoryReport } from './observe-staging-qualification.mjs';
+import {
+  renderAdvisoryReport,
+  selectSourceRuns,
+} from './observe-staging-qualification.mjs';
 
 const revision = 'a'.repeat(40);
 const caseId = 'b'.repeat(64);
@@ -98,4 +102,53 @@ test('recognizes a handled Docker failure from the job marker and keeps it advis
   assert.match(renderAdvisoryReport(input), /runner unavailable/);
   attempt.jobSteps[0].conclusion = 'skipped';
   assert.doesNotMatch(renderAdvisoryReport(input), /runner unavailable/);
+});
+
+test('visual completion refreshes the advisory after the isolated suite completes', () => {
+  const workflow = readFileSync(
+    new URL('../.github/workflows/staging-qualification.yml', import.meta.url),
+    'utf8'
+  );
+  assert.match(workflow, /^\s+- Advisory browser layout$/m);
+
+  const suite = { id: 1, path: '.github/workflows/isolated-browser-suite.yml' };
+  const ci = { id: 2, path: '.github/workflows/test.yml' };
+  const visual = {
+    id: 3,
+    path: '.github/workflows/isolated-browser-visual.yml',
+  };
+  const run = producer => ({
+    id: producer.id + 10,
+    workflow_id: producer.id,
+    path: producer.path,
+    repository: { id: 645521167 },
+    head_repository: { id: 645521167 },
+    event: 'push',
+    head_branch: 'test',
+    head_sha: revision,
+    run_attempt: 1,
+    status: 'completed',
+    conclusion: 'failure',
+  });
+  const browserRun = run(suite);
+  const trigger = run(visual);
+  const resolve = candidate =>
+    selectSourceRuns({
+      trigger: candidate,
+      revision,
+      suite,
+      ciWorkflow: ci,
+      readVisualWorkflow: () => visual,
+      listRuns: producer =>
+        producer === suite
+          ? [browserRun]
+          : producer === visual
+            ? [trigger]
+            : [],
+    });
+
+  assert.equal(resolve(trigger).visual, 'failed');
+  browserRun.status = 'in_progress';
+  assert.equal(resolve(trigger), undefined);
+  assert.throws(() => resolve({ ...trigger, event: 'workflow_dispatch' }));
 });

@@ -172,19 +172,43 @@ function publicStagingIdentity() {
   return { webRevision: web?.commit, backendRevision: backend?.commit };
 }
 
-function visualFor(revision) {
+export function selectSourceRuns({
+  trigger,
+  revision,
+  suite,
+  ciWorkflow,
+  readVisualWorkflow,
+  listRuns,
+}) {
+  let visualWorkflow;
   try {
-    const run = only(
-      runsFor(workflow('isolated-browser-visual.yml'), revision)
-    );
-    return run?.conclusion === 'success'
-      ? 'passed'
-      : run?.conclusion === 'failure'
-        ? 'failed'
-        : 'unverified';
+    visualWorkflow = readVisualWorkflow();
   } catch {
-    return 'unverified';
+    // Suite and CI observations can proceed without visual workflow metadata.
   }
+  if (
+    ![suite, ciWorkflow, visualWorkflow]
+      .filter(Boolean)
+      .some(producer => runMatches(trigger, producer, revision))
+  )
+    throw new Error();
+
+  const browserRun = only(listRuns(suite));
+  if (browserRun?.status !== 'completed') return;
+
+  const ciRun = only(listRuns(ciWorkflow));
+  let visual = 'unverified';
+  try {
+    const visualRun = visualWorkflow && only(listRuns(visualWorkflow));
+    if (visualRun?.status === 'completed') {
+      if (visualRun.conclusion === 'success') visual = 'passed';
+      if (visualRun.conclusion === 'failure') visual = 'failed';
+    }
+  } catch {
+    // A visual lookup failure still permits a suite observation.
+  }
+
+  return { browserRun, ciRun, visual };
 }
 
 async function observe() {
@@ -198,22 +222,19 @@ async function observe() {
     throw new Error();
   const revision = eventRun.head_sha;
   const trigger = api('/actions/runs/' + eventRun.id);
-  const suite = workflow('isolated-browser-suite.yml');
-  const ciWorkflow = workflow('test.yml');
-  if (
-    ![suite, ciWorkflow].some(producer =>
-      runMatches(trigger, producer, revision)
-    )
-  )
-    throw new Error();
-
-  const browserRun = only(runsFor(suite, revision));
-  if (!browserRun || browserRun.status !== 'completed') return;
-  const ciRun = only(runsFor(ciWorkflow, revision));
+  const sources = selectSourceRuns({
+    trigger,
+    revision,
+    suite: workflow('isolated-browser-suite.yml'),
+    ciWorkflow: workflow('test.yml'),
+    readVisualWorkflow: () => workflow('isolated-browser-visual.yml'),
+    listRuns: producer => runsFor(producer, revision),
+  });
+  if (!sources) return;
+  const { browserRun, ciRun, visual } = sources;
   const commit = api('/git/commits/' + revision);
   if (commit.sha !== revision || !sha(commit.tree?.sha)) throw new Error();
 
-  const visual = visualFor(revision);
   const browsers = readBrowserAttempts(browserRun);
   const publicIdentity = publicStagingIdentity();
   const currentRevision = api('/git/ref/heads/test').object.sha;

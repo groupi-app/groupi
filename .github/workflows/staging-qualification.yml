@@ -2,7 +2,10 @@ name: Staging qualification report
 
 on:
   workflow_run:
-    workflows: [Isolated browser suite, Comprehensive Test Suite]
+    workflows:
+      - Isolated browser suite
+      - Comprehensive Test Suite
+      - Advisory browser layout
     types: [completed]
     branches: [test]
 

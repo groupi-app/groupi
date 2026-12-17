@@ -46,6 +46,18 @@ test('pauses preserve the streak, but adverse evidence persists across interrupt
   assert.equal(evaluate([...start, failed, interrupted]).count, 0);
 });
 
+test('a blocked staging revision breaks the consecutive first-pass streak', () => {
+  const start = Array.from({ length: 9 }, (_, i) => outcome(i + 1));
+  const blocked = outcome(10, 'blocked');
+  const retry = outcome(10, 'clean', { runAttempt: 2 });
+  const next = outcome(11);
+  const result = evaluate([...start, next, retry, blocked], {
+    currentRevision: next.revision,
+  });
+  assert.equal(result.count, 1);
+  assert.equal(result.thresholdMet, false);
+});
+
 test('late observations are reduced in generation and attempt order', () => {
   const clean = Array.from({ length: 10 }, (_, i) => outcome(i + 2));
   const staleReset = outcome(1, 'reset');
