@@ -204,3 +204,22 @@ test('lease evidence survives CLI inspection and stays unverified without live a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('startup persistence failure releases only the new process and reports cleanup failure', async () => {
+  for (const allowed of [true, false]) {
+    const { host, run, listeners } = simulation();
+    host.locked = (_, fn) =>
+      fn({
+        save() {
+          throw Error('private');
+        },
+      });
+    listeners.set(3000, { pid: 17 });
+    if (!allowed) host.stopIfSame = () => false;
+    const result = await run({});
+    assert.equal(result.status, 'blocked');
+    assert.equal(listeners.get(3000).pid, 17);
+    assert.equal(listeners.has(3001), !allowed);
+    assert.match(result.diagnostic, allowed ? /stopped/ : /cleanup failed/);
+  }
+});

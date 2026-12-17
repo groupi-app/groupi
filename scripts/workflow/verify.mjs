@@ -1,3 +1,4 @@
+import { readiness } from './readiness.mjs';
 import console from 'node:console';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 import { diagnose } from './doctor.mjs';
 import { impact } from './impact.mjs';
 import { createReport, printReport } from './report.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { git } from './base.mjs';
 import { listState, readState, writeState } from './state.mjs';
@@ -83,6 +84,9 @@ function execute([id, ...args]) {
       command,
       status,
       reason: command.join(' ') + ' (' + kind + ')',
+      ...(kind !== 'pass' && {
+        reproduce: args[0] === 'exec' ? 'pnpm verify:quick' : command.join(' '),
+      }),
       attempts,
     };
   }
@@ -161,12 +165,31 @@ export function snapshot(target) {
     '.',
     ...packages.map(p => (p === 'convex' ? p : 'packages/' + p)),
   ].flatMap(dir =>
-    ['.env', '.env.local', '.env.test', '.env.test.local', '.npmrc'].map(
-      name => {
-        const st = lstatSync(join(dir, name), { throwIfNoEntry: false });
-        return [dir, name, st?.ino, st?.ctimeMs, st?.size];
+    [
+      '.env',
+      '.env.local',
+      '.env.test',
+      '.env.test.local',
+      '.npmrc',
+      ...['vitest', 'turbo', 'tsc', 'eslint', 'prettier'].map(
+        n => 'node_modules/.bin/' + n
+      ),
+      'node_modules/vitest/vitest.mjs',
+      'node_modules/vitest/package.json',
+    ].map(name => {
+      const st = lstatSync(join(dir, name), { throwIfNoEntry: false });
+      const metadata = [dir, name, st?.ino, st?.ctimeMs, st?.size];
+      if (st?.isSymbolicLink() && name.startsWith('node_modules/')) {
+        try {
+          const target = realpathSync(join(dir, name));
+          const file = lstatSync(target);
+          metadata.push(target, file.ino, file.ctimeMs, file.size);
+        } catch {
+          metadata.push('unresolved');
+        }
       }
-    )
+      return metadata;
+    })
   );
   const hash = createHash('sha256');
   hash.update(
@@ -242,13 +265,16 @@ function completePass(record, identity, work) {
   );
 }
 
-export function verify({
-  stage = 'standard',
-  suite,
-  'generated-for': generatedFor,
-  target = 'test',
-  task = process.env.GROUPI_TASK_ID,
-} = {}) {
+export function verify(
+  {
+    stage = 'standard',
+    suite,
+    'generated-for': generatedFor,
+    target = 'test',
+    task = process.env.GROUPI_TASK_ID,
+  } = {},
+  observeGeneration
+) {
   const startedAt = new Date().toISOString();
   if (
     !['quick', 'standard', 'results'].includes(stage) ||
@@ -328,7 +354,24 @@ export function verify({
       readFileSync(path, 'utf8').trim()
     );
   });
-  const current = complete && unchanged;
+  const challenge = {
+    ...identity,
+    target,
+    taskId,
+    fingerprint,
+    nonce: randomUUID(),
+  };
+  const receipt =
+    complete &&
+    !unchanged &&
+    plan.comparison &&
+    observeGeneration?.({ ...challenge });
+  const generationVerified =
+    receipt?.generated === true &&
+    Object.entries(challenge).every(
+      ([key, value]) => value != null && receipt[key] === value
+    );
+  const current = complete && (unchanged || generationVerified);
   if (!current)
     checks.push(
       blocked(
@@ -355,7 +398,16 @@ export function verify({
   const reusable =
     prior?.fingerprint === fingerprint && completePass(prior, identity, work);
   let reusedFrom;
-  if (!doctor.exitCode && current) {
+  if (!doctor.exitCode && !current) {
+    const independent = new Set([
+      'format',
+      'lint',
+      'tokens',
+      'test:shared',
+      'types:shared',
+    ]);
+    checks.push(...work.filter(([id]) => independent.has(id)).map(execute));
+  } else if (!doctor.exitCode) {
     if (reusable) {
       reusedFrom = prior.runId;
       checks.push(...prior.checks.filter(c => c.command));
@@ -396,6 +448,7 @@ export function verify({
     cleanBase:
       !!identity.base && identity.base === identity.head && !plan.paths.length,
     generationClaimed,
+    generationVerified,
     identity,
     checks,
     startedAt,
@@ -413,33 +466,40 @@ export function verify({
   return report;
 }
 
+// A trusted supervisor may supply a live observer in process. Never load one from CLI input.
+export function runVerification([stage, ...args], observe, observeGeneration) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      ...(stage === 'pr'
+        ? {
+            kickoff: { type: 'boolean' },
+            inspect: { type: 'boolean' },
+            online: { type: 'boolean' },
+            pr: { type: 'string' },
+            issue: { type: 'string' },
+          }
+        : {
+            'generated-for': { type: 'string' },
+            suite: { type: 'string' },
+          }),
+      target: { type: 'string' },
+      task: { type: 'string' },
+      json: { type: 'boolean' },
+    },
+  });
+  const run = options => verify(options, observeGeneration);
+  return stage === 'pr'
+    ? readiness(values, run, observe)
+    : run({ ...values, stage: stage ?? '' });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    const { values } = parseArgs({
-      args: process.argv.slice(3),
-      options: {
-        ...(process.argv[2] === 'pr'
-          ? {
-              kickoff: { type: 'boolean' },
-              inspect: { type: 'boolean' },
-              online: { type: 'boolean' },
-              pr: { type: 'string' },
-              issue: { type: 'string' },
-            }
-          : {
-              'generated-for': { type: 'string' },
-              suite: { type: 'string' },
-            }),
-        target: { type: 'string' },
-        task: { type: 'string' },
-        json: { type: 'boolean' },
-      },
-    });
-    const result =
-      process.argv[2] === 'pr'
-        ? (await import('./readiness.mjs')).readiness(values, verify)
-        : verify({ ...values, stage: process.argv[2] ?? '' });
-    if (!values.json) {
+    const result = runVerification(process.argv.slice(2));
+    if (!process.argv.includes('--json')) {
+      for (const check of result.checks)
+        if (check.reproduce) console.log('Reproduce', check.reproduce);
       if (result.scenarios)
         console.log('Acceptance', result.scenarios.join(', '));
       if (result.draft) {

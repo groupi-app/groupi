@@ -119,16 +119,13 @@ function outcome(ctx, status, reason, metadata = {}) {
   });
 }
 function key(ctx, argv) {
+  const { identity, fingerprint } = snapshot(ctx.identity.target);
+  for (const field of ['checkout', 'commonDir', 'branch', 'head'])
+    if (identity[field] !== ctx.identity[field]) throw Error();
   return (
     'rex/' +
     createHash('sha256')
-      .update(
-        JSON.stringify([
-          ctx.identity,
-          argv,
-          snapshot(ctx.identity.target).fingerprint,
-        ])
-      )
+      .update(JSON.stringify([ctx.identity, argv, fingerprint]))
       .digest('hex')
   );
 }

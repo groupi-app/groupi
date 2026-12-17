@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveBase, git, eventPR } from './base.mjs';
 import { createReport, printReport } from './report.mjs';
 
-const groups = {
+export const groups = {
   'quality-checks': [],
   'test-builds': [],
   'test-web': ['web'],

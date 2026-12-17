@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -197,10 +198,13 @@ function main() {
             pr === s.pr &&
             (!v.workflow || v.workflow === input.workflow) &&
             hold?.scope === entry.scope &&
+            !!hold.holdId &&
+            hold.holdId === input.holdId &&
             s.observedAt > hold.at &&
             s.native.lastSync > hold.at
         );
         Object.assign(entry, {
+          holdId: hold.holdId,
           pr,
           owner: s.owner,
           taskId: s.taskId,
@@ -209,7 +213,10 @@ function main() {
         });
         append(entries, entry);
       });
-    else append(entries, entry);
+    else {
+      entry.holdId = randomUUID();
+      append(entries, entry);
+    }
     const managed = managedStatus(pr, [...entries, entry]);
     return report(command + ' ' + entry.scope + '. ' + managed.nativeControl, {
       entry,

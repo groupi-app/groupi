@@ -161,6 +161,7 @@ export function readiness(
       evidence.deviceExercised === true,
     accessibility: evidence.accessibilityObserved === true,
     integration: evidence.integration === true,
+    'execution-approval': evidence.executionApproved === true,
   };
   const acceptance = scenarios.map(id =>
     gate(

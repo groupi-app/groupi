@@ -593,3 +593,48 @@ test('enforcement cannot silently drop or corrupt pending notes', t => {
   git('rm', '.changeset/old.md');
   assert.notEqual(inspect().exitCode, 0);
 });
+
+test('a mobile release can mirror the package version and refresh only changelog timestamp', t => {
+  const { git, commit, write, check } = fixture(t);
+  const mirror = (version, day) => {
+    write(
+      'packages/mobile/package.json',
+      JSON.stringify({ name: '@groupi/mobile', version })
+    );
+    write('packages/mobile/app.config.ts', `  version: '${version}',`);
+    write(
+      'packages/mobile/android/app/build.gradle',
+      `        versionName "${version}"`
+    );
+    write(
+      'packages/mobile/ios/Groupi.xcodeproj/project.pbxproj',
+      ` MARKETING_VERSION = ${version};`
+    );
+    write(
+      'packages/mobile/ios/Groupi/Info.plist',
+      `<key>CFBundleShortVersionString</key>\n    <string>${version}</string>`
+    );
+    write(
+      'packages/web/lib/_generated-changelog.ts',
+      ` * Generated: 2026-09-${day}T20:03:31.797Z\n */`
+    );
+  };
+  mirror('0.4.0', 10);
+  write('.changeset/mobile.md', note.replace('@groupi/web', '@groupi/mobile'));
+  const base = commit();
+  git('rm', '.changeset/mobile.md');
+  mirror('0.4.1', 11);
+  const version = () =>
+    check(
+      ['--final', '--enforce'],
+      '',
+      runner(git, write, {
+        base: { ref: 'main', sha: base },
+        head: { ref: 'changeset-release/main', sha: commit() },
+        user: { login: 'github-actions[bot]', type: 'Bot' },
+      })
+    );
+  assert.equal(version().exitCode, 0);
+  write('packages/mobile/app.config.ts', "  version: '0.4.1',\n  unsafe: true");
+  assert.equal(version().exitCode, 1);
+});

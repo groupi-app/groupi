@@ -58,6 +58,10 @@ Report local evidence separately from live CI, deployment and acceptance. Check 
 
 Use `pnpm verify:pr --kickoff --issue 533 --target test` to identify acceptance scenarios. Substitute the actual issue and target. Run `pnpm verify:pr --target test` for standard offline checks or add `--inspect` to read existing evidence without rerunning them. Live GitHub checks require separate authorization and `--online --pr N`.
 
+The Codex shell guard denies online verification and handoff updates even after approval. Hand the reviewed command and sanitized input to the authorized human operator for supervised execution. Do not bypass the guard.
+
+Live acceptance requires a trusted supervisor calling `runVerification(argv, observe, observeGeneration)` from `scripts/workflow/verify.mjs`. Its synchronous observer must verify the current challenge and return it with independently observed facts. Critical work requires explicit `executionApproved` evidence. A separate synchronous generation observer can return the complete challenge plus `generated: true` only after independently confirming authorized generation for the exact source and declarations. The standalone CLI has no trusted observer and leaves these gates open.
+
 ## Handoffs and PR watches
 
 Resume with `pnpm handoff:show --task issue-533`. To save a milestone, pass a reviewed JSON record on stdin to `pnpm handoff:update --task issue-533`. Follow the [handoff example](../../scripts/workflow/handoff.test.mjs) and include the latest `milestone.id` as `previousId` after the first update. Keep credentials and raw logs out of records. Recheck approvals before acting.

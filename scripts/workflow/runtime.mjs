@@ -267,7 +267,23 @@ export function manageRuntime(host, request) {
           ownership: 'temporary',
           expires: Date.now() + 3600000,
         };
-        store.save(lease);
+        try {
+          store.save(lease);
+        } catch {
+          let stopped = false;
+          try {
+            stopped =
+              sameProcess(host, lease) && host.stopIfSame(proc) === true;
+          } catch {
+            // A failing host cannot confirm cleanup.
+          }
+          return {
+            ...blocked,
+            diagnostic: stopped
+              ? 'Lease write failed. Temporary process stopped.'
+              : 'Lease write and cleanup failed. Inspect ownership.',
+          };
+        }
         let diagnostic = 'Readiness unverified';
         try {
           if (compatible(host, lease)) diagnostic = null;
