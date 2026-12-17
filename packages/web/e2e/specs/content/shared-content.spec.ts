@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/base.fixture';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
@@ -324,7 +324,8 @@ async function createContent(
 }
 
 async function verifyManagerGroupLinks(
-  manager: Page,
+  ownerContext: BrowserContext,
+  prepareOwnerPage: (page: Page) => Promise<void>,
   base: string,
   eventBase: string,
   content: Awaited<ReturnType<typeof createContent>>,
@@ -335,35 +336,50 @@ async function verifyManagerGroupLinks(
   for (const kind of kinds) {
     const collection = `${kind.toLowerCase()}s`;
     phase('shared-group-manager-index');
-    await manager.goto(`${base}/${collection}`);
-    await expect(manager).toHaveURL(
-      url =>
-        url.pathname === `${base}/settings/content` &&
-        url.hash === `#${collection}`
-    );
-    // This settings page mounts all three collections concurrently.
-    await Promise.all(
-      kinds.map(item =>
-        expect(
-          manager
-            .getByRole('region', { name: `${item}s`, exact: true })
-            .getByRole('link', {
-              name: `Manage Acceptance group ${item} ${suffix}`,
-              exact: true,
-            })
-        ).toBeVisible()
-      )
-    );
+    await visitAsManager(async manager => {
+      await manager.goto(`${base}/${collection}`);
+      await expect(manager).toHaveURL(
+        url =>
+          url.pathname === `${base}/settings/content` &&
+          url.hash === `#${collection}`
+      );
+      // This settings page mounts all three collections concurrently.
+      await Promise.all(
+        kinds.map(item =>
+          expect(
+            manager
+              .getByRole('region', { name: `${item}s`, exact: true })
+              .getByRole('link', {
+                name: `Manage Acceptance group ${item} ${suffix}`,
+                exact: true,
+              })
+          ).toBeVisible()
+        )
+      );
+    });
   }
   for (const kind of kinds) {
     phase('shared-group-cross-parent');
     // Even a creator cannot access the same tool through another parent.
-    await manager.goto(content[kind].replace(base, eventBase));
-    await expect(
-      manager
-        .getByRole('alert')
-        .filter({ hasText: `${kind} unavailable in this context.` })
-    ).toBeVisible();
+    await visitAsManager(async manager => {
+      await manager.goto(content[kind].replace(base, eventBase));
+      await expect(
+        manager
+          .getByRole('alert')
+          .filter({ hasText: `${kind} unavailable in this context.` })
+      ).toBeVisible();
+    });
+  }
+
+  async function visitAsManager(verify: (manager: Page) => Promise<void>) {
+    const manager = await ownerContext.newPage();
+    try {
+      await prepareOwnerPage(manager);
+      await manager.bringToFront();
+      await verify(manager);
+    } finally {
+      await manager.close();
+    }
   }
 }
 
@@ -382,6 +398,7 @@ async function verifyMemberGroupLinks(
     await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
     const feed = member.getByRole('region', { name: 'Feed', exact: true });
     try {
+      await expect(feed).toBeVisible();
       await expect(
         feed.getByRole('heading', { name: title, exact: true })
       ).toBeVisible();
@@ -411,7 +428,28 @@ async function verifyMemberGroupLinks(
       throw error;
     }
     phase(`shared-group-member-${kind.toLowerCase()}`);
-    await member.goto(content[kind]);
+    if (kind === 'Poll') {
+      await member.goto(content[kind]);
+    } else {
+      const card = feed.locator('[data-slot="card"]').filter({
+        has: member.getByRole('heading', { name: title, exact: true }),
+      });
+      await card
+        .getByRole('button', {
+          name: kind === 'Form' ? 'Fill out form' : 'Open list',
+          exact: true,
+        })
+        .click();
+      await card
+        .getByRole('link', {
+          name: `View full ${kind.toLowerCase()}`,
+          exact: true,
+        })
+        .click();
+      await expect(member).toHaveURL(url => url.pathname === content[kind]);
+      // Confirm the detail route also works on a direct document load.
+      await member.reload();
+    }
     await expect(member).toHaveURL(url => url.pathname === content[kind]);
     await expect(
       member.getByRole('heading', { name: title, exact: true })
@@ -680,8 +718,12 @@ for (const { narrow, journey } of [
           );
         }
         const groupBase = `/groups/${groupId}`;
+        // Each manager URL starts in a new page in the same signed-in context.
+        const ownerContext = page.context();
+        await page.close();
         await verifyManagerGroupLinks(
-          page,
+          ownerContext,
+          prepareOwnerPage,
           groupBase,
           `/event/${eventId}`,
           groupContent,
@@ -689,12 +731,6 @@ for (const { narrow, journey } of [
           phase
         );
 
-        // Unload the cross-parent document before closing its page and mounting
-        // the member's live subscriptions.
-        const ownerContext = page.context();
-        phase('shared-group-manager-unload');
-        await page.goto('about:blank');
-        await page.close();
         const member = await authenticatedContext.newPage();
         try {
           await watchPageErrors(member);
