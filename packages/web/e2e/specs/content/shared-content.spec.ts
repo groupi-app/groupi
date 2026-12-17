@@ -279,9 +279,8 @@ async function createContent(
   return { Form: routes.at(-3)!, List: routes.at(-2)!, Poll: routes.at(-1)! };
 }
 
-async function verifyGroupLinks(
+async function verifyManagerGroupLinks(
   manager: Page,
-  member: Page,
   base: string,
   eventBase: string,
   content: Awaited<ReturnType<typeof createContent>>,
@@ -291,10 +290,7 @@ async function verifyGroupLinks(
   for (const kind of ['Form', 'List', 'Poll'] as const) {
     const collection = `${kind.toLowerCase()}s`;
     const title = `Acceptance group ${kind} ${suffix}`;
-    // These are sequential user visits. Activate each tab before its route
-    // mounts and starts live queries.
     phase('shared-group-manager-index');
-    await manager.bringToFront();
     await manager.goto(`${base}/${collection}`);
     await expect(manager).toHaveURL(
       url =>
@@ -307,8 +303,28 @@ async function verifyGroupLinks(
         .getByRole('link', { name: `Manage ${title}`, exact: true })
     ).toBeVisible();
 
+    phase('shared-group-cross-parent');
+    // Even a creator cannot access the same tool through another parent.
+    await manager.goto(content[kind].replace(base, eventBase));
+    await expect(
+      manager
+        .getByRole('alert')
+        .filter({ hasText: `${kind} unavailable in this context.` })
+    ).toBeVisible();
+  }
+}
+
+async function verifyMemberGroupLinks(
+  member: Page,
+  base: string,
+  content: Awaited<ReturnType<typeof createContent>>,
+  suffix: string,
+  phase: (name: string) => void
+) {
+  for (const kind of ['Form', 'List', 'Poll'] as const) {
+    const collection = `${kind.toLowerCase()}s`;
+    const title = `Acceptance group ${kind} ${suffix}`;
     phase('shared-group-member-index');
-    await member.bringToFront();
     await member.goto(`${base}/${collection}`);
     await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
     const feed = member.getByRole('region', { name: 'Feed', exact: true });
@@ -336,19 +352,8 @@ async function verifyGroupLinks(
     await expect(
       member.getByRole('heading', { name: title, exact: true })
     ).toBeVisible();
-
-    phase('shared-group-cross-parent');
-    // Even a creator cannot access the same tool through another parent.
-    await manager.bringToFront();
-    await manager.goto(content[kind].replace(base, eventBase));
-    await expect(
-      manager
-        .getByRole('alert')
-        .filter({ hasText: `${kind} unavailable in this context.` })
-    ).toBeVisible();
   }
   phase('shared-group-member-management');
-  await member.bringToFront();
   for (const kind of ['Form', 'Poll'] as const) {
     await member.goto(`${content[kind]}/settings`);
     await expect(
@@ -366,12 +371,16 @@ for (const { narrow, journey } of [
   { narrow: true, journey: 'Group navigation' },
 ] as const) {
   test(`shared content ${journey} (${narrow ? 'narrow drawer' : 'desktop dropdown'})`, async ({
-    page,
+    page: ownerPage,
     baseURL,
     authenticatedContext,
     authenticatedUser: memberIdentity,
   }, testInfo) => {
     test.setTimeout(300_000);
+    let page = ownerPage;
+    const viewport = narrow
+      ? { width: 390, height: 844 }
+      : { width: 1440, height: 1000 };
     let currentPhase = 'setup';
     const phase = (description: string) => {
       currentPhase = description;
@@ -411,12 +420,16 @@ for (const { narrow, journey } of [
     let client: ConvexHttpClient | undefined;
     let eventId: Id<'events'> | undefined;
     let groupId: Id<'groups'> | undefined;
-    // Routing disables Playwright's HTTP cache. The isolated production app
-    // has no Vercel preview toolbar, so leave its requests unintercepted.
-    if (testInfo.config.metadata.isolatedProductionStack !== true)
-      await page.route('https://vercel.live/_next-live/feedback/**', route =>
-        route.abort('blockedbyclient')
-      );
+    async function prepareOwnerPage(owner: Page) {
+      // Routing disables Playwright's HTTP cache. The isolated production app
+      // has no Vercel preview toolbar, so leave its requests unintercepted.
+      if (testInfo.config.metadata.isolatedProductionStack !== true)
+        await owner.route('https://vercel.live/_next-live/feedback/**', route =>
+          route.abort('blockedbyclient')
+        );
+      await watchPageErrors(owner);
+      await owner.setViewportSize(viewport);
+    }
     let firstPageError:
       | {
           category: string;
@@ -463,10 +476,7 @@ for (const { narrow, journey } of [
         };
       });
     };
-    await watchPageErrors(page);
-    await page.setViewportSize(
-      narrow ? { width: 390, height: 844 } : { width: 1440, height: 1000 }
-    );
+    await prepareOwnerPage(page);
     try {
       manifest.retirement.account = 'creating';
       const session = await seeder.createTestSession({
@@ -562,10 +572,7 @@ for (const { narrow, journey } of [
       );
       if (journey === 'Group navigation') {
         phase('shared-group-navigation');
-        const member = await authenticatedContext.newPage();
-        await watchPageErrors(member);
-        await member.setViewportSize(page.viewportSize()!);
-        const memberToken = await member.request.get(
+        const memberToken = await authenticatedContext.request.get(
           new URL('/api/auth/convex/token', baseURL).href
         );
         if (!memberToken.ok())
@@ -608,15 +615,36 @@ for (const { narrow, journey } of [
             })
           );
         }
-        await verifyGroupLinks(
+        const groupBase = `/groups/${groupId}`;
+        await verifyManagerGroupLinks(
           page,
-          member,
-          `/groups/${groupId}`,
+          groupBase,
           `/event/${eventId}`,
           groupContent,
           suffix,
           phase
         );
+
+        // Close the manager app before mounting the member's live subscriptions.
+        const ownerContext = page.context();
+        await page.close();
+        const member = await authenticatedContext.newPage();
+        try {
+          await watchPageErrors(member);
+          await member.setViewportSize(viewport);
+          await verifyMemberGroupLinks(
+            member,
+            groupBase,
+            groupContent,
+            suffix,
+            phase
+          );
+        } finally {
+          await member.close();
+        }
+
+        page = await ownerContext.newPage();
+        await prepareOwnerPage(page);
       }
       await page.bringToFront();
       phase('shared-legacy');
