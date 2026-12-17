@@ -104,7 +104,9 @@ case "$1 $2" in
  if [ "$3" = session.create ]; then echo '{"session_id":"session:new","initial_windows":[{"window_id":"window:new"}]}'; exit; fi
  id=$(echo "$4"|cut -d: -f2)
  echo '{"windows":[{"window_id":"window:'"$id"'","label":"Workspace","layers":[{"kind":"tiled","blocks":[{"block_id":"block:'"$id"'","host_id":"local","creator_name":"com.superlogical.terminal"}]}]}]}';;
- 'block call') path=$NESTED; if [ "$6" = block:b ] && [ -z "$DUP" ]; then path=$OTHER; fi
+ 'block call')
+ if [ "$6" = block:b ] && [ -n "$PROCESS_B" ]; then echo "$PROCESS_B"; exit; fi
+ path=$NESTED; if [ "$6" = block:b ] && [ -z "$DUP" ]; then path=$OTHER; fi
  echo '{"foreground":{"cwd":"'"$path"'"}}';;
  'run -s')
   while [ "$1" != -- ]; do shift; done
@@ -138,6 +140,16 @@ esac
     calls: () => readFileSync(log, 'utf8'),
   };
 }
+test('open ignores retained exits but blocks on unknown live directories', t => {
+  const { open, env } = terminal(t);
+  env.PROCESS_B = '{"last_exit":{"exit_code":0},"home":"/Users/test"}';
+  assert.equal(open().session, 'session:a');
+  env.PROCESS_B = '{"last_exit":{"exit_code":0},"child":{"pid":123}}';
+  assert.equal(open().exitCode, 2);
+  env.PROCESS_B = '{}';
+  assert.equal(open().exitCode, 2);
+});
+
 test('live nested checkout wins over duplicate labels after rename, ambiguous sessions require choice', t => {
   const { open, git, linked, env, calls } = terminal(t);
   git('-C', linked, 'branch', '-m', 'renamed');

@@ -35,16 +35,20 @@ function elapsed(start, end) {
   return seconds;
 }
 
-export function summarize(runs, expected = matrix) {
+export function summarize(runs, expected = matrix, ...alternatives) {
+  const matrices = [expected, ...alternatives];
   const full = runs.filter(
     run =>
       run.event === 'pull_request' &&
       run.run_attempt === 1 &&
       run.conclusion === 'success' &&
-      run.jobs.length === expected.size &&
-      new Set(run.jobs.map(job => job.name)).size === expected.size &&
-      run.jobs.every(
-        job => expected.has(job.name) && job.conclusion === 'success'
+      matrices.some(
+        required =>
+          run.jobs.length === required.size &&
+          new Set(run.jobs.map(job => job.name)).size === required.size &&
+          run.jobs.every(
+            job => required.has(job.name) && job.conclusion === 'success'
+          )
       )
   );
   const prs = runs.filter(run => run.event === 'pull_request');

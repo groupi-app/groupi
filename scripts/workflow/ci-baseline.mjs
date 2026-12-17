@@ -2,7 +2,9 @@ import console from 'node:console';
 import process from 'node:process';
 import { text } from 'node:stream/consumers';
 
-import { summarize } from './ci-metrics.mjs';
+import { matrix, summarize } from './ci-metrics.mjs';
+
+const shadowMatrix = new Set([...matrix, 'Shadow selection']);
 
 try {
   const input = JSON.parse(await text(process.stdin));
@@ -17,8 +19,8 @@ try {
       throw Error();
     ids.add(run.id);
   }
-  const before = summarize(input.before);
-  const after = summarize(input.after ?? []);
+  const before = summarize(input.before, matrix, shadowMatrix);
+  const after = summarize(input.after ?? [], matrix, shadowMatrix);
   console.log(
     JSON.stringify({
       schemaVersion: 1,

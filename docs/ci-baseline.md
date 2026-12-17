@@ -24,7 +24,7 @@ console.log(JSON.stringify({before}));
 EOF
 ```
 
-Count successful first attempts with exactly the 16 expected jobs, including Test Summary. Measure from creation to final update, including queue time. Sum job intervals for runner minutes, independent of billing rounding. Use the middle two observations for even medians and nearest rank for p95. Reruns can contain only a subset of jobs and retain the original creation timestamp. Count extra attempts separately. Cancellations reflect the latest conclusion. Cache hits require additional log evidence.
+Count successful first attempts with all 16 original jobs, including Test Summary. The baseline reporter also accepts the shadow workflow with those same 16 jobs plus one successful Shadow selection job. Include its runner time and keep the two workflow variants in separate cohorts. Paired benchmarks retain their exact control and trial job lists. Measure from creation to final update, including queue time. Sum job intervals for runner minutes, independent of billing rounding. Use the middle two observations for even medians and nearest rank for p95. Reruns can contain only a subset of jobs and retain the original creation timestamp. Count extra attempts separately. Cancellations reflect the latest conclusion. Cache hits require additional log evidence.
 
 First failures use the earliest failed step completion outside Test Summary. Inspect linked diagnostics for actionability before claiming the three-minute target. Require at least 20 comparable successes per side and a median under 420 seconds for the speed target.
 

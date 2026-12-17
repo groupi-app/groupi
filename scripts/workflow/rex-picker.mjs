@@ -127,6 +127,13 @@ function matches(identity, host) {
             id(b.block_id, 'block'),
             'process'
           );
+          // Retained exits have no cwd. A live shell can also report its last exit.
+          if (
+            p.foreground == null &&
+            p.child == null &&
+            Number.isInteger(p.last_exit?.exit_code)
+          )
+            continue;
           const cwd = p.foreground?.cwd ?? p.child?.cwd;
           if (!cwd) throw Error();
           if (!cwd.startsWith('/')) throw Error();

@@ -120,3 +120,30 @@ test('CI evidence waits for the rest of a delayed pipe before validating', async
   assert.equal(status, 0, errors + output);
   assert.equal(JSON.parse(output).before.seconds.count, 1);
 });
+
+test('counts the full shadow matrix including its runner time and rejects substitutions', () => {
+  const original = run(1, 500);
+  const shadow = { ...original.jobs[0], name: 'Shadow selection' };
+  const jobs = [...original.jobs, shadow];
+  const data = report(
+    [original],
+    [
+      { ...original, id: 2, jobs },
+      { ...original, id: 3, jobs: [...jobs, shadow] },
+      { ...original, id: 4, jobs: jobs.slice(1) },
+      {
+        ...original,
+        id: 5,
+        jobs: [...original.jobs, { ...shadow, conclusion: 'skipped' }],
+      },
+      {
+        ...original,
+        id: 6,
+        jobs: [...original.jobs, { ...shadow, name: 'Unknown' }],
+      },
+      { ...original, id: 7, jobs: [...jobs.slice(1), shadow] },
+    ]
+  );
+  assert.deepEqual(data.after.runIds, [2]);
+  assert.equal(data.after.runnerMinutes.median, 8.5);
+});
