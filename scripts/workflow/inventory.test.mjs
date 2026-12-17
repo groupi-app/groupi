@@ -352,3 +352,40 @@ case "$1" in
   );
   assert.ok(preview(70).risks.includes('pinned'));
 });
+
+test('active or waiting work survives revision drift as uncertain ownership alongside a completed task', t => {
+  const f = fixture(t);
+  const topic = f.run().worktrees[1];
+  function associate(taskId, status, drift = {}) {
+    const folder = join(f.state, 'tasks', taskId);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(folder, 'association.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        taskId,
+        checkoutId: topic.id,
+        branch: topic.branch,
+        head: topic.head,
+        target: 'test',
+        status,
+        updatedAt: '2025-01-01T00:00:00Z',
+        ...drift,
+      }),
+      { mode: 0o600 }
+    );
+  }
+  associate('done', 'completed');
+  for (const [status, drift] of [
+    ['active', { head: 'f'.repeat(40) }],
+    ['waiting', { branch: 'other' }],
+  ]) {
+    associate('pending', status, drift);
+    const [main, linked] = f.run().worktrees;
+    assert.equal(main.ambiguous, false);
+    assert.equal(linked.ambiguous, true);
+    const plan = proposal(f, topic.id);
+    assert.ok(plan.risks.includes('uncertain ownership or activity'));
+    assert.equal(plan.operation, null);
+  }
+});

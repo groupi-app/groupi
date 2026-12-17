@@ -361,6 +361,7 @@ function sessions(rows) {
 function associations(rows) {
   const rexAvailable = sessions(rows);
   let tasksAvailable = true;
+  const unresolvedOwners = new Set();
   for (const r of rows) r.tasks = [];
   const identifier = /^[A-Za-z0-9_-]{1,128}$/;
   try {
@@ -390,30 +391,32 @@ function associations(rows) {
         tasksAvailable = false;
         continue;
       }
-      const row = rows.find(
-        r =>
-          r.id === checkoutId &&
-          r.head === head &&
-          r.branch === branch &&
-          r.pathStatus === 'present'
-      );
-      if (row)
-        row.tasks.push({
-          taskId,
-          target,
-          status,
-          updatedAt: new Date(updatedAt).toISOString(),
-          issue: Number.isSafeInteger(issue) ? issue : null,
-          threadId:
-            typeof threadId === 'string' && identifier.test(threadId)
-              ? threadId
-              : null,
-          verificationId:
-            typeof verificationId === 'string' &&
-            identifier.test(verificationId)
-              ? verificationId
-              : null,
-        });
+      const row = rows.find(r => r.id === checkoutId);
+      if (!row) continue;
+      if (
+        row.head !== head ||
+        row.branch !== branch ||
+        row.pathStatus !== 'present'
+      ) {
+        // Unfinished work may still own the path after a switch or new commit.
+        if (status !== 'completed') unresolvedOwners.add(checkoutId);
+        continue;
+      }
+      row.tasks.push({
+        taskId,
+        target,
+        status,
+        updatedAt: new Date(updatedAt).toISOString(),
+        issue: Number.isSafeInteger(issue) ? issue : null,
+        threadId:
+          typeof threadId === 'string' && identifier.test(threadId)
+            ? threadId
+            : null,
+        verificationId:
+          typeof verificationId === 'string' && identifier.test(verificationId)
+            ? verificationId
+            : null,
+      });
     }
   } catch {
     tasksAvailable = false;
@@ -421,7 +424,8 @@ function associations(rows) {
   for (const r of rows) {
     r.rexAvailable = rexAvailable;
     r.tasksAvailable = tasksAvailable;
-    r.ambiguous = r.tasks.length > 1 || r.sessions.length > 1;
+    r.ambiguous =
+      unresolvedOwners.has(r.id) || r.tasks.length > 1 || r.sessions.length > 1;
     r.target = r.tasks.length > 1 ? null : (r.tasks[0]?.target ?? 'test');
     if (r.sessions.length || r.tasks.some(t => t.status === 'active'))
       r.flags.push('Active');
