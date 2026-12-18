@@ -15,7 +15,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-const pause = () => new Promise(done => setTimeout(done, 60));
+
 const profile = {
   name: 'staging-organizer',
   apiUrl: 'https://example.invalid/api/v2',
@@ -114,8 +114,26 @@ test('confirmed writes serialize, refresh immediately, and do not replay uncerta
   session.dispose();
 });
 
-test('keyboard form defaults to cancellation, shows target/profile, and saves only after explicit confirmation', async () => {
+// Keep the five-second background poll independent of runner speed. Frame
+// waits advance virtual time, while React can still schedule real host tasks.
+async function renderInteraction(session: TerminalSession) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  let ui!: ReturnType<typeof render>;
+  await act(async () => {
+    ui = render(React.createElement(TerminalApp, { session, profile }));
+  });
+  const waitForFrame = (text: string) =>
+    vi.waitFor(() => expect(ui.lastFrame()).toContain(text));
+  const press = (input: string) => {
+    act(() => {
+      ui.stdin.write(input);
+    });
+  };
+  return { ui, press, waitForFrame };
+}
+
+test('keyboard form defaults to cancellation, shows target/profile, and saves only after explicit confirmation', async () => {
   // Ink uses the Windows ASCII pointer and Unicode elsewhere.
   const pointer = process.platform === 'win32' ? '>' : '❯';
   const saved: Record<string, string>[] = [];
@@ -141,41 +159,29 @@ test('keyboard form defaults to cancellation, shows target/profile, and saves on
       };
     },
   });
-  let ui!: ReturnType<typeof render>;
-  await act(async () => {
-    ui = render(React.createElement(TerminalApp, { session, profile }));
-  });
-  // Synchronous key updates still flush Ink's passive input effects through act.
-  // Reserve async act's host-task round trips for the initial load and save.
-  const press = async (input: string) => {
-    act(() => {
-      ui.stdin.write(input);
-    });
-  };
-  const waitForFrame = (text: string) =>
-    vi.waitFor(() => expect(ui.lastFrame()).toContain(text));
+  const { ui, press, waitForFrame } = await renderInteraction(session);
   await waitForFrame(`${pointer} Edit event picnic-1`);
   expect(ui.lastFrame()).toContain('staging-organizer');
-  await press('\r');
+  press('\r');
   await waitForFrame('New title');
-  await press('Updated picnic');
+  press('Updated picnic');
   await waitForFrame('Updated picnic');
-  await press('\r');
+  press('\r');
   await waitForFrame('Confirm Edit event picnic-1');
   expect(ui.lastFrame()).toContain('title: Updated picnic');
   expect(ui.lastFrame()).toContain(`${pointer} Cancel`);
-  await press('\r');
+  press('\r');
   await waitForFrame(`${pointer} Edit event picnic-1`);
   expect(ui.lastFrame()).not.toContain('Confirm Edit');
   expect(saved).toEqual([]);
-  await press('\r');
+  press('\r');
   await waitForFrame('New title');
-  await press('Final title');
+  press('Final title');
   await waitForFrame('Final title');
-  await press('\r');
+  press('\r');
   await waitForFrame('title: Final title');
   expect(ui.lastFrame()).toContain(`${pointer} Cancel`);
-  await press('\u001b[B');
+  press('\u001b[B');
   await waitForFrame(`${pointer} Confirm`);
   await act(async () => {
     ui.stdin.write('\r');
@@ -184,9 +190,9 @@ test('keyboard form defaults to cancellation, shows target/profile, and saves on
   await waitForFrame('Completed: Edit event picnic-1');
   await vi.waitFor(() => expect(session.state.loading).toBe(false));
   expect(reads).toBe(2);
-  await press('q');
+  press('q');
   await vi.waitFor(() => expect(session.disposed).toBe(true));
-});
+}, 15000);
 
 test('piped and JSON public invocations never open the terminal interface', () => {
   for (const args of [
@@ -415,31 +421,32 @@ test('offline refresh cancels an open confirmation and reconnect restores action
       };
     },
   });
-  const ui = render(React.createElement(TerminalApp, { session, profile }));
-  await pause();
-  ui.stdin.write('\r');
-  await pause();
-  expect(ui.lastFrame()).toContain('Confirm Remove friend person1');
+  const { ui, press, waitForFrame } = await renderInteraction(session);
+  await waitForFrame('Remove friend person1');
+  press('\r');
+  await waitForFrame('Confirm Remove friend person1');
   connected = false;
-  await session.refresh();
-  await pause();
-  expect(ui.lastFrame()).toContain('Disconnected / stale');
+  await act(async () => {
+    await session.refresh();
+  });
+  await waitForFrame('Disconnected / stale');
   expect(ui.lastFrame()).toContain('Cached picnic');
   expect(ui.lastFrame()).not.toContain('Confirm Remove');
   expect(ui.lastFrame()).not.toContain('private network');
-  ui.stdin.write('\u001b[B');
-  ui.stdin.write('\r');
-  await pause();
+  press('\u001b[B');
+  press('\r');
   await session.execute({ id: 'stale', label: 'Stale write', run: write }, {});
   expect(write).not.toHaveBeenCalled();
   connected = true;
-  ui.stdin.write('r');
-  await pause();
-  expect(ui.lastFrame()).toContain('Connected');
+  await act(async () => {
+    ui.stdin.write('r');
+  });
+  await waitForFrame('Connected');
   expect(ui.lastFrame()).toContain('Remove friend person1');
-  ui.stdin.write('q');
-  await pause();
-});
+  expect(write).not.toHaveBeenCalled();
+  press('q');
+  await vi.waitFor(() => expect(session.disposed).toBe(true));
+}, 15000);
 
 // Keep each frame assertion bounded; allow the full multi-screen journey on slower CI.
 test('keyboard navigation preserves profile through planning, discussion, social, and advanced fallback', async () => {

@@ -97,3 +97,39 @@ Run `node scripts/workflow/changeset-check.mjs --target test --json` against the
 Run `node scripts/workflow/inventory.mjs --json` for local registrations and associations. A scan can refresh the private index under `$XDG_STATE_HOME/groupi` (default `~/.local/state/groupi`). Use `--cached` for display only. Pins are separate. Unknown activity or ownership needs investigation.
 
 Preview one current inventory ID with `node scripts/workflow/plan.mjs --id "$ID" --json`. Add `--size` for an estimate. Both inventory and plan accept `--online` for authorized GitHub reads. Inspect risks, ignored data, unpublished work and active sessions. A preview never authorizes deletion. Obtain separate approval for each exact target and operation, including pruning registrations. Refresh the plan and revalidate identity and status before acting. Stop on any change.
+
+## Deferred activation gates
+
+Decision for [#533](https://github.com/groupi-app/groupi/issues/533) after
+[#564](https://github.com/groupi-app/groupi/pull/564) and the
+[#527](https://github.com/groupi-app/groupi/issues/527) evidence review.
+Keep full verification and human release review. Merging the evidence reader
+does not activate a policy or grant access. Revisit each gate separately.
+
+- **Staging qualification stays advisory.** The [test run](https://github.com/groupi-app/groupi/actions/runs/50389449884)
+  passed all 315 isolated cases, including mobile emulation. The local replay
+  counted zero of ten qualifying revisions. A verifier outside candidate
+  control must confirm inventory, attempts, isolation, delivery capture,
+  cleanup and the deployed pair. Require reviewed configuration, hosted
+  smoke and recovery from protected history after artifact expiry. Follow the
+  [evidence trust decision](../trusted-github-verification-evidence.md) and
+  [qualification contract](../staging-qualification.md). Keep protected
+  rollout, authenticated staging automation and production promotion off.
+- **Changesets stay in shadow mode.** Historical replay of promotion #439
+  blocked on 15 unclassified paths, including the Python SDK and lockfile.
+  The local hook lacked the bot identity that allowed the PR checker to
+  validate consumed notes on #207 and #216. Review those differences,
+  install the trusted checker on the target through normal review, and
+  demonstrate [live parity](../changesets.md) before approving enforcement.
+  A skipped legacy check cannot establish agreement.
+- **CI keeps all nine groups.** The six comprehensive runs on #564 are
+  insufficient for a [20-per-side comparison](../ci-baseline.md). Require
+  reviewed shadow decisions, the [docs rehearsal](../ci-docs-rehearsal.md)
+  and [paired experiments](../ci-benchmark.md) before their respective
+  selection, caching or sharding changes. Preserve the strict summary.
+- **Client automation remains supervised.** Verify provider hooks and watch
+  freshness before relying on them. Keep notification delivery and
+  remediation in [simulation](automation.md) pending separate approval.
+  Worktree cleanup remains approval-based. Recheck each named checkout
+  and operation before deletion or pruning. A merged PR grants no cleanup
+  permission.
