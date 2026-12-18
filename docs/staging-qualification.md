@@ -1,6 +1,6 @@
 # Staging qualification report
 
-The read-only GitHub workflow publishes an advisory summary on the Actions run.
+Once installed on the default branch, the read-only GitHub workflow publishes an advisory summary on the Actions run.
 It joins the isolated suite and Comprehensive Test Suite from same-repository
 pushes to `test`, resolves the commit tree from GitHub, and shows each retained
 browser attempt, separate mobile and visual observations, and public deployment
@@ -36,6 +36,19 @@ run, attempt and timestamp must agree with the ledger envelope. The protected
 writer must use the same UTC second-precision `observedAt` string in both the
 manifest and envelope.
 
+Supply `CONFIG.expectedAttempts` from an independent inventory covering the
+entire checkpoint, including reruns and excluded attempts. Each entry contains
+exactly `runId`, `runAttempt`, `revision`, `tree`, `generation` and `kind`.
+Order is immaterial. Missing, extra or mismatched attempts block the report.
+Do not infer completeness from numeric gaps or derive this inventory from the
+ledger. The reader cannot detect an omission shared by both sources.
+
+Pin the reviewed policy independently. Each manifest's `exceptions` must
+match the configuration structurally, including the `exceptions`,
+`productCases` and `safetyCases` arrays. Older records missing these inputs
+cannot qualify. Never backfill them from the current policy or reinterpret
+earlier attempts after a policy change.
+
 The combined input includes the immutable source revision and tree, staging
 generation, run and attempt, observation and start times, revision-bound CI
 result and expected browser inventory from the independent harness. The browser
@@ -47,7 +60,9 @@ Omit these fields when the outcome is unknown. A confirmed breach resets the
 streak even if the run is superseded or the runner is unavailable.
 For hosted results, wrap the verified rollout pair, monitor result and smoke
 matrix in `hosted`. Bind monitor and smoke to the same rollout generation, web
-deployment ID and backend revision and include their check times. For a deployed component, the protected report requires exact revision and tree
+deployment ID and backend revision and include their check times. Whether supplied separately or embedded
+in `pair.smokeEvidence`, smoke must carry `generation`, `webDeploymentId`,
+`backendRevision` and `checkedAt` within the observation window. For a deployed component, the protected report requires exact revision and tree
 identity or the rollout's verified component and configuration equivalence. A
 rollout that reuses both components is excluded from the streak. Documentation-only reuse, manual candidates,
 proof runs, and scheduled checks are excluded from the streak.
@@ -62,7 +77,7 @@ and authorization.
 
 ## Remaining hosted acceptance
 
-The isolated suite, protected rollout and monitor need to run on GitHub before
+The isolated suite has run on GitHub. Protected rollout and monitoring still need to run before
 a real combined staging report can be validated. The protected writer and
 independent result channel still require the proof in #527. After those
 controls are operational, record a real elapsed time against the advisory
