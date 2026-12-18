@@ -137,8 +137,8 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Keep the verified tab alive through the first authenticated navigation.
-  authenticatedPage: async (
+  // Browser context with auth - uses E2E login endpoint for proper authentication
+  authenticatedContext: async (
     { browser, baseURL, authenticatedUser, seeder },
     use
   ) => {
@@ -152,14 +152,18 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/events'
       );
-      await use(page);
+      await page.close();
+      await use(context);
     } finally {
       await context.close();
     }
   },
 
-  authenticatedContext: async ({ authenticatedPage }, use) => {
-    await use(authenticatedPage.context());
+  // Page with auth already set up
+  authenticatedPage: async ({ authenticatedContext }, use) => {
+    const page = await authenticatedContext.newPage();
+    await use(page);
+    await page.close();
   },
 
   // Unonboarded user - authenticated but no person record (for onboarding tests)
