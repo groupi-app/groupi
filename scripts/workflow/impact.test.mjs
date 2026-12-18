@@ -228,7 +228,7 @@ test('trusted CI selection handles a merge with deleted navigation, SDK edits an
   git('merge', '--no-ff', '-qm', 'merge', head);
   const tested = git('rev-parse', 'HEAD');
   write('scripts/workflow/impact.mjs', 'throw Error("untrusted")');
-  function select(baseSha) {
+  function select(baseSha, mergeSha = tested) {
     write(
       'event.json',
       JSON.stringify({
@@ -236,7 +236,7 @@ test('trusted CI selection handles a merge with deleted navigation, SDK edits an
         repository,
         pull_request: {
           number: 42,
-          merge_commit_sha: tested,
+          merge_commit_sha: mergeSha,
           base: { repo: repository, ref: 'test', sha: baseSha },
           head: { repo: repository, ref: 'feature', sha: head },
         },
@@ -271,6 +271,11 @@ test('trusted CI selection handles a merge with deleted navigation, SDK edits an
       'test-sdks',
       'test-web',
     ]
+  );
+  assert.deepEqual(select(base, null), plan);
+  assert.deepEqual(select(base, 'b'.repeat(40)), plan);
+  assert.ok(
+    select('a'.repeat(40), null).decisions.every(c => c.status === 'ready')
   );
   assert.ok(select('a'.repeat(40)).decisions.every(c => c.status === 'ready'));
 });

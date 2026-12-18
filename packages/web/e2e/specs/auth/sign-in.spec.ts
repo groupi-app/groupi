@@ -88,11 +88,16 @@ test.describe('Sign-In Page', () => {
     unonboardedPage,
     baseURL,
   }) => {
+    // The fixture opens the landing route before its client guard resolves.
+    // Verify the initial form before testing direct navigation in this session.
+    const destination = new URL('/onboarding', baseURL).href;
+    const username = unonboardedPage.locator('#username');
+    await expect(username).toBeVisible();
+    await expect(unonboardedPage).toHaveURL(destination);
+
     await unonboardedPage.goto('/onboarding');
-    await expect(unonboardedPage).toHaveURL(
-      new URL('/onboarding', baseURL).href
-    );
-    await expect(unonboardedPage.locator('#username')).toBeVisible();
+    await expect(unonboardedPage).toHaveURL(destination);
+    await expect(username).toBeVisible();
   });
 
   test('email input is focused on page load', async ({ signInPage }) => {

@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -123,6 +124,11 @@ test('accepts only fixed React source sites on hydration failures', () => {
 test('preserves safe diagnostics for shared persistence feed revisits', () => {
   const outcomes = { [first]: ['failed'] };
   for (const [phase, route] of [
+    ['shared-post-route', 'event-feed'],
+    ['shared-post-editor', 'group-feed'],
+    ['shared-post-title', 'event-feed'],
+    ['shared-reopen-form-loading', 'event-feed'],
+    ['shared-reopen-form-value', 'group-feed'],
     ['shared-revisit-event-feed', 'event-feed'],
     ['shared-revisit-group-feed', 'group-feed'],
   ]) {

@@ -6,7 +6,8 @@ ENV COREPACK_HOME=/opt/corepack \
     NEXT_PUBLIC_BASE_URL=http://localhost:3000 \
     NEXT_PUBLIC_CONVEX_URL=http://localhost:3210 \
     NEXT_PUBLIC_CONVEX_SITE_URL=http://localhost:3211
-RUN corepack enable && pnpm install --frozen-lockfile
+# Install root tooling and the complete web and backend dependency closures.
+RUN corepack enable && pnpm --filter groupi --filter @groupi/web... --filter @groupi/convex... install --frozen-lockfile
 RUN pnpm --dir packages/web generate:tokens && pnpm --dir packages/web generate:changelog \
     && GROUPI_PROOF_SOURCE_MAPS=1 BETTER_AUTH_SECRET=build-placeholder-only pnpm --dir packages/web exec next build \
     && chown -R pwuser:pwuser /source/packages/web

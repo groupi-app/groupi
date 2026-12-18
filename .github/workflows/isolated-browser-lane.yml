@@ -1,0 +1,51 @@
+name: Isolated browser partition
+on:
+  workflow_call:
+    inputs:
+      browser:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      lane:
+        required: true
+        type: string
+    outputs:
+      bundle:
+        value: ${{ jobs.partition.outputs.bundle }}
+      probe:
+        value: ${{ jobs.partition.outputs.probe }}
+
+permissions:
+  contents: read
+
+jobs:
+  partition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      bundle: ${{ steps.browser.outputs.bundle }}
+      probe: ${{ steps.docker.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - name: Check hosted Docker runner before executing candidate code
+        id: docker
+        continue-on-error: true
+        run: timeout 30s docker info >/dev/null 2>&1
+      - name: Run partition in a disposable stack
+        id: browser
+        if: steps.docker.outcome == 'success'
+        env:
+          PROOF_REVISION: ${{ inputs.revision }}
+          PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
+          BROWSER: ${{ inputs.browser }}
+          LANE: ${{ inputs.lane }}
+        # The final verify job evaluates failures and approved exceptions together.
+        run: |
+          status=0
+          timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run-suite.sh "$BROWSER" "$LANE" 3>&1 >/dev/null 2>&1 || status=$?
+          [[ "$status" == 0 || "$status" == 1 ]]
