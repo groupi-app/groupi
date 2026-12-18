@@ -117,67 +117,37 @@ test.describe('Create Event', () => {
   });
 
   test('can go back in wizard steps', async ({ authenticatedPage }) => {
-    await authenticatedPage.goto('/create');
-
+    test.setTimeout(60_000);
+    await authenticatedPage.goto('/create', { waitUntil: 'domcontentloaded' });
     const eventTitle = `Back Test Event ${Date.now()}`;
-
-    // Fill event info
-    await authenticatedPage.getByTestId('new-event-title').fill(eventTitle);
-
-    // Click next
-    const nextButton = authenticatedPage.getByTestId('new-event-next-button');
-    await nextButton.click();
-
-    // Wait for date type selection step to appear
-    const singleDateOption =
-      authenticatedPage.getByTestId('single-date-button');
-    await expect(singleDateOption).toBeVisible({ timeout: 5000 });
-
-    // Look for back button
-    const backButton = authenticatedPage.getByRole('button', {
-      name: /back/i,
-    });
-
-    if (await backButton.isVisible()) {
-      await backButton.click();
-
-      // Wait for info step to reappear
-      const titleInput = authenticatedPage.getByTestId('new-event-title');
-      await expect(titleInput).toBeVisible({ timeout: 5000 });
-
-      // Title should still be there
-      const value = await titleInput.inputValue();
-      expect(value).toBe(eventTitle);
-    }
+    const titleInput = authenticatedPage.getByTestId('new-event-title');
+    await expect(titleInput).toBeEditable({ timeout: 30_000 });
+    await titleInput.fill(eventTitle);
+    await authenticatedPage.getByTestId('new-event-next-button').click();
+    await expect(
+      authenticatedPage.getByTestId('single-date-button')
+    ).toBeVisible();
+    await authenticatedPage
+      .getByRole('button', { name: 'Back', exact: true })
+      .click();
+    await expect(titleInput).toBeVisible();
+    await expect(titleInput).toHaveValue(eventTitle);
   });
 
   test('shows date selection options', async ({ authenticatedPage }) => {
-    await authenticatedPage.goto('/create');
+    await authenticatedPage.goto('/create', { waitUntil: 'domcontentloaded' });
 
-    // Wait for page to fully load
-    const titleInput = authenticatedPage.getByTestId('new-event-title');
-    await expect(titleInput).toBeVisible({ timeout: 10000 });
-
-    // Fill required title
-    await titleInput.fill('Date Selection Test');
-
-    // Click next to go to date type selection
+    await authenticatedPage
+      .getByTestId('new-event-title')
+      .fill('Date Selection Test');
     await authenticatedPage.getByTestId('new-event-next-button').click();
 
-    // Wait for step change
-    await authenticatedPage.waitForTimeout(500);
-
-    // Look for date type options
-    const singleDateOption =
-      authenticatedPage.getByTestId('single-date-button');
-    const multiDateOption = authenticatedPage.getByTestId('multi-date-button');
-
-    // Check if date options are available
-    const hasSingleDate = await singleDateOption.isVisible().catch(() => false);
-    const hasMultiDate = await multiDateOption.isVisible().catch(() => false);
-
-    // At least one date option should be available
-    expect(hasSingleDate || hasMultiDate).toBe(true);
+    await expect(
+      authenticatedPage.getByTestId('single-date-button')
+    ).toBeVisible();
+    await expect(
+      authenticatedPage.getByTestId('multi-date-button')
+    ).toBeVisible();
   });
 
   test('creates event with location', async ({ authenticatedPage }) => {

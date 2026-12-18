@@ -2,32 +2,89 @@ name: Changeset Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test, develop]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
 
 jobs:
   changeset:
     name: Check for changeset
     runs-on: ubuntu-latest
+    env:
+      MODE: ${{ vars.GROUPI_CHANGESET_MODE || 'shadow' }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+          path: candidate
 
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          path: trusted
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: 'pnpm'
+          package-manager-cache: false
+
+      # Evaluate the exact PR commits as data before running any legacy installer.
+      - name: Check branch-aware changesets
+        id: comparison
+        working-directory: candidate
+        env:
+          GROUPI_CHANGESET_EXEMPTION: ${{ vars.GROUPI_CHANGESET_EXEMPTION }}
+        run: |
+          case "$MODE" in
+            shadow|enforce) ;;
+            *) echo '::error::Unknown changeset mode'; exit 2 ;;
+          esac
+          if [ ! -f ../trusted/scripts/workflow/changeset-check.mjs ]; then
+            echo 'status=unavailable' >> "$GITHUB_OUTPUT"
+            if [ "$MODE" = enforce ]; then echo '::error::Base checker unavailable'; exit 2; fi
+            exit 0
+          fi
+          status=0
+          marker=$(uuidgen)
+          echo "::stop-commands::$marker"
+          node ../trusted/scripts/workflow/changeset-check.mjs --json --final --enforce || status=$?
+          echo "::$marker::"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$MODE" = enforce ]; then exit "$status"; fi
+
+      - uses: pnpm/action-setup@v6
+        if: env.MODE == 'shadow' && github.base_ref == 'main'
+        with:
+          package_json_file: candidate/package.json
 
       - run: pnpm install --frozen-lockfile
+        working-directory: candidate
+        if: env.MODE == 'shadow' && github.base_ref == 'main'
 
       - name: Check for changeset
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
-        run: |
-          echo "Checking for changeset..."
-          pnpm changeset status --since=origin/main
+        id: legacy
+        working-directory: candidate
+        if: ${{ env.MODE == 'shadow' && github.base_ref == 'main' && !contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
+        run: pnpm changeset status --since=origin/main
 
       - name: Skip changeset (labeled)
-        if: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changeset') }}
-        run: echo "Changeset check skipped via label"
+        if: env.MODE == 'shadow' && github.base_ref == 'main' && contains(github.event.pull_request.labels.*.name, 'skip-changeset')
+        run: echo "Legacy changeset check skipped via label. Verify maintainer reason on the PR."
+
+      - name: Compare branch-aware changeset advice
+        if: always() && !cancelled() && env.MODE == 'shadow'
+        env:
+          LEGACY: ${{ steps.legacy.outcome }}
+          ADVISORY: ${{ steps.comparison.outputs.status }}
+        run: |
+          echo "Changeset comparison existing=$LEGACY advisory=$ADVISORY"
+          case "$LEGACY:$ADVISORY" in
+            *:unavailable) echo '::warning::Base checker unavailable. Excluding run from parity.' ;;
+            success:0|failure:1) ;;
+            skipped:*) echo 'No enforced result to compare (target, label or prerequisite).' ;;
+            *) echo '::warning::Changeset discrepancy. Review the branch comparison.' ;;
+          esac

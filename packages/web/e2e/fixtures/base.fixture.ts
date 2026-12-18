@@ -25,6 +25,15 @@ import { InvitePage } from '../page-objects/invite.page';
  * - Auto-cleanup after each test
  */
 
+// The session endpoint can succeed before the browser has authenticated its
+// Convex connection. Events tabs mount inside the authenticated layout.
+export async function waitForEventsLayout(page: Page) {
+  await page.getByRole('tab', { name: /^Upcoming\b/ }).waitFor({
+    state: 'visible',
+    timeout: 20_000,
+  });
+}
+
 // Types for authenticated user fixture
 type AuthenticatedUser = {
   userId: string;
@@ -53,7 +62,6 @@ type GroupiFixtures = {
 
   // Unonboarded (new user) context - for onboarding tests
   unonboardedUser: AuthenticatedUser;
-  unonboardedContext: BrowserContext;
   unonboardedPage: Page;
 };
 
@@ -153,6 +161,7 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/events'
       );
+      await waitForEventsLayout(page);
       await page.close();
       await use(context);
     } finally {
@@ -185,8 +194,9 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Browser context for unonboarded user
-  unonboardedContext: async (
+  // Keep the verified landing page alive so the session and Convex guard
+  // finish loading once, in the same isolated tab the test will use.
+  unonboardedPage: async (
     { browser, baseURL, unonboardedUser, seeder },
     use
   ) => {
@@ -200,18 +210,10 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/onboarding'
       );
-      await page.close();
-      await use(context);
+      await use(page);
     } finally {
       await context.close();
     }
-  },
-
-  // Page for unonboarded user
-  unonboardedPage: async ({ unonboardedContext }, use) => {
-    const page = await unonboardedContext.newPage();
-    await use(page);
-    await page.close();
   },
 });
 
