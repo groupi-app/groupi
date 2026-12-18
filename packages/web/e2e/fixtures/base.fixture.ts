@@ -25,6 +25,15 @@ import { InvitePage } from '../page-objects/invite.page';
  * - Auto-cleanup after each test
  */
 
+// The session endpoint can succeed before the browser has authenticated its
+// Convex connection. Events tabs mount inside the authenticated layout.
+export async function waitForEventsLayout(page: Page) {
+  await page.getByRole('tab', { name: /^Upcoming\b/ }).waitFor({
+    state: 'visible',
+    timeout: 20_000,
+  });
+}
+
 // Types for authenticated user fixture
 type AuthenticatedUser = {
   userId: string;
@@ -152,6 +161,7 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/events'
       );
+      await waitForEventsLayout(page);
       await page.close();
       await use(context);
     } finally {

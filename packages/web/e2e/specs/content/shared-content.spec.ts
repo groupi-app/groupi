@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { BrowserContext, Page } from '@playwright/test';
-import { test, expect } from '../../fixtures/base.fixture';
+import { test, expect, waitForEventsLayout } from '../../fixtures/base.fixture';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
@@ -650,6 +650,7 @@ for (const { narrow, journey } of [
         seeder,
         '/events'
       );
+      await waitForEventsLayout(page);
       const tokenResponse = await page.request.get(
         new URL('/api/auth/convex/token', baseURL).href,
         { maxRedirects: 0 }
@@ -741,6 +742,7 @@ for (const { narrow, journey } of [
           memberSeeder,
           '/events'
         );
+        await waitForEventsLayout(landing);
         const memberToken = await landing.request.get(
           new URL('/api/auth/convex/token', baseURL).href,
           { maxRedirects: 0 }

@@ -44,7 +44,9 @@ function browserBoundary({
   sessionAvailable = true,
   target = '/events',
 } = {}) {
+  const ready = vi.fn();
   const page = {
+    getByRole: vi.fn(() => ({ waitFor: ready })),
     request: {
       post: vi.fn(async () => ({
         ok: () => fastStatus === 200,
@@ -93,7 +95,7 @@ function browserBoundary({
         ),
       { attach: vi.fn() }
     );
-  return { context, page, run };
+  return { context, page, run, ready };
 }
 
 describe('authenticated fixture prerequisites', () => {
@@ -205,6 +207,20 @@ describe('authenticated fixture prerequisites', () => {
         expect(mocks.cleanup).toHaveBeenCalledOnce();
       }
     );
+
+    it('keeps the landing page open until client authentication finishes', async () => {
+      const { context, page, run, ready } = browserBoundary({ fastStatus });
+      const use = vi.fn();
+      ready.mockImplementationOnce(async () => {
+        expect(page.close).not.toHaveBeenCalled();
+        throw new Error('browser guard pending');
+      });
+      await expect(run('authenticatedContext', use)).rejects.toThrow(
+        'browser guard pending'
+      );
+      expect(use).not.toHaveBeenCalled();
+      expect(context.close).toHaveBeenCalledOnce();
+    });
 
     it('hands the context to the test after reaching events with the fixture session', async () => {
       const { context, page, run } = browserBoundary({ fastStatus });
