@@ -1,5 +1,14 @@
 # PR #514 reconciliation
 
+[PR #531](https://github.com/groupi-app/groupi/pull/531) landed on `test` at
+`8f422895` and supersedes #514. At `c1dea2d3`, the [browser suite](https://github.com/groupi-app/groupi/actions/runs/50400231714)
+passed 315 cases and [CI](https://github.com/groupi-app/groupi/actions/runs/50400231809)
+passed. [PR #561](https://github.com/groupi-app/groupi/pull/561) preserves the
+deployment host assertion alongside the hosted smoke rehearsal. Retain the
+original branch and review history. The historical comparison below records
+the disposition of each path. [Operational acceptance](staging-operations.md)
+and [activation](agents/workflow.md#deferred-activation-gates) remain separate.
+
 Reviewed source is the complete [#514 comparison](https://github.com/groupi-app/groupi/compare/2876879eabb408c45633f1ae6147391aacd57fdf...37992d36eb2b5c33a745509d4abc25806af81b2f), 142 paths.
 The actual integrated replacement is [PR #531](https://github.com/groupi-app/groupi/pull/531)
 targeting `test`, checked at `9ce79409796ab4ed9a73ec627dfc1be0dd3c6335`.
