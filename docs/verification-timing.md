@@ -15,11 +15,16 @@ Each stack retains a single Playwright worker, its own egress checks,
 backend, fixture credentials, delivery capture and teardown. Every stack
 discovers the full project before applying its filter.
 
-| Job       | Selection                                                        | Cases per project at baseline |
-| --------- | ---------------------------------------------------------------- | ----------------------------: |
-| Sensitive | Shared content                                                   |                             4 |
-| Access    | Accessibility, authentication and permissions in separate stacks |                   23 + 19 + 2 |
-| Events    | Everything else, including realtime and invitations              |                            15 |
+| Job     | Selection                                                               | Cases per project at baseline |
+| ------- | ----------------------------------------------------------------------- | ----------------------------: |
+| Desktop | Shared content except narrow drawer, then authentication                |                        2 + 19 |
+| Narrow  | Shared content with narrow drawer, then accessibility                   |                        2 + 23 |
+| Events  | Remaining journeys including realtime and invitations, then permissions |                        15 + 2 |
+
+Each job runs two fresh stacks. Complementary Playwright title filters split
+the shared-content file across two runners. Counts describe the baseline only.
+The image installs root tooling and the web and Convex dependency trees
+from the frozen workspace lockfile, including shared code.
 
 Only the job-local image can be reused between stacks. Check its source
 revision and immutable ID before reuse. Remove the temporary tag before

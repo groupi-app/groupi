@@ -8,7 +8,14 @@ import { combine, pack } from './suite-lanes.mjs';
 
 const browser = 'chromium',
   revision = 'a'.repeat(40);
-const parts = ['shared', 'permissions', 'accessibility', 'auth', 'events'];
+const parts = [
+  'shared-desktop',
+  'auth',
+  'shared-narrow',
+  'accessibility',
+  'events',
+  'permissions',
+];
 const full = parts.map((_, i) => String(i).repeat(64));
 function data(t) {
   const scratch = mkdtempSync(join(tmpdir(), 'groupi-lanes-'));
@@ -52,7 +59,7 @@ function data(t) {
     );
   }
   return Object.fromEntries(
-    ['sensitive', 'access', 'events'].map(key => [
+    ['desktop', 'narrow', 'events'].map(key => [
       key,
       pack(scratch, key, browser, revision, 0),
     ])
@@ -67,24 +74,24 @@ const status = inputs => {
   }).status;
 };
 function change(inputs, fn) {
-  const value = JSON.parse(inputs.access);
+  const value = JSON.parse(inputs.narrow);
   fn(value.results[1], value);
-  return { ...inputs, access: JSON.stringify(value) };
+  return { ...inputs, narrow: JSON.stringify(value) };
 }
 
-test('parallel browser partitions preserve every case and all five stack receipts', t => {
+test('parallel browser partitions preserve every case and all six stack receipts', t => {
   const inputs = data(t);
   assert.equal(status(inputs), 'passed');
   const merged = combine(inputs, browser, revision);
   assert.deepEqual(merged.inventory.expectedCases, full);
-  assert.equal(merged.elapsedSeconds, 60);
-  assert.equal(merged.preparationSeconds, 5);
+  assert.equal(merged.elapsedSeconds, 72);
+  assert.equal(merged.preparationSeconds, 6);
 });
 
 test('rejects missing, swapped, oversized, unsafe, stale or replayed browser outputs', t => {
   const inputs = data(t);
-  for (const sensitive of [undefined, '[]', 'x'.repeat(60001), inputs.access])
-    assert.throws(() => status({ ...inputs, sensitive }));
+  for (const desktop of [undefined, '[]', 'x'.repeat(60001), inputs.narrow])
+    assert.throws(() => status({ ...inputs, desktop }));
   for (const fn of [
     item => (item.receipt.revision = 'b'.repeat(40)),
     item => (item.receipt.browser = 'firefox'),

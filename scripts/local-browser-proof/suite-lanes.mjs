@@ -11,9 +11,9 @@ import {
 import { complete } from './receipt.mjs';
 
 const lanes = {
-  sensitive: ['shared'],
-  access: ['accessibility', 'auth', 'permissions'],
-  events: ['events'],
+  desktop: ['shared-desktop', 'auth'],
+  narrow: ['shared-narrow', 'accessibility'],
+  events: ['events', 'permissions'],
 };
 
 // Only bounded, schema-checked diagnostic data may leave a runner. Recheck

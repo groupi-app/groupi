@@ -7,9 +7,9 @@ browser=${1:?Expected browser}
 lane=${2:-serial}
 case "$lane" in
   serial) parts=(shared permissions remaining) ;;
-  sensitive) parts=(shared) ;;
-  access) parts=(accessibility auth permissions) ;;
-  events) parts=("$lane") ;;
+  desktop) parts=(shared-desktop auth) ;;
+  narrow) parts=(shared-narrow accessibility) ;;
+  events) parts=(events permissions) ;;
   *) exit 64 ;;
 esac
 source scripts/local-browser-proof/image-cache.sh
