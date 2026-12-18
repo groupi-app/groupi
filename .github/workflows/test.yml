@@ -66,6 +66,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
+      # Stagger short pairs on PRs to leave capacity for long browser jobs.
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
       fail-fast: false
       matrix:
         include:
@@ -98,6 +100,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+      fail-fast: false
       matrix:
         node-version: [22, 24]
     steps:
@@ -123,6 +127,8 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+      fail-fast: false
       matrix:
         node-version: [22, 24]
 
@@ -281,6 +287,8 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+      fail-fast: false
       matrix:
         node-version: [22, 24]
 
@@ -424,7 +432,7 @@ jobs:
         run: node --test scripts/verification-readiness.test.mjs scripts/staging-readiness.test.mjs
 
       - name: Test portable workflow tools
-        run: node --test scripts/workflow/*.test.mjs
+        run: node --test scripts/workflow/*.test.mjs scripts/local-browser-proof/*.test.mjs scripts/browser-verification/*.test.mjs
 
       - name: Test Codex hooks
         run: python3 .codex/hooks/test_format_edited_files.py

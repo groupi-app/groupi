@@ -174,11 +174,24 @@ async function createContent(
   const title = (kind: string) => `Acceptance ${context} ${kind} ${suffix}`;
   phase('shared-post');
   await openChoice(page, base, 'Post', narrow, phase);
-  await page.getByLabel('Title', { exact: true }).fill(title('Post'));
+  // The menu closes before client routing and the editor finish mounting.
+  // Avoid filling a transient field while switching between content owners.
+  phase('shared-post-route');
+  const composerPath = context === 'event' ? 'new-post' : 'posts/new';
+  await page.waitForURL(url => url.pathname === `${base}/${composerPath}`);
+  phase('shared-post-editor');
+  const postTitle = page
+    .getByLabel('Title', { exact: true })
+    .and(page.getByTestId('post-editor-title'));
   const editor = page
     .getByTestId('post-editor-body')
     .locator('[contenteditable="true"]');
-  await expect(editor).toBeVisible();
+  await expect(editor).toBeVisible({ timeout: 30_000 });
+  await expect(postTitle).toBeEditable();
+  phase('shared-post-title');
+  await postTitle.fill(title('Post'));
+  await expect(postTitle).toHaveValue(title('Post'));
+  phase('shared-post');
   await editor.fill(`Persisted ${context} discussion ${suffix}`);
   await page
     .getByRole('button', {
@@ -310,9 +323,13 @@ async function createContent(
     await formCard
       .getByRole('button', { name: 'Fill out form', exact: true })
       .click();
-    await expect(formCard.getByLabel(question, { exact: true })).toHaveValue(
-      `Feedback ${suffix}`
-    );
+    // The embedded form starts a separate subscription only after expansion.
+    // Distinguish a panel that never mounts from an incorrect saved answer.
+    phase('shared-reopen-form-loading');
+    const answer = formCard.getByLabel(question, { exact: true });
+    await expect(answer).toBeVisible({ timeout: 30_000 });
+    phase('shared-reopen-form-value');
+    await expect(answer).toHaveValue(`Feedback ${suffix}`);
 
     phase('shared-reopen-list');
     const listCard = feed.locator('[data-slot="card"]').filter({

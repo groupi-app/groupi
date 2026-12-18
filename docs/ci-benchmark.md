@@ -28,3 +28,45 @@ Feed one JSON object on stdin to `node scripts/workflow/ci-benchmark.mjs --json`
 - Isolate cache storage by repository and trust scope. Never restore untrusted writes in privileged jobs. Exclude credentials, browser profiles, cookies, storage state, traces and logs. Discard incomplete or contaminated trials. Disable only the affected cache, increment its epoch and verify a cold miss followed by equivalent results before reuse. To roll back sharding, remove the four shard jobs and restore both complete web commands and original upload. Recheck the full matrix after either rollback.
 
 Require at least 20 pairs per cohort. The comparable flag checks sample size after validation. Inspect queue-inclusive median and p95 alongside runner minutes and hit rate. Retain browser caching only if restore beats installation and retain sharding only if savings justify extra minutes. No automation activates an experiment.
+
+## Local shard trial
+
+Run one target at a time from the root of a trusted, dependency-ready checkout.
+
+```sh
+node scripts/workflow/ci-shard-trial.mjs web
+node scripts/workflow/ci-shard-trial.mjs convex
+```
+
+Each trial runs the entire package, uses observed file durations to plan two
+disjoint partitions, then executes both partitions concurrently on one host.
+The JSON timings are milliseconds. The trial rejects failed processes and
+compares the multiset of file paths, assertion names and outcomes. Web runs
+also merge Vitest blobs, enforce the configured coverage floors on the full
+and merged results, and compare covered locations for statements, functions
+and branch arms. Individual partitions collect V8 coverage with global floors
+deferred until the merge. Inspect failed trial reports locally. They can
+contain test diagnostics and should stay private.
+
+On macOS with Node 22.23.4, the full web run took 34.327 seconds. The two
+partitions took 44.425 and 36.581 seconds in parallel plus 1.263 seconds for
+the merge, totaling 45.688 seconds. Both paths passed 1,814 tests across
+187 files and met the coverage floors. The merged result missed one branch
+arm at `packages/web/components/location-input.tsx:54` compared with the
+control. After adding an explicit delayed Maps loading test to exercise both arms,
+the full run took 35.280 seconds and the split took 40.063 seconds (38.918
+and 31.950 seconds in parallel, then 1.145 seconds to merge). All 1,815
+tests across 188 files and the covered source locations matched. Keep the
+full web job because the local split was slower.
+
+The first Convex comparison detected a time-dependent case title in the
+event write replay suite. Stable labels now identify the malformed and
+future key cases while the future key still uses the current time.
+The repeat full run took 149.548 seconds. Both partitions finished within
+59.404 seconds (59.404 and 59.385 seconds). All 1,691 cases across 195
+files matched. Convex uses two workers per process, so the trial can use
+four workers in total. Its CI test command does not collect coverage.
+
+These local observations share one Mac with concurrent work. They measure
+neither queueing nor independent runner cost, upload parity, or behavior on
+Node 24. Keep both full CI jobs pending hosted evidence.

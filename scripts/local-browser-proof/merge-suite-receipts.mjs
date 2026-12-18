@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { accountForSuite } from './suite-report.mjs';
 import { uniqueFailureDiagnostics } from './failure-diagnostic.mjs';
@@ -9,7 +10,7 @@ const parts = ['shared', 'permissions', 'remaining'];
 const marker = 'GROUPI_SUITE_INVENTORY ';
 const hash = /^[a-f0-9]{64}$/;
 
-function readJson(path, inventory = false) {
+export function readJson(path, inventory = false) {
   try {
     const text = readFileSync(path, 'utf8');
     if (text.length > 1024 * 1024) return null;
@@ -22,7 +23,7 @@ function readJson(path, inventory = false) {
   return null;
 }
 
-function validExpected(ids) {
+export function validExpected(ids) {
   return (
     Array.isArray(ids) &&
     ids.length > 0 &&
@@ -31,7 +32,13 @@ function validExpected(ids) {
   );
 }
 
-export function mergeSuiteReceipts(results, browser, revision, code) {
+export function mergeSuiteReceipts(
+  results,
+  browser,
+  revision,
+  code,
+  expectedParts = parts.length
+) {
   const receipts = results.map(({ receipt }) =>
     receipt?.browser === browser &&
     receipt.revision === revision &&
@@ -53,7 +60,7 @@ export function mergeSuiteReceipts(results, browser, revision, code) {
   const baseline = JSON.stringify(expected);
   const selected = new Set();
   const observed = new Map();
-  let valid = results.length === parts.length && expected.length > 0;
+  let valid = results.length === expectedParts && expected.length > 0;
   for (const [index, receipt] of receipts.entries()) {
     const { full } = results[index];
     const inventory = receipt?.inventory;
@@ -101,7 +108,7 @@ export function mergeSuiteReceipts(results, browser, revision, code) {
   if (failures.length) inventory.failures = failures;
 
   const all = field =>
-    receipts.length === parts.length &&
+    receipts.length === expectedParts &&
     receipts.every(receipt => receipt?.[field] === true);
   const sum = field =>
     receipts.reduce((total, receipt) => total + (receipt?.[field] ?? 0), 0);

@@ -6,13 +6,7 @@ browser=${1:-chromium}
 scenario=${2:-normal}
 mode=${3:-proof}
 partition=${4:-all}
-case "$mode:$partition" in
-  *:all) suite_filter=() ;;
-  suite:shared) suite_filter=('content/shared-content\.spec\.ts$') ;;
-  suite:permissions) suite_filter=('permissions/event-group\.spec\.ts$') ;;
-  suite:remaining) suite_filter=('^(?!.*(?:content/shared-content|permissions/event-group)\.spec\.ts$).*') ;;
-  *) exit 64 ;;
-esac
+source "$(dirname "$0")/suite-selection.sh"
 case "$mode:$browser" in
   proof:chromium|proof:firefox|proof:webkit) ;;
   suite:*|visual:*)
@@ -41,6 +35,7 @@ browser_client="$prefix-browser"
 build="$prefix-build"
 client="$prefix-client"
 stage=preparation-failure
+pull_pid=
 phase=archive
 isolated=false capture=false fixture=false discarded=false
 started=$SECONDS
@@ -58,6 +53,10 @@ finish() {
   result=$?
   trap '' INT TERM
   trap - EXIT
+  if [[ -n ${pull_pid:-} ]]; then
+    kill "$pull_pid" 2>/dev/null || true
+    wait "$pull_pid" 2>/dev/null || true
+  fi
   if [[ "$mode" != proof ]]; then
     for name in "$browser_client" "$client" "$prefix-admin" "$web"; do
       docker rm -fv "$name" >/dev/null 2>&1 || true
@@ -109,16 +108,10 @@ finish() {
 trap finish EXIT
 trap 'stage=cancelled; exit 130' INT TERM
 
-# The scratch directory remains private. Inside it, preserve read access for
-# the unprivileged user in the candidate image.
-(umask 022; git archive "$revision" | tar -x --no-same-permissions -C "$scratch")
-phase=build
-docker build -f "$scratch/scripts/local-browser-proof/Dockerfile" -t "$build" "$scratch" >/dev/null 2>&1
 backend_image=ghcr.io/convex/convex-backend@sha256:3f80ac31cae019a7bf7cd638bf4c2b046e3f0f1038fe673c1e7679c1a43577f7
 supervisor_image=mcr.microsoft.com/playwright:v1.58.0-noble@sha256:35c7d48b4ccaf3aca5018f5f1bf7f50c7da7d61d176c530741f4f2e9ca336c34
-phase=images
-docker pull "$backend_image" >/dev/null
-docker pull "$supervisor_image" >/dev/null
+source scripts/local-browser-proof/image-cache.sh
+prepare_proof_image "$revision" "$scratch" "$build" "$mode" "$backend_image" "$supervisor_image"
 admin_script=$(<scripts/local-browser-proof/admin.mjs)
 boot_started=$SECONDS
 preparation=$((boot_started - started))
@@ -319,8 +312,8 @@ if [[ "$mode" != proof ]]; then
   if [[ "$partition" != all ]]; then
     suite_playwright --list >"${PROOF_FULL_INVENTORY:?}" 2>/dev/null 3>&-
   fi
-  suite_playwright --list -- "${suite_filter[@]}" >"$scratch/expected" 2>/dev/null 3>&-
-  suite_playwright -- "${suite_filter[@]}" >"$scratch/actual" 2>/dev/null 3>&- &
+  suite_playwright --list "${suite_options[@]}" -- "${suite_filter[@]}" >"$scratch/expected" 2>/dev/null 3>&-
+  suite_playwright "${suite_options[@]}" -- "${suite_filter[@]}" >"$scratch/actual" 2>/dev/null 3>&- &
   wait "$!" && suite_code=0 || suite_code=$?
   inventory=$(node scripts/local-browser-proof/suite-report.mjs "$scratch/expected" "$scratch/actual" 3>&-)
   stage=$(jq -r .status <<<"$inventory")

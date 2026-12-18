@@ -152,7 +152,13 @@ The Stop hook advises once per material change. The push advisory reads each
 nondeleted Git ref tuple independently and ignores working-only notes. CI uses
 the runner event for PRs to test, develop and main. Its snapshot binds the
 checkout to the exact head or merge parents and cannot establish later remote
-freshness. Same-repository promotions retain accumulated notes. The GitHub
+freshness. The checked-out commit must equal the runner's `GITHUB_SHA`.
+A merge must have exactly two parents in order, the event base and head.
+That check lets the planner and changeset checker recover when the event's
+`merge_commit_sha` is absent or stale. Malformed hints, conflicting parents
+and checkout mismatches block the comparison and retain full CI coverage.
+
+Same-repository promotions retain accumulated notes. The GitHub
 Actions version PR can consume existing notes for matching version-only bumps.
 Unexpected release edits still require review.
 
