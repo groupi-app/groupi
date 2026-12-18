@@ -545,9 +545,9 @@ describe('Authenticated event write parity and replay', () => {
   });
 
   it.each([
-    'invalid',
-    `${Date.now() + 600000}.00000000-0000-4000-8000-000000000000`,
-  ])('rejects malformed or future request key %s', async id => {
+    ['malformed', 'invalid'],
+    ['future', `${Date.now() + 600000}.00000000-0000-4000-8000-000000000000`],
+  ])('rejects %s request key', async (_, id) => {
     const { request } = await setup();
     expect(
       (await request('/events', 'POST', { title: 'Invalid key' }, id)).status
