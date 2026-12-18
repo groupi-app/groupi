@@ -293,3 +293,21 @@ for (const field of ['isolationConfirmed', 'captureConfirmed']) {
     assert.equal(validateStagingReport(input).status, 'reset');
   });
 }
+
+for (const [field, value] of [
+  ['generation', 11],
+  ['webDeploymentId', 'dpl_stale'],
+  ['backendRevision', revision(9)],
+  ['checkedAt', '2026-12-15T15:59:58Z'],
+  ['checkedAt', '2026-12-15T16:00:01Z'],
+]) {
+  test(`embedded smoke requires matching ${field} (${value})`, () => {
+    const input = completeInput();
+    const { rollout, smoke } = input.hosted;
+    delete input.hosted.smoke;
+    rollout.pair.smokeEvidence = { ...smoke, [field]: value };
+    assert.equal(validateStagingReport(input).status, 'blocked');
+    delete rollout.pair.smokeEvidence[field];
+    assert.equal(validateStagingReport(input).status, 'blocked');
+  });
+}

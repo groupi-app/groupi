@@ -7,6 +7,7 @@ for (const legacy of [false, true]) {
   test(`Invite List Keep/Discard and Next unmount (${legacy ? 'capability disabled' : 'browser default'})`, async ({
     authenticatedPage: page,
   }, testInfo) => {
+    test.setTimeout(60_000);
     if (legacy) {
       await page.addInitScript(() => {
         Object.defineProperty(window, 'navigation', {
@@ -24,15 +25,23 @@ for (const legacy of [false, true]) {
     const listsParent = usesSettingsSidebar
       ? /\/settings\/account$/
       : /\/settings$/;
-    const parentLink = page.getByRole('link', {
-      name: usesSettingsSidebar ? 'Account' : 'Settings',
+    const settings = usesSettingsSidebar
+      ? page.getByRole('navigation', { name: 'Settings', exact: true })
+      : page;
+    const accountLink = settings.getByRole('link', {
+      name: 'Account',
       exact: true,
     });
+    const parentLink = usesSettingsSidebar
+      ? accountLink
+      : page.getByRole('link', { name: 'Settings', exact: true });
     await page.goto(
       usesSettingsSidebar ? '/settings/notifications' : '/settings',
       { waitUntil: 'domcontentloaded' }
     );
-    await page.getByRole('link', { name: 'Account', exact: true }).click();
+    // The settings links mount only after session, Convex and onboarding resolve.
+    await expect(accountLink).toBeVisible({ timeout: 30_000 });
+    await accountLink.click();
     await expect(page).toHaveURL(/\/settings\/account$/);
     await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
     if (!usesSettingsSidebar) {

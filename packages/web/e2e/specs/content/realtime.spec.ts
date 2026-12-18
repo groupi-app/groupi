@@ -22,7 +22,22 @@ async function clientFor(page: Page, origin: string, url: string) {
     const response = await page.request.get(origin + '/api/auth/convex/token', {
       maxRedirects: 0,
     });
-    if (!response.ok()) throw new Error();
+    if (!response.ok()) {
+      // Only the allowlisted category may leave the isolated stack.
+      const status = response.status();
+      test.info().annotations.push({
+        type: 'suite-error-category',
+        description:
+          status === 401 || status === 403
+            ? 'backend-auth'
+            : status === 429
+              ? 'backend-rate-limit'
+              : status >= 500
+                ? 'backend-http-server'
+                : 'backend-http-other',
+      });
+      throw new Error();
+    }
     const { token } = await response.json();
     if (typeof token !== 'string' || !token) throw new Error();
     const client = new ConvexHttpClient(url, { logger: false });
@@ -86,6 +101,9 @@ const test = base.extend<{ collaboration: Collaboration }>({
     provide
   ) => {
     const { origin, api: apiOrigin } = fixtureAuthConfig(baseURL);
+    // Finish the owner handshake before opening the second browser session.
+    // Only setup is sequential. Both live subscriptions still run together.
+    const ownerClient = await clientFor(authenticatedPage, origin, apiOrigin);
     const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
       const page = await context.newPage();
@@ -105,10 +123,7 @@ const test = base.extend<{ collaboration: Collaboration }>({
       );
       if (!authenticatedUser.personId || !member.personId)
         throw new Error('The collaboration fixtures require two profiles.');
-      const [ownerClient, memberClient] = await Promise.all([
-        clientFor(authenticatedPage, origin, apiOrigin),
-        clientFor(page, origin, apiOrigin),
-      ]);
+      const memberClient = await clientFor(page, origin, apiOrigin);
       const event = await seeder.createEvent({
         creatorPersonId: authenticatedUser.personId,
         title: 'Collaboration Event',
@@ -326,9 +341,11 @@ test('a queued list entry appears once after reconnect and survives reload', asy
   // Let the observer render its live entries before activating the writer.
   await owner.page.bringToFront();
   await owner.page.goto(route, { waitUntil: 'domcontentloaded' });
+  // The observer's first authenticated subscription can take a reconnect cycle.
+  // Keep the normal assertion budget for every subsequent live update.
   await expect(
     owner.page.getByRole('heading', { name: 'Packing list', exact: true })
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 25_000 });
   await expect(
     owner.page.getByText('No entries on this page.', { exact: true })
   ).toBeVisible();

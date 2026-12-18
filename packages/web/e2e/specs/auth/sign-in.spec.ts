@@ -74,19 +74,30 @@ test.describe('Sign-In Page', () => {
     authenticatedPage,
     baseURL,
   }) => {
-    await authenticatedPage.goto('/sign-in');
-    await expect(authenticatedPage).toHaveURL(new URL('/events', baseURL).href);
+    test.setTimeout(60_000);
+    await authenticatedPage.goto('/sign-in', { waitUntil: 'domcontentloaded' });
+    // The client resolves the session before replacing the sign-in route.
+    const destination = new URL('/events', baseURL).href;
+    await authenticatedPage.waitForURL(url => url.href === destination, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(authenticatedPage).toHaveURL(destination);
   });
 
   test('a new synthetic user reaches onboarding', async ({
     unonboardedPage,
     baseURL,
   }) => {
+    // The fixture opens the landing route before its client guard resolves.
+    // Verify the initial form before testing direct navigation in this session.
+    const destination = new URL('/onboarding', baseURL).href;
+    const username = unonboardedPage.locator('#username');
+    await expect(username).toBeVisible();
+    await expect(unonboardedPage).toHaveURL(destination);
+
     await unonboardedPage.goto('/onboarding');
-    await expect(unonboardedPage).toHaveURL(
-      new URL('/onboarding', baseURL).href
-    );
-    await expect(unonboardedPage.locator('#username')).toBeVisible();
+    await expect(unonboardedPage).toHaveURL(destination);
+    await expect(username).toBeVisible();
   });
 
   test('email input is focused on page load', async ({ signInPage }) => {

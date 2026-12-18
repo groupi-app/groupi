@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { BrowserContext, Page } from '@playwright/test';
-import { test, expect } from '../../fixtures/base.fixture';
+import { test, expect, waitForEventsLayout } from '../../fixtures/base.fixture';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
 import type { api as generatedApi } from '../../../../../convex/_generated/api';
@@ -108,7 +108,7 @@ async function openChoice(
   narrow: boolean,
   phase: (name: string) => void
 ) {
-  // The owner acts sequentially even while another authenticated context is open.
+  // The owner must be foregrounded before waiting for live Group policies.
   await page.bringToFront();
   if (new URL(page.url()).pathname !== base) await page.goto(base);
   const trigger = page
@@ -116,7 +116,10 @@ async function openChoice(
     .and(page.locator(`[aria-haspopup="${narrow ? 'dialog' : 'menu'}"]`));
   await expect(trigger).toBeVisible();
   try {
-    await expect(trigger).toBeEnabled();
+    // Group creation waits for three live policy queries after navigation.
+    await expect(trigger).toBeEnabled(
+      base.startsWith('/groups/') ? { timeout: 30_000 } : {}
+    );
   } catch (error) {
     const expectedTriggerVisible = await trigger.isVisible().catch(() => false);
     const anyTriggerVisible = await page
@@ -171,11 +174,24 @@ async function createContent(
   const title = (kind: string) => `Acceptance ${context} ${kind} ${suffix}`;
   phase('shared-post');
   await openChoice(page, base, 'Post', narrow, phase);
-  await page.getByLabel('Title', { exact: true }).fill(title('Post'));
+  // The menu closes before client routing and the editor finish mounting.
+  // Avoid filling a transient field while switching between content owners.
+  phase('shared-post-route');
+  const composerPath = context === 'event' ? 'new-post' : 'posts/new';
+  await page.waitForURL(url => url.pathname === `${base}/${composerPath}`);
+  phase('shared-post-editor');
+  const postTitle = page
+    .getByLabel('Title', { exact: true })
+    .and(page.getByTestId('post-editor-title'));
   const editor = page
     .getByTestId('post-editor-body')
     .locator('[contenteditable="true"]');
-  await expect(editor).toBeVisible();
+  await expect(editor).toBeVisible({ timeout: 30_000 });
+  await expect(postTitle).toBeEditable();
+  phase('shared-post-title');
+  await postTitle.fill(title('Post'));
+  await expect(postTitle).toHaveValue(title('Post'));
+  phase('shared-post');
   await editor.fill(`Persisted ${context} discussion ${suffix}`);
   await page
     .getByRole('button', {
@@ -221,7 +237,7 @@ async function createContent(
 
   phase('shared-form');
   await openChoice(page, base, 'Form', narrow, phase);
-  await expect(page).toHaveURL(url => url.pathname === `${base}/forms/new`);
+  await page.waitForURL(url => url.pathname === `${base}/forms/new`);
   await page.getByLabel('Form title', { exact: true }).fill(title('Form'));
   await page.getByRole('button', { name: 'Add question', exact: true }).click();
   const question = 'What would you like us to know?';
@@ -307,9 +323,13 @@ async function createContent(
     await formCard
       .getByRole('button', { name: 'Fill out form', exact: true })
       .click();
-    await expect(formCard.getByLabel(question, { exact: true })).toHaveValue(
-      `Feedback ${suffix}`
-    );
+    // The embedded form starts a separate subscription only after expansion.
+    // Distinguish a panel that never mounts from an incorrect saved answer.
+    phase('shared-reopen-form-loading');
+    const answer = formCard.getByLabel(question, { exact: true });
+    await expect(answer).toBeVisible({ timeout: 30_000 });
+    phase('shared-reopen-form-value');
+    await expect(answer).toHaveValue(`Feedback ${suffix}`);
 
     phase('shared-reopen-list');
     const listCard = feed.locator('[data-slot="card"]').filter({
@@ -410,13 +430,14 @@ async function verifyMemberGroupLinks(
     phase('shared-group-member-index');
     await visitAsMember(async member => {
       await member.goto(`${base}/${collection}`);
-      await expect(member).toHaveURL(url => url.pathname === base && !url.hash);
+      await member.waitForURL(url => url.pathname === base && !url.hash);
       const feed = member.getByRole('region', { name: 'Feed', exact: true });
       try {
         await expect(feed).toBeVisible();
+        // The region itself appears while the redirected feed is still loading.
         await expect(
           feed.getByRole('heading', { name: title, exact: true })
-        ).toBeVisible();
+        ).toBeVisible({ timeout: 30_000 });
       } catch (error) {
         const visible = (locator: ReturnType<Page['getByRole']>) =>
           locator.isVisible().catch(() => false);
@@ -459,7 +480,9 @@ async function verifyMemberGroupLinks(
             exact: true,
           })
           .click();
-        await expect(member).toHaveURL(url => url.pathname === content[kind]);
+        // The URL can change while the feed still shows the same card title.
+        await expect(feed).toBeHidden();
+        await expectDetail(member);
         // Confirm the detail route also works on a direct document load.
         await member.reload();
         await expectDetail(member);
@@ -513,11 +536,13 @@ for (const { narrow, journey } of [
   test(`shared content ${journey} (${narrow ? 'narrow drawer' : 'desktop dropdown'})`, async ({
     page: ownerPage,
     baseURL,
-    authenticatedContext,
+    browser,
+    seeder: memberSeeder,
     authenticatedUser: memberIdentity,
   }, testInfo) => {
     test.setTimeout(300_000);
     let page = ownerPage;
+    let memberContext: BrowserContext | undefined;
     const viewport = narrow
       ? { width: 390, height: 844 }
       : { width: 1440, height: 1000 };
@@ -644,6 +669,7 @@ for (const { narrow, journey } of [
         seeder,
         '/events'
       );
+      await waitForEventsLayout(page);
       const tokenResponse = await page.request.get(
         new URL('/api/auth/convex/token', baseURL).href,
         { maxRedirects: 0 }
@@ -724,9 +750,23 @@ for (const { narrow, journey } of [
         phase('shared-group-navigation');
         const ownerContext = page.context();
         await page.close();
-        const memberToken = await authenticatedContext.request.get(
-          new URL('/api/auth/convex/token', baseURL).href
+        // Authenticate the member only when needed. Keep the verified landing
+        // page alive until its own context has obtained the application token.
+        memberContext = await browser.newContext({ serviceWorkers: 'block' });
+        const landing = await memberContext.newPage();
+        await authenticateFixture(
+          landing,
+          baseURL,
+          memberIdentity,
+          memberSeeder,
+          '/events'
         );
+        await waitForEventsLayout(landing);
+        const memberToken = await landing.request.get(
+          new URL('/api/auth/convex/token', baseURL).href,
+          { maxRedirects: 0 }
+        );
+        await landing.close();
         if (!memberToken.ok())
           throw new Error('Group member fixture token is unavailable.');
         const memberAuth = await memberToken.json();
@@ -780,7 +820,7 @@ for (const { narrow, journey } of [
         );
 
         await verifyMemberGroupLinks(
-          authenticatedContext,
+          memberContext,
           async member => {
             await watchPageErrors(member);
             await member.setViewportSize(viewport);
@@ -855,7 +895,11 @@ for (const { narrow, journey } of [
       }
       expect(manifest.pageErrorCount).toBe(0);
     } finally {
-      await retireFixtures();
+      try {
+        await memberContext?.close();
+      } finally {
+        await retireFixtures();
+      }
     }
 
     async function retireFixtures() {

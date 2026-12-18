@@ -199,7 +199,7 @@ function hostedChecks(input) {
   const checks = Array.isArray(smokeResult?.checks) ? smokeResult.checks : [];
   const smokePassed =
     pairVerified &&
-    (smoke ? binding(smoke) : true) &&
+    binding(smokeResult) &&
     smokeResult?.status === 'passed' &&
     Array.isArray(smokeResult.failures) &&
     smokeResult.failures.length === 0 &&
