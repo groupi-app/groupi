@@ -12,15 +12,22 @@ test('shows line breaks and blank lines in a saved event description', async ({
   const personId = authenticatedUser.personId;
   if (!personId) throw new Error('The event fixture needs an onboarded user.');
 
+  const title = 'Multiline description test';
   const { eventId } = await seeder.createEvent({
     creatorPersonId: personId,
-    title: 'Multiline description test',
+    title,
     description,
     chosenDateTime: Date.now() + 86_400_000,
   });
 
   phase('description-open');
-  await authenticatedPage.goto(`/event/${eventId}`);
+  await authenticatedPage.goto(`/event/${eventId}`, {
+    waitUntil: 'domcontentloaded',
+  });
+  // The client renders a skeleton until both header and membership data resolve.
+  await expect(
+    authenticatedPage.getByRole('heading', { name: title, exact: true })
+  ).toBeVisible({ timeout: 15_000 });
 
   const rendered = authenticatedPage.getByTestId('event-description');
   await expect(rendered).toBeVisible();

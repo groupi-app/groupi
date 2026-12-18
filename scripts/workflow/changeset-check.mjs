@@ -274,6 +274,7 @@ function compare(cwd, comparison, localReview, pr, enforce) {
     }
     if (
       exempt.test(file) ||
+      /^packages\/web\/e2e\/fixtures\/[^/]+\.fixture\.ts$/.test(file) ||
       (file === generatedWeb &&
         webRelease &&
         ordinary(file) &&

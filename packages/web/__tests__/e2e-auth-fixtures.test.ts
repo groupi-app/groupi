@@ -75,7 +75,7 @@ function browserBoundary({
     close: vi.fn(),
   };
   const run = (
-    name: 'authenticatedContext' | 'unonboardedContext',
+    name: 'authenticatedContext' | 'unonboardedPage',
     use: (value: unknown) => Promise<void>
   ) =>
     mocks.fixtures.seeder(
@@ -112,7 +112,7 @@ describe('authenticated fixture prerequisites', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each(['authenticatedContext', 'unonboardedContext'] as const)(
+  it.each(['authenticatedContext', 'unonboardedPage'] as const)(
     '%s releases resources when authentication is refused',
     async name => {
       const { context, run } = browserBoundary({ fastStatus: 403 });
@@ -129,21 +129,26 @@ describe('authenticated fixture prerequisites', () => {
     }
   );
 
-  it('hands the unonboarded context to the test after reaching onboarding', async () => {
+  it('uses the verified onboarding page without a second auth bootstrap', async () => {
     const { context, page, run } = browserBoundary({
       destination: origin + '/onboarding',
       target: '/onboarding',
     });
-    const use = vi.fn();
+    const use = vi.fn(async (landing: unknown) => {
+      expect(landing).toBe(page);
+      expect(page.close).not.toHaveBeenCalled();
+      expect(context.close).not.toHaveBeenCalled();
+    });
 
-    await run('unonboardedContext', use);
+    await run('unonboardedPage', use);
 
     expect(page.goto).toHaveBeenCalledWith(
       origin + '/onboarding',
       expect.anything()
     );
-    expect(page.close).toHaveBeenCalledOnce();
-    expect(use).toHaveBeenCalledExactlyOnceWith(context);
+    expect(context.newPage).toHaveBeenCalledOnce();
+    expect(page.goto).toHaveBeenCalledOnce();
+    expect(use).toHaveBeenCalledExactlyOnceWith(page);
     expect(context.close).toHaveBeenCalledOnce();
   });
 

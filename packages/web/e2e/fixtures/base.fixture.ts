@@ -53,7 +53,6 @@ type GroupiFixtures = {
 
   // Unonboarded (new user) context - for onboarding tests
   unonboardedUser: AuthenticatedUser;
-  unonboardedContext: BrowserContext;
   unonboardedPage: Page;
 };
 
@@ -185,8 +184,9 @@ export const test = base.extend<GroupiFixtures>({
     });
   },
 
-  // Browser context for unonboarded user
-  unonboardedContext: async (
+  // Keep the verified landing page alive so the session and Convex guard
+  // finish loading once, in the same isolated tab the test will use.
+  unonboardedPage: async (
     { browser, baseURL, unonboardedUser, seeder },
     use
   ) => {
@@ -200,18 +200,10 @@ export const test = base.extend<GroupiFixtures>({
         seeder,
         '/onboarding'
       );
-      await page.close();
-      await use(context);
+      await use(page);
     } finally {
       await context.close();
     }
-  },
-
-  // Page for unonboarded user
-  unonboardedPage: async ({ unonboardedContext }, use) => {
-    const page = await unonboardedContext.newPage();
-    await use(page);
-    await page.close();
   },
 });
 

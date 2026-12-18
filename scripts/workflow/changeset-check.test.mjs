@@ -788,3 +788,11 @@ test('a release preserves paragraphs, wrapped lines and nested lists as separate
   const truncated = summaries.map(lines => lines.slice(0, 1));
   assert.equal(release(truncated, truncated.flat()).exitCode, 1);
 });
+
+test('web Playwright fixtures are test-only, application fixtures still need coverage', t => {
+  const { write, check } = fixture(t);
+  write('packages/web/e2e/fixtures/base.fixture.ts', 'test fixture');
+  assert.equal(check().exitCode, 0);
+  write('packages/web/app/fixtures/base.fixture.ts', 'product code');
+  assert.notEqual(check().exitCode, 0);
+});
