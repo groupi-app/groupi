@@ -388,6 +388,32 @@ test('runner accepts exact merge parents and rejects a stale checkout', t => {
     check(['--final'], '', event).comparisons[0].freshness,
     'event-snapshot'
   );
+  function compare(mergeSha, tested = merge) {
+    const metadata = runner(git, write, {
+      base: { ref: 'test', sha: base },
+      head: { sha: head },
+      merge_commit_sha: mergeSha,
+    });
+    return check(['--final'], '', { ...metadata, GITHUB_SHA: tested });
+  }
+  for (const stale of [undefined, null, 'a'.repeat(40)]) {
+    assert.equal(compare(stale).comparisons[0]?.head, head);
+  }
+  assert.equal(compare('malformed').exitCode, 2);
+  assert.equal(compare(null, head).exitCode, 2);
+  git('checkout', '-q', head);
+  assert.equal(compare(null).exitCode, 2);
+  for (const parents of [[head, base], [base], [base, head, merge]]) {
+    const wrong = git(
+      'commit-tree',
+      head + '^{tree}',
+      ...parents.flatMap(parent => ['-p', parent]),
+      '-m',
+      'wrong parents'
+    );
+    git('checkout', '-q', wrong);
+    assert.equal(compare(null, wrong).exitCode, 2);
+  }
   git('checkout', '-q', base);
   assert.equal(check(['--final'], '', event).exitCode, 2);
 });

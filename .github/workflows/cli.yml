@@ -24,7 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Create the slowest pairs first. Runner availability still controls start times.
+        os: [macos-latest, windows-latest, ubuntu-latest]
         node-version: [22, 24]
 
     steps:
@@ -39,9 +40,14 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
+          # Separate the filtered store from full-workspace cache entries.
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            packages/cli/package.json
 
+      # Root tooling, CLI, and the installed binary's Convex REST tests.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm --filter groupi --filter @groupi/cli... --filter @groupi/convex... install --frozen-lockfile
 
       - name: Type check CLI
         run: pnpm --filter @groupi/cli type-check

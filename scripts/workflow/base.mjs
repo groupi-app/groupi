@@ -55,14 +55,47 @@ export function eventPR(env = process.env) {
     pr.base?.repo?.full_name !== repository ||
     !pr.head?.repo?.full_name ||
     !pr.head.ref ||
-    !shaPattern.test(env.GITHUB_SHA) ||
-    ![pr.head.sha, pr.merge_commit_sha].includes(env.GITHUB_SHA)
+    !validRevision(pr.base.sha) ||
+    !validRevision(pr.head.sha) ||
+    !validRevision(env.GITHUB_SHA) ||
+    (pr.merge_commit_sha != null && !validRevision(pr.merge_commit_sha))
   )
     throw Error('Incomplete or conflicting runner and PR metadata');
-  return pr;
+  // GitHub may emit the PR payload before its test merge is available.
+  // Bind the runner's tested SHA to the checkout and both event revisions
+  // before replacing a missing or stale merge hint.
+  verifyCheckout(process.cwd(), pr, env.GITHUB_SHA);
+  return env.GITHUB_SHA === pr.head.sha
+    ? pr
+    : { ...pr, merge_commit_sha: env.GITHUB_SHA };
 }
 
 export const shaPattern = /^[a-f0-9]{40}$/;
+const validRevision = value =>
+  typeof value === 'string' && shaPattern.test(value);
+
+function verifyCheckout(cwd, pr, tested) {
+  const [checkout, ...parents] = git(
+    cwd,
+    'show',
+    '-s',
+    '--format=%H %P',
+    'HEAD'
+  )
+    .trim()
+    .split(' ');
+  if (
+    pr.head.sha === pr.base.sha ||
+    (tested !== undefined && checkout !== tested) ||
+    (checkout !== pr.head.sha &&
+      (checkout !== (tested ?? pr.merge_commit_sha) ||
+        parents.length !== 2 ||
+        parents[0] !== pr.base.sha ||
+        parents[1] !== pr.head.sha))
+  )
+    throw Error('Expected exact PR head or its two-parent merge checkout');
+}
+
 // Supply pr only from verified GitHub metadata or the runner event.
 export function resolveBase({
   cwd = process.cwd(),
@@ -90,15 +123,7 @@ export function resolveBase({
       )
     )
       throw Error('Expected Groupi origin');
-    const checkout = git(cwd, 'rev-parse', 'HEAD').trim();
-    if (
-      pr.head.sha === pr.base.sha ||
-      (checkout !== pr.head.sha &&
-        (checkout !== pr.merge_commit_sha ||
-          git(cwd, 'show', '-s', '--format=%P', checkout).trim() !==
-            pr.base.sha + ' ' + pr.head.sha))
-    )
-      throw Error('Expected exact PR head or its two-parent merge checkout');
+    verifyCheckout(cwd, pr);
     target = pr.base.ref;
     head = pr.head.sha;
   } else if (final) throw Error('Final readiness needs verified PR revisions');

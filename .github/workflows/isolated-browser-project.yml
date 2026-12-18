@@ -20,10 +20,45 @@ permissions:
   contents: read
 
 jobs:
+  sensitive:
+    if: github.event_name == 'pull_request' && !inputs.infrastructure-retry
+    uses: ./.github/workflows/isolated-browser-lane.yml
+    with:
+      browser: ${{ inputs.browser }}
+      revision: ${{ inputs.revision }}
+      lane: sensitive
+
+  accessibility:
+    if: github.event_name == 'pull_request' && !inputs.infrastructure-retry
+    uses: ./.github/workflows/isolated-browser-lane.yml
+    with:
+      browser: ${{ inputs.browser }}
+      revision: ${{ inputs.revision }}
+      lane: accessibility
+
+  auth:
+    if: github.event_name == 'pull_request' && !inputs.infrastructure-retry
+    uses: ./.github/workflows/isolated-browser-lane.yml
+    with:
+      browser: ${{ inputs.browser }}
+      revision: ${{ inputs.revision }}
+      lane: auth
+
+  events:
+    if: github.event_name == 'pull_request' && !inputs.infrastructure-retry
+    uses: ./.github/workflows/isolated-browser-lane.yml
+    with:
+      browser: ${{ inputs.browser }}
+      revision: ${{ inputs.revision }}
+      lane: events
+
   verify:
+    needs: [sensitive, accessibility, auth, events]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      PARALLEL: ${{ github.event_name == 'pull_request' && !inputs.infrastructure-retry }}
       BROWSER: ${{ inputs.browser }}
       PROOF_REVISION: ${{ inputs.revision }}
       PROOF_DIAGNOSTIC_ONLY: ${{ inputs.diagnostic-only && 'true' || 'false' }}
@@ -69,7 +104,15 @@ jobs:
         if: steps.select.outputs.run == 'true'
         id: docker
         continue-on-error: true
-        run: timeout 30s docker info >/dev/null 2>&1
+        env:
+          PROBES: ${{ join(needs.*.outputs.probe, ',') }}
+        run: |
+          if [[ "$PARALLEL" == true ]]; then
+            # Retry only when all runners were unavailable before execution.
+            [[ "$PROBES" != failure,failure,failure,failure ]]
+          else
+            timeout 30s docker info >/dev/null 2>&1
+          fi
       - name: Record hosted Docker runner unavailable
         if: steps.docker.outcome == 'failure'
         run: echo 'The Docker readiness check failed before candidate execution.'
@@ -79,7 +122,18 @@ jobs:
         continue-on-error: true
         env:
           PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
-        run: timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run-suite.sh "$BROWSER" 3>&1 >/dev/null 2>&1
+          LANE_SENSITIVE: ${{ needs.sensitive.outputs.bundle }}
+          LANE_ACCESSIBILITY: ${{ needs.accessibility.outputs.bundle }}
+          LANE_AUTH: ${{ needs.auth.outputs.bundle }}
+          LANE_EVENTS: ${{ needs.events.outputs.bundle }}
+          PARTITION_RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          if [[ "$PARALLEL" == true ]]; then
+            [[ "$PARTITION_RESULTS" == success,success,success,success ]]
+            node scripts/local-browser-proof/suite-lanes.mjs combine
+          else
+            timeout --signal=TERM --kill-after=90s 40m bash scripts/local-browser-proof/run-suite.sh "$BROWSER" 3>&1 >/dev/null 2>&1
+          fi
       - name: Validate and summarize safe browser diagnostics
         if: ${{ always() && steps.select.outputs.run == 'true' && (steps.docker.outcome == 'failure' || steps.browser.outcome != '') }}
         id: diagnostics
