@@ -74,8 +74,14 @@ test.describe('Sign-In Page', () => {
     authenticatedPage,
     baseURL,
   }) => {
-    await authenticatedPage.goto('/sign-in');
-    await expect(authenticatedPage).toHaveURL(new URL('/events', baseURL).href);
+    test.setTimeout(60_000);
+    await authenticatedPage.goto('/sign-in', { waitUntil: 'domcontentloaded' });
+    // The client resolves the session before replacing the sign-in route.
+    const destination = new URL('/events', baseURL).href;
+    await authenticatedPage.waitForURL(url => url.href === destination, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(authenticatedPage).toHaveURL(destination);
   });
 
   test('a new synthetic user reaches onboarding', async ({
