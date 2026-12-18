@@ -10,17 +10,16 @@ The goal is under 12 minutes. A single run cannot establish sustained savings.
 
 ## Browser execution
 
-On PRs the three desktop browsers each use four independent Linux jobs.
+On PRs the three desktop browsers each use three independent Linux jobs.
 Each stack retains a single Playwright worker, its own egress checks,
 backend, fixture credentials, delivery capture and teardown. Every stack
 discovers the full project before applying its filter.
 
-| Job           | Selection                                                     | Cases per project at baseline |
-| ------------- | ------------------------------------------------------------- | ----------------------------: |
-| Sensitive     | Shared content, then event-group permissions in a fresh stack |                         4 + 2 |
-| Accessibility | Accessibility directory                                       |                            23 |
-| Auth          | Authentication directory                                      |                            19 |
-| Events        | Everything else, including realtime and invitations           |                            15 |
+| Job                    | Selection                                                     | Cases per project at baseline |
+| ---------------------- | ------------------------------------------------------------- | ----------------------------: |
+| Sensitive              | Shared content, then event-group permissions in a fresh stack |                         4 + 2 |
+| Auth and accessibility | Accessibility, then authentication in a fresh stack           |                       23 + 19 |
+| Events                 | Everything else, including realtime and invitations           |                            15 |
 
 Only the job-local image can be reused between stacks. Check its source
 revision and immutable ID before reuse. Remove the temporary tag before
@@ -28,7 +27,7 @@ emitting results. Never export candidate images, browser profiles, secrets,
 volumes, package caches or build outputs to another browser runner.
 Preparation overlaps the pinned backend download with the candidate build.
 
-The browser's existing verify job combines bounded job outputs from all four
+The browser's existing verify job combines bounded job outputs from all three
 jobs. It checks receipt schema, source, project, unique stack attempts,
 identical full inventories, disjoint selections, complete union and safety
 flags before the existing exception and diagnostic policy runs. Missing or

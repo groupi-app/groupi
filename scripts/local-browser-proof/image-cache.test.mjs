@@ -86,8 +86,7 @@ esac
 for (const [lane, parts] of Object.entries({
   serial: ['shared', 'permissions', 'remaining'],
   sensitive: ['shared', 'permissions'],
-  accessibility: ['accessibility'],
-  auth: ['auth'],
+  auth_accessibility: ['accessibility', 'auth'],
   events: ['events'],
 }))
   test(lane + ' prepares a candidate once and starts every partition', t => {

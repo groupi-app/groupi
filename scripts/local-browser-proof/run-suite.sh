@@ -8,7 +8,8 @@ lane=${2:-serial}
 case "$lane" in
   serial) parts=(shared permissions remaining) ;;
   sensitive) parts=(shared permissions) ;;
-  accessibility|auth|events) parts=("$lane") ;;
+  auth_accessibility) parts=(accessibility auth) ;;
+  events) parts=("$lane") ;;
   *) exit 64 ;;
 esac
 source scripts/local-browser-proof/image-cache.sh

@@ -12,8 +12,7 @@ import { complete } from './receipt.mjs';
 
 const lanes = {
   sensitive: ['shared', 'permissions'],
-  accessibility: ['accessibility'],
-  auth: ['auth'],
+  auth_accessibility: ['accessibility', 'auth'],
   events: ['events'],
 };
 

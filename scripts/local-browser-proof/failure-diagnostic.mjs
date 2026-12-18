@@ -67,6 +67,8 @@ const phases = [
   'shared-poll',
   'shared-reopen',
   'shared-reopen-form',
+  'shared-reopen-form-loading',
+  'shared-reopen-form-value',
   'shared-reopen-list',
   'shared-reopen-poll',
   'shared-group-navigation',

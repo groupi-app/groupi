@@ -310,9 +310,13 @@ async function createContent(
     await formCard
       .getByRole('button', { name: 'Fill out form', exact: true })
       .click();
-    await expect(formCard.getByLabel(question, { exact: true })).toHaveValue(
-      `Feedback ${suffix}`
-    );
+    // The embedded form starts a separate subscription only after expansion.
+    // Distinguish a panel that never mounts from an incorrect saved answer.
+    phase('shared-reopen-form-loading');
+    const answer = formCard.getByLabel(question, { exact: true });
+    await expect(answer).toBeVisible({ timeout: 30_000 });
+    phase('shared-reopen-form-value');
+    await expect(answer).toHaveValue(`Feedback ${suffix}`);
 
     phase('shared-reopen-list');
     const listCard = feed.locator('[data-slot="card"]').filter({

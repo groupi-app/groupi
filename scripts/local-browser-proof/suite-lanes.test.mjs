@@ -52,7 +52,7 @@ function data(t) {
     );
   }
   return Object.fromEntries(
-    ['sensitive', 'accessibility', 'auth', 'events'].map(key => [
+    ['sensitive', 'auth_accessibility', 'events'].map(key => [
       key,
       pack(scratch, key, browser, revision, 0),
     ])
@@ -83,7 +83,12 @@ test('parallel browser partitions preserve every case and all five stack receipt
 
 test('rejects missing, swapped, oversized, unsafe, stale or replayed browser outputs', t => {
   const inputs = data(t);
-  for (const sensitive of [undefined, '[]', 'x'.repeat(60001), inputs.auth])
+  for (const sensitive of [
+    undefined,
+    '[]',
+    'x'.repeat(60001),
+    inputs.auth_accessibility,
+  ])
     assert.throws(() => status({ ...inputs, sensitive }));
   for (const fn of [
     item => (item.receipt.revision = 'b'.repeat(40)),
