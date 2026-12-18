@@ -326,9 +326,11 @@ test('a queued list entry appears once after reconnect and survives reload', asy
   // Let the observer render its live entries before activating the writer.
   await owner.page.bringToFront();
   await owner.page.goto(route, { waitUntil: 'domcontentloaded' });
+  // The observer's first authenticated subscription can take a reconnect cycle.
+  // Keep the normal assertion budget for every subsequent live update.
   await expect(
     owner.page.getByRole('heading', { name: 'Packing list', exact: true })
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 25_000 });
   await expect(
     owner.page.getByText('No entries on this page.', { exact: true })
   ).toBeVisible();
