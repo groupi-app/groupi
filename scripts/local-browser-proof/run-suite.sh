@@ -5,11 +5,15 @@ umask 077
 : "${PROOF_RECEIPT:?Expected aggregate receipt path}"
 browser=${1:?Expected browser}
 lane=${2:-serial}
-case "$lane" in
-  serial) parts=(shared permissions remaining) ;;
-  desktop) parts=(shared-desktop auth) ;;
-  narrow) parts=(shared-narrow accessibility) ;;
-  events) parts=(events permissions) ;;
+# WebKit authentication costs more than permissions. Pair it with events
+# to keep it off the desktop shared-content critical path.
+case "$browser:$lane" in
+  webkit:desktop) parts=(shared-desktop permissions) ;;
+  webkit:events) parts=(events auth) ;;
+  *:serial) parts=(shared permissions remaining) ;;
+  *:desktop) parts=(shared-desktop auth) ;;
+  *:narrow) parts=(shared-narrow accessibility) ;;
+  *:events) parts=(events permissions) ;;
   *) exit 64 ;;
 esac
 source scripts/local-browser-proof/image-cache.sh

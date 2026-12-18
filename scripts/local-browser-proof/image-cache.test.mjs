@@ -15,7 +15,7 @@ import { URL } from 'node:url';
 
 // Exercise the real supervisor with stubbed tools. No Docker daemon or
 // application credentials are available to this fixture.
-function simulate(t, lane, fault = '') {
+function simulate(t, lane, fault = '', browser = 'firefox') {
   const root = mkdtempSync(join(tmpdir(), 'suite-cache-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(root, 'scripts/local-browser-proof');
@@ -61,21 +61,17 @@ esac
   writeFileSync(join(root, 'node'), '#!/bin/bash\necho "node $*" >> trace\n', {
     mode: 0o700,
   });
-  const result = spawnSync(
-    'bash',
-    [join(dir, 'run-suite.sh'), 'firefox', lane],
-    {
-      cwd: root,
-      encoding: 'utf8',
-      env: {
-        PATH: root + ':/usr/bin:/bin',
-        PROOF_RECEIPT: join(root, 'receipt'),
-        GITHUB_SHA: 'a'.repeat(40),
-        FAULT: fault,
-        TMPDIR: root,
-      },
-    }
-  );
+  const result = spawnSync('bash', [join(dir, 'run-suite.sh'), browser, lane], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      PATH: root + ':/usr/bin:/bin',
+      PROOF_RECEIPT: join(root, 'receipt'),
+      GITHUB_SHA: 'a'.repeat(40),
+      FAULT: fault,
+      TMPDIR: root,
+    },
+  });
   return {
     status: result.status,
     trace: readFileSync(join(root, 'trace'), 'utf8'),
@@ -113,6 +109,21 @@ for (const [lane, parts] of Object.entries({
       );
     else assert.doesNotMatch(trace, /groupi-suite-/);
   });
+test('WebKit pairs desktop with permissions and events with authentication', t => {
+  for (const [lane, parts] of Object.entries({
+    desktop: ['shared-desktop', 'permissions'],
+    narrow: ['shared-narrow', 'accessibility'],
+    events: ['events', 'auth'],
+  })) {
+    const { status, trace, error } = simulate(t, lane, '', 'webkit');
+    assert.equal(status, 0, error);
+    assert.deepEqual(
+      [...trace.matchAll(/^part (.+)$/gm)].map(m => m[1]),
+      parts
+    );
+  }
+});
+
 for (const fault of ['pull', 'build', 'wrong', 'stuck', 'permissions'])
   test('fails closed on ' + fault, t => {
     const { status, trace } = simulate(t, 'events', fault);

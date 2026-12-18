@@ -21,6 +21,10 @@ discovers the full project before applying its filter.
 | Narrow  | Shared content with narrow drawer, then accessibility                   |                        2 + 23 |
 | Events  | Remaining journeys including realtime and invitations, then permissions |                        15 + 2 |
 
+WebKit swaps authentication and permissions between the desktop and events
+jobs, giving them 4 and 34 cases respectively at baseline. This moves the
+longer authentication checks off the slower desktop shared-content runner.
+
 Each job runs two fresh stacks. Complementary Playwright title filters split
 the shared-content file across two runners. Counts describe the baseline only.
 The image installs root tooling and the web and Convex dependency trees
@@ -50,6 +54,11 @@ the original serial partition plan. These candidate reports remain advisory
 under the [evidence trust decision](trusted-github-verification-evidence.md).
 
 ## Other checks
+
+On PRs, stagger the two Node versions for each short SDK, portal, shared
+and mobile matrix. Both versions run even if one fails. These limits reduce
+simultaneous requests by four without reserving capacity or coupling the
+nine independent test groups.
 
 Request macOS first and keep independent Linux, Windows and macOS jobs on
 Node 22 and 24. The frozen CLI install includes root tooling, the CLI and

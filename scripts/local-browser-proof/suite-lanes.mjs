@@ -16,6 +16,12 @@ const lanes = {
   events: ['events', 'permissions'],
 };
 
+const webkitLanes = {
+  ...lanes,
+  desktop: ['shared-desktop', 'permissions'],
+  events: ['events', 'auth'],
+};
+
 // Only bounded, schema-checked diagnostic data may leave a runner. Recheck
 // at the receiver. A missing or suppressed job output must block the merge.
 function validate(lane, results, browser, revision) {
@@ -40,7 +46,8 @@ function validate(lane, results, browser, revision) {
 }
 
 export function pack(scratch, lane, browser, revision, code) {
-  const results = lanes[lane].map(part => ({
+  const plan = browser === 'webkit' ? webkitLanes : lanes;
+  const results = plan[lane].map(part => ({
     full: readJson(join(scratch, part + '.inventory'), true),
     receipt: readJson(join(scratch, part + '.json')),
   }));
