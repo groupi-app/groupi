@@ -39,14 +39,18 @@ test.describe('Accessibility', () => {
 
       await page.waitForLoadState('domcontentloaded');
 
-      const introduction = page.getByText(
-        'Groupi helps you find a time that works for everyone.',
-        { exact: false }
-      );
-      const invitation = page.getByText(
-        'Create your first event in under a minute.'
-      );
+      // Wait for a single rendered paragraph even when a hidden copy of
+      // the route is still in the DOM. Keep the axe scan page-wide.
+      const paragraphs = page.getByRole('paragraph').filter({ visible: true });
+      const introduction = paragraphs.filter({
+        hasText: 'Groupi helps you find a time that works for everyone.',
+      });
+      const invitation = paragraphs.filter({
+        hasText: 'Create your first event in under a minute.',
+      });
+      await expect(introduction).toHaveCount(1);
       await expect(introduction).toBeVisible();
+      await expect(invitation).toHaveCount(1);
       await invitation.scrollIntoViewIfNeeded();
       await expect(invitation).toBeVisible();
 

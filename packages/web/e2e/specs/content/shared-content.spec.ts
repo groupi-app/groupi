@@ -480,7 +480,9 @@ async function verifyMemberGroupLinks(
             exact: true,
           })
           .click();
-        await expect(member).toHaveURL(url => url.pathname === content[kind]);
+        // The URL can change while the feed still shows the same card title.
+        await expect(feed).toBeHidden();
+        await expectDetail(member);
         // Confirm the detail route also works on a direct document load.
         await member.reload();
         await expectDetail(member);

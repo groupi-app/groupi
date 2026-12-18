@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import console from 'node:console';
 import { readFileSync, statSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   evaluateStagingQualification,
@@ -32,9 +34,35 @@ function protectedHistory(config, commit, checkpoint) {
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 30000 }
     )
   );
+  // A valid checkpoint proves only what was written. Reconcile it against
+  // the independent observer's complete inventory, including excluded runs.
+  const { expectedAttempts, exceptions } = config;
+  if (
+    !Array.isArray(expectedAttempts) ||
+    expectedAttempts.length !== records.length ||
+    !exceptions ||
+    !['exceptions', 'productCases', 'safetyCases'].every(key =>
+      Array.isArray(exceptions[key])
+    )
+  )
+    throw new Error();
+  const expected = new Map(
+    expectedAttempts.map(entry => [entry.runId + '/' + entry.runAttempt, entry])
+  );
   const reports = records.map(({ observation }) => {
     const input = manifests[observation.manifestDigest];
+    const { runId, runAttempt, revision, tree, generation, kind } = input;
+    const key = runId + '/' + runAttempt;
     if (
+      !isDeepStrictEqual(expected.get(key), {
+        runId,
+        runAttempt,
+        revision,
+        tree,
+        generation,
+        kind,
+      }) ||
+      !isDeepStrictEqual(input.exceptions, exceptions) ||
       observation.repositoryId !== config.repositoryId ||
       observation.workflowId !== config.workflowId ||
       observation.policy !== config.policy ||
