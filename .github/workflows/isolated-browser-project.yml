@@ -28,13 +28,13 @@ jobs:
       revision: ${{ inputs.revision }}
       lane: sensitive
 
-  auth_accessibility:
+  access:
     if: github.event_name == 'pull_request' && !inputs.infrastructure-retry
     uses: ./.github/workflows/isolated-browser-lane.yml
     with:
       browser: ${{ inputs.browser }}
       revision: ${{ inputs.revision }}
-      lane: auth_accessibility
+      lane: access
 
   events:
     if: github.event_name == 'pull_request' && !inputs.infrastructure-retry
@@ -45,7 +45,7 @@ jobs:
       lane: events
 
   verify:
-    needs: [sensitive, auth_accessibility, events]
+    needs: [sensitive, access, events]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -115,7 +115,7 @@ jobs:
         env:
           PROOF_RECEIPT: ${{ runner.temp }}/raw-browser-receipt.json
           LANE_SENSITIVE: ${{ needs.sensitive.outputs.bundle }}
-          LANE_AUTH_ACCESSIBILITY: ${{ needs.auth_accessibility.outputs.bundle }}
+          LANE_ACCESS: ${{ needs.access.outputs.bundle }}
           LANE_EVENTS: ${{ needs.events.outputs.bundle }}
           PARTITION_RESULTS: ${{ join(needs.*.result, ',') }}
         run: |

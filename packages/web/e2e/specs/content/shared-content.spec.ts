@@ -174,11 +174,24 @@ async function createContent(
   const title = (kind: string) => `Acceptance ${context} ${kind} ${suffix}`;
   phase('shared-post');
   await openChoice(page, base, 'Post', narrow, phase);
-  await page.getByLabel('Title', { exact: true }).fill(title('Post'));
+  // The menu closes before client routing and the editor finish mounting.
+  // Avoid filling a transient field while switching between content owners.
+  phase('shared-post-route');
+  const composerPath = context === 'event' ? 'new-post' : 'posts/new';
+  await page.waitForURL(url => url.pathname === `${base}/${composerPath}`);
+  phase('shared-post-editor');
+  const postTitle = page
+    .getByLabel('Title', { exact: true })
+    .and(page.getByTestId('post-editor-title'));
   const editor = page
     .getByTestId('post-editor-body')
     .locator('[contenteditable="true"]');
-  await expect(editor).toBeVisible();
+  await expect(editor).toBeVisible({ timeout: 30_000 });
+  await expect(postTitle).toBeEditable();
+  phase('shared-post-title');
+  await postTitle.fill(title('Post'));
+  await expect(postTitle).toHaveValue(title('Post'));
+  phase('shared-post');
   await editor.fill(`Persisted ${context} discussion ${suffix}`);
   await page
     .getByRole('button', {

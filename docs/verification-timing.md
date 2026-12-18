@@ -15,11 +15,11 @@ Each stack retains a single Playwright worker, its own egress checks,
 backend, fixture credentials, delivery capture and teardown. Every stack
 discovers the full project before applying its filter.
 
-| Job                    | Selection                                                     | Cases per project at baseline |
-| ---------------------- | ------------------------------------------------------------- | ----------------------------: |
-| Sensitive              | Shared content, then event-group permissions in a fresh stack |                         4 + 2 |
-| Auth and accessibility | Accessibility, then authentication in a fresh stack           |                       23 + 19 |
-| Events                 | Everything else, including realtime and invitations           |                            15 |
+| Job       | Selection                                                        | Cases per project at baseline |
+| --------- | ---------------------------------------------------------------- | ----------------------------: |
+| Sensitive | Shared content                                                   |                             4 |
+| Access    | Accessibility, authentication and permissions in separate stacks |                   23 + 19 + 2 |
+| Events    | Everything else, including realtime and invitations              |                            15 |
 
 Only the job-local image can be reused between stacks. Check its source
 revision and immutable ID before reuse. Remove the temporary tag before

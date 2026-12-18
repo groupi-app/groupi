@@ -52,7 +52,7 @@ function data(t) {
     );
   }
   return Object.fromEntries(
-    ['sensitive', 'auth_accessibility', 'events'].map(key => [
+    ['sensitive', 'access', 'events'].map(key => [
       key,
       pack(scratch, key, browser, revision, 0),
     ])
@@ -67,9 +67,9 @@ const status = inputs => {
   }).status;
 };
 function change(inputs, fn) {
-  const value = JSON.parse(inputs.sensitive);
+  const value = JSON.parse(inputs.access);
   fn(value.results[1], value);
-  return { ...inputs, sensitive: JSON.stringify(value) };
+  return { ...inputs, access: JSON.stringify(value) };
 }
 
 test('parallel browser partitions preserve every case and all five stack receipts', t => {
@@ -83,12 +83,7 @@ test('parallel browser partitions preserve every case and all five stack receipt
 
 test('rejects missing, swapped, oversized, unsafe, stale or replayed browser outputs', t => {
   const inputs = data(t);
-  for (const sensitive of [
-    undefined,
-    '[]',
-    'x'.repeat(60001),
-    inputs.auth_accessibility,
-  ])
+  for (const sensitive of [undefined, '[]', 'x'.repeat(60001), inputs.access])
     assert.throws(() => status({ ...inputs, sensitive }));
   for (const fn of [
     item => (item.receipt.revision = 'b'.repeat(40)),
@@ -112,7 +107,7 @@ test('a failed partition, duplicate case, altered discovery or missed safety che
     item => (item.receipt.discarded = false),
     item => (item.receipt.captureVerified = false),
     item => (item.receipt.fixtureRetired = false),
-    item => (item.receipt.inventory.cases[full[1]] = ['failed', 'passed']),
+    item => (item.receipt.inventory.cases[full[3]] = ['failed', 'passed']),
     (item, value) =>
       (item.receipt.inventory = value.results[0].receipt.inventory),
     (_, value) => (value.code = 1),

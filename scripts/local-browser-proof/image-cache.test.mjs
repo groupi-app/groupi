@@ -85,8 +85,8 @@ esac
 
 for (const [lane, parts] of Object.entries({
   serial: ['shared', 'permissions', 'remaining'],
-  sensitive: ['shared', 'permissions'],
-  auth_accessibility: ['accessibility', 'auth'],
+  sensitive: ['shared'],
+  access: ['accessibility', 'auth', 'permissions'],
   events: ['events'],
 }))
   test(lane + ' prepares a candidate once and starts every partition', t => {
@@ -113,9 +113,9 @@ for (const [lane, parts] of Object.entries({
       );
     else assert.doesNotMatch(trace, /groupi-suite-/);
   });
-for (const fault of ['pull', 'build', 'wrong', 'stuck', 'shared'])
+for (const fault of ['pull', 'build', 'wrong', 'stuck', 'permissions'])
   test('fails closed on ' + fault, t => {
-    const { status, trace } = simulate(t, 'sensitive', fault);
+    const { status, trace } = simulate(t, 'access', fault);
     assert.equal(status, 1);
     assert.match(trace, /image rm groupi-suite-/);
     if (fault === 'stuck') assert.doesNotMatch(trace, /^node /m);

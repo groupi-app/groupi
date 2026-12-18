@@ -7,8 +7,8 @@ browser=${1:?Expected browser}
 lane=${2:-serial}
 case "$lane" in
   serial) parts=(shared permissions remaining) ;;
-  sensitive) parts=(shared permissions) ;;
-  auth_accessibility) parts=(accessibility auth) ;;
+  sensitive) parts=(shared) ;;
+  access) parts=(accessibility auth permissions) ;;
   events) parts=("$lane") ;;
   *) exit 64 ;;
 esac
