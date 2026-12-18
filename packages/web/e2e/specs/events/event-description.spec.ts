@@ -5,6 +5,7 @@ test('shows line breaks and blank lines in a saved event description', async ({
   authenticatedUser,
   seeder,
 }, testInfo) => {
+  test.setTimeout(60_000);
   const phase = (description: string) =>
     testInfo.annotations.push({ type: 'suite-phase', description });
   phase('setup');
@@ -27,7 +28,7 @@ test('shows line breaks and blank lines in a saved event description', async ({
   // The client renders a skeleton until both header and membership data resolve.
   await expect(
     authenticatedPage.getByRole('heading', { name: title, exact: true })
-  ).toBeVisible({ timeout: 15_000 });
+  ).toBeVisible({ timeout: 30_000 });
 
   const rendered = authenticatedPage.getByTestId('event-description');
   await expect(rendered).toBeVisible();

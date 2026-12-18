@@ -75,7 +75,7 @@ function browserBoundary({
     close: vi.fn(),
   };
   const run = (
-    name: 'authenticatedContext' | 'unonboardedPage',
+    name: 'authenticatedPage' | 'unonboardedPage',
     use: (value: unknown) => Promise<void>
   ) =>
     mocks.fixtures.seeder(
@@ -112,7 +112,7 @@ describe('authenticated fixture prerequisites', () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each(['authenticatedContext', 'unonboardedPage'] as const)(
+  it.each(['authenticatedPage', 'unonboardedPage'] as const)(
     '%s releases resources when authentication is refused',
     async name => {
       const { context, run } = browserBoundary({ fastStatus: 403 });
@@ -153,15 +153,17 @@ describe('authenticated fixture prerequisites', () => {
   });
 
   it('closes the context even when test execution and cleanup fail', async () => {
-    const { context, run } = browserBoundary();
+    const { context, page, run } = browserBoundary();
     const use = vi.fn().mockRejectedValue(new Error('test failed'));
     mocks.cleanup.mockRejectedValueOnce(new Error('cleanup failed'));
 
-    await expect(run('authenticatedContext', use)).rejects.toThrow(
+    await expect(run('authenticatedPage', use)).rejects.toThrow(
       'cleanup failed'
     );
 
-    expect(use).toHaveBeenCalledExactlyOnceWith(context);
+    expect(use).toHaveBeenCalledExactlyOnceWith(page);
+    expect(page.close).not.toHaveBeenCalled();
+    expect(context.newPage).toHaveBeenCalledOnce();
     expect(mocks.cleanup).toHaveBeenCalledOnce();
     expect(context.close).toHaveBeenCalledOnce();
   });
@@ -198,7 +200,7 @@ describe('authenticated fixture prerequisites', () => {
         });
         const use = vi.fn();
 
-        await expect(run('authenticatedContext', use)).rejects.toThrow(error);
+        await expect(run('authenticatedPage', use)).rejects.toThrow(error);
 
         expect(use).not.toHaveBeenCalled();
         expect(context.close).toHaveBeenCalledOnce();
@@ -206,11 +208,11 @@ describe('authenticated fixture prerequisites', () => {
       }
     );
 
-    it('hands the context to the test after reaching events with the fixture session', async () => {
+    it('hands the verified page to the test after reaching events with the fixture session', async () => {
       const { context, page, run } = browserBoundary({ fastStatus });
       const use = vi.fn();
 
-      await run('authenticatedContext', use);
+      await run('authenticatedPage', use);
 
       expect(page.request.post).toHaveBeenCalledWith(
         origin + '/api/auth/e2e-login',
@@ -223,7 +225,9 @@ describe('authenticated fixture prerequisites', () => {
         origin + '/api/auth/get-session',
         { maxRedirects: 0, timeout: 10000 }
       );
-      expect(use).toHaveBeenCalledExactlyOnceWith(context);
+      expect(use).toHaveBeenCalledExactlyOnceWith(page);
+      expect(page.close).not.toHaveBeenCalled();
+      expect(context.newPage).toHaveBeenCalledOnce();
       expect(context.close).toHaveBeenCalledOnce();
       expect(mocks.cleanup).toHaveBeenCalledOnce();
     });
