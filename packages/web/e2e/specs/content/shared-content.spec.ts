@@ -233,6 +233,15 @@ async function createContent(
     page = await replaceOwnerPage();
     await page.goto(base);
     await expect(page).toHaveURL(url => url.pathname === base);
+    // The fresh document can show the feed shell before its subscriptions
+    // resolve. Every return follows creation of this owner's saved form.
+    const feed = page.getByRole('region', { name: 'Feed', exact: true });
+    await expect(
+      feed.getByRole('heading', { name: title('Form'), exact: true })
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(
+      feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
+    ).toBeHidden({ timeout: 30_000 });
   }
 
   phase('shared-form');
