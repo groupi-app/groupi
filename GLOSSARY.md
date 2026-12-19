@@ -5,6 +5,11 @@ its web, mobile, and command-line interfaces.
 
 ## Language
 
+**Support contribution**:
+A voluntary, one-time payment to help fund Groupi's operation and development.
+It grants no rewards, recognition, or additional features.
+_Avoid_: Donation, subscription
+
 **Organizer**:
 A person with management authority for an Event. An Event member can hold the
 Organizer role. A Group owner or moderator also has Organizer authority for
@@ -129,6 +134,16 @@ external guests can join. Group membership, Event membership and RSVP are
 separate commitments.
 _Avoid_: Shared Event
 
+**Named Organizer**:
+An Event participant and current Group member who accepts a Group manager’s
+offer to organize a Group Event, distinct from privileges derived from a Group
+management role.
+
+**Group Event creation policy**:
+A Group owner’s choice of who can create Group Events. The policy defaults to
+Managers Only. The owner can allow all eligible Group members to create Events.
+This policy is separate from sharing Independent Events with a Group.
+
 **Independent Event**:
 An Event with its own admission and participation rules. It can be shared with
 one or more Groups as audiences. Leaving those Groups does not end independent
@@ -233,3 +248,20 @@ Connect Discord. Existing, unlinked server accounts are not managed participants
 **Managed Discord ban**:
 A Discord server ban applied by the Group add-on because of a Groupi ban or
 coordinated exclusion. It is distinct from a ban applied by Discord staff.
+
+## Proposed language for Groupi World
+
+The [Groupi World proposal](./docs/supporter-world-spec.md) uses these terms.
+One-time support contributions do not grant these benefits.
+
+**Supporter membership**:
+An optional paid membership that includes character customization, a place in
+Groupi World, and a profile badge. Public recognition and participation are optional.
+
+**Groupi World**:
+A shared place visitors can explore to discover characters representing supporters
+who have opted to appear there.
+
+**Resident**:
+A supporter's customizable character in Groupi World. Its autonomous activity does
+not indicate whether the supporter is online.
