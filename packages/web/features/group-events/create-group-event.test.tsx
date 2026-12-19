@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Id } from '@/convex/_generated/dataModel';
 import { ConvexError } from 'convex/values';
 import { beforeEach, expect, it, vi } from 'vitest';
 import GroupCreateEventPage from '@/app/(newEvent)/create/group/[groupId]/page';
@@ -20,6 +21,9 @@ vi.mock('convex/react', async importOriginal => ({
   useMutation: () => create,
   useQuery: () => useCreationContext(),
 }));
+vi.mock('@/context/global-user-context', () => ({
+  useGlobalUser: () => ({ user: null, person: null, isLoading: false }),
+}));
 vi.mock('@/hooks/convex/use-groups', () => ({ useGroup }));
 vi.mock('@/components/smart-date-input', () => ({
   SmartDateInput: () => null,
@@ -33,9 +37,26 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ groupId: 'picnic-group' }),
   useRouter: () => ({ replace, push }),
 }));
-vi.mock('@/features/addons/creation', () => ({
-  getCreationAddons: () => [],
-  serializeAddonConfigs: () => [],
+vi.mock('@/components/molecules/multi-date-time-selector', () => ({
+  MultiDateTimeSelector: ({
+    onChange,
+  }: {
+    onChange: (dates: { start: Date }[]) => void;
+  }) => (
+    <button
+      onClick={() =>
+        onChange([
+          { start: new Date('2090-06-07T16:30:00.000Z') },
+          { start: new Date('2090-06-08T16:30:00.000Z') },
+        ])
+      }
+    >
+      Choose poll dates
+    </button>
+  ),
+}));
+vi.mock('@/features/addons/creation', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/addons/creation')>()),
   CreateWizardTemplatePicker: () => null,
 }));
 vi.mock('sonner', () => ({
@@ -193,4 +214,109 @@ it('retains a Group Event draft after canonical creation authority is revoked', 
   expect(create).toHaveBeenLastCalledWith(
     expect.objectContaining({ category: 'GROUP', title: 'Picnic' })
   );
+});
+
+async function reachAddons(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(
+    await screen.findByRole('textbox', { name: /Title/ }),
+    'Picnic'
+  );
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Poll Attendees' })
+  );
+  await user.click(
+    await screen.findByRole('button', { name: 'Choose poll dates' })
+  );
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  await user.click(await screen.findByRole('button', { name: /^Strict/ }));
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+}
+
+it('uses the standard wizard and retains the group through back navigation and a failed submission', async () => {
+  create.mockRejectedValueOnce(new Error('connection failed'));
+  const user = userEvent.setup();
+  render(<GroupCreateEventPage />);
+  expect(screen.getByText('Picnic Group')).toBeVisible();
+  expect(screen.queryByText('Event Visibility')).toBeNull();
+  await reachAddons(user);
+  const bringList = (await screen.findByText('Bring List')).closest(
+    '[data-slot=card]'
+  )!;
+  await user.click(within(bringList as HTMLElement).getByRole('switch'));
+  await user.click(await screen.findByRole('button', { name: /Add Item/ }));
+  await user.type(
+    screen.getByPlaceholderText('Item name (e.g. "Chips")'),
+    'Chips'
+  );
+  await user.click(await screen.findByRole('button', { name: 'Add' }));
+  await user.click(await screen.findByRole('button', { name: 'Back' }));
+  await screen.findByRole('heading', { name: 'Permissions' });
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  await user.click(await screen.findByRole('button', { name: 'Create Event' }));
+  await waitFor(() => expect(toastError).toHaveBeenCalled());
+  expect(replace).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole('button', { name: 'Create Event' }));
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      groupId: 'picnic-group',
+      title: 'Picnic',
+      potentialDateTimeOptions: [
+        { start: '2090-06-07T16:30:00.000Z', end: undefined },
+        { start: '2090-06-08T16:30:00.000Z', end: undefined },
+      ],
+      permissions: {
+        createPosts: 'MODERATOR',
+        inviteMembers: 'ORGANIZER',
+        viewAttendeeList: 'MODERATOR',
+      },
+      visibility: 'PRIVATE',
+      addons: [
+        {
+          addonType: 'bring-list',
+          config: {
+            items: [{ id: expect.any(String), name: 'Chips', quantity: 1 }],
+          },
+        },
+      ],
+    })
+  );
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith('/event/picnic-event')
+  );
+});
+
+it.each([undefined, 'second-group' as Id<'groups'>])(
+  'clears group-specific drafts when changing the destination to %s',
+  async id => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <CreateWizard
+        group={{ id: 'picnic-group' as Id<'groups'>, name: 'Picnic Group' }}
+      />
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: /title/i }),
+      'First draft'
+    );
+    rerender(
+      <CreateWizard group={id ? { id, name: 'Another group' } : undefined} />
+    );
+    expect(screen.getByRole('textbox', { name: /title/i })).toHaveValue('');
+    await reachAddons(user);
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Event' })
+    );
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0][0].groupId).toBe(id);
+    expect(create.mock.calls[0][0].title).toBe('Picnic');
+  }
+);
+
+it('waits for group sharing permission before showing the wizard', () => {
+  useGroup.mockReturnValue(undefined);
+  render(<GroupCreateEventPage />);
+  expect(screen.getByRole('status')).toHaveTextContent('Loading group');
+  expect(screen.queryByRole('textbox', { name: /title/i })).toBeNull();
 });
