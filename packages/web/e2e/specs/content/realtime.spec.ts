@@ -204,7 +204,8 @@ test('open Event feed and discussion receive posts, edits, pins and replies', as
   collaboration,
 }) => {
   const { owner, member, eventId, eventUrl } = collaboration;
-  await member.page.goto(eventUrl);
+  // The empty feed signals subscription readiness without waiting for images.
+  await member.page.goto(eventUrl, { waitUntil: 'domcontentloaded' });
   await expect(
     member.page.getByText('Nothing has been shared yet.', { exact: true })
   ).toBeVisible();
@@ -243,7 +244,7 @@ test('open Event feed and discussion receive posts, edits, pins and replies', as
   });
   await expect(member.page.getByText(reply, { exact: true })).toBeVisible();
   await test.step('Verify stored edit and reply after a separate reload', async () => {
-    await member.page.reload();
+    await member.page.reload({ waitUntil: 'domcontentloaded' });
     await expect(member.page.getByText(edited, { exact: true })).toBeVisible();
     await expect(member.page.getByText(reply, { exact: true })).toBeVisible();
   });
