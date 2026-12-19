@@ -53,6 +53,16 @@ describe('atomic Event settings', () => {
         locationPlace: { placeId },
       });
     }
+    saved = await auth.mutation(api.events.mutations.saveSettings, {
+      eventId,
+      expectedRevision: saved.revision,
+      patch: { details: { title: 'Updated dinner' } },
+    });
+    expect(saved.details).toMatchObject({
+      title: 'Updated dinner',
+      location: 'Central Library, Boston',
+      locationPlace: { placeId: 'library-2' },
+    });
     const cleared = await auth.mutation(api.events.mutations.saveSettings, {
       eventId,
       expectedRevision: saved.revision,

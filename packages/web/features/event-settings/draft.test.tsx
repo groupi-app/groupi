@@ -152,6 +152,23 @@ beforeEach(() => {
   }));
 });
 describe('one Event settings draft', () => {
+  it('preserves the saved place when only the title changes', async () => {
+    fixture.snapshot = {
+      ...initial(),
+      details: { ...initial().details, locationPlace: { placeId: 'home-id' } },
+    };
+    render(<Content />);
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'New dinner' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fixture.save).toHaveBeenCalledOnce());
+    expect(fixture.save.mock.calls[0][0].patch.details).toMatchObject({
+      title: 'New dinner',
+      location: 'Home',
+      locationPlace: { placeId: 'home-id' },
+    });
+  });
   it.each([false, true])(
     'saves the location and corresponding place ID (manually edited: %s)',
     async edited => {

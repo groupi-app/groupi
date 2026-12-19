@@ -10,7 +10,7 @@ import GroupCreateEventRoute from '../../../app/groups/[groupId]/create-event';
 
 const mocks = vi.hoisted(() => ({
   group: { name: 'Book club', canShareEvents: true },
-  creation: { canCreate: false },
+  creation: { canCreate: false } as { canCreate: boolean } | undefined,
   create: vi.fn(),
 }));
 
@@ -98,6 +98,7 @@ type Mounted = {
     findByProps: (props: Record<string, unknown>) => TestNode;
     findAllByProps: (props: Record<string, unknown>) => TestNode[];
   };
+  update: (element: ReactNode) => void;
   unmount: () => void;
 };
 const renderer = require(
@@ -126,6 +127,18 @@ async function mount(Route = GroupCreateEventRoute) {
   await act(async () => {
     tree = renderer.create(
       createElement(ActionMenuProvider, null, createElement(Route))
+    );
+  });
+}
+
+async function refreshGroupRoute() {
+  await act(async () => {
+    tree.update(
+      createElement(
+        ActionMenuProvider,
+        null,
+        createElement(GroupCreateEventRoute)
+      )
     );
   });
 }
@@ -179,6 +192,39 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => tree?.unmount());
   vi.unstubAllGlobals();
+});
+
+it('waits for both permissions before choosing the available event types', async () => {
+  mocks.creation = undefined;
+  await mount();
+  expect(seesText('Loading group…')).toBe(true);
+  expect(seesText('Event Details')).toBe(false);
+
+  mocks.creation = { canCreate: true };
+  await refreshGroupRoute();
+  expect(seesText('Event type')).toBe(true);
+});
+
+it('starts a fresh draft when the same route switches groups', async () => {
+  mocks.creation = { canCreate: true };
+  await mount();
+  await press('Group Event');
+  await enterTitle('Book club private draft');
+  await reachUndatedReview();
+
+  vi.mocked(useLocalSearchParams).mockReturnValue({ groupId: 'group-456' });
+  mocks.group = { name: 'Chess club', canShareEvents: true };
+  await refreshGroupRoute();
+  expect(seesText('Chess club')).toBe(true);
+  expect(titleField().props.value).toBe('');
+  expect(seesText('Private Group Event')).toBe(false);
+  await enterTitle('Chess night');
+  await reachUndatedReview();
+  await press('Create Event');
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ groupId: 'group-456', title: 'Chess night' })
+  );
+  expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('category');
 });
 
 it('creates an undated Group event through the standard mobile wizard', async () => {

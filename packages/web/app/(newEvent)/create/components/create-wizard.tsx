@@ -247,7 +247,7 @@ function WizardContent({ group }: CreateWizardProps) {
 
 export function CreateWizard({ group }: CreateWizardProps) {
   return (
-    <FormProvider>
+    <FormProvider key={group?.id}>
       <WizardContent group={group} />
     </FormProvider>
   );
