@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test, expect, waitForEventsLayout } from '../../fixtures/base.fixture';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
@@ -425,6 +425,15 @@ async function verifyManagerGroupLinks(
   }
 }
 
+async function waitForGroupFeed(feed: Locator) {
+  await expect(feed).toBeVisible();
+  // Cards can appear while either the first page or pinned posts are pending.
+  // Give only that initial subscription window time to reconnect.
+  await expect(
+    feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
+  ).toBeHidden({ timeout: 45_000 });
+}
+
 async function verifyMemberGroupLinks(
   memberContext: BrowserContext,
   prepareMemberPage: (member: Page) => Promise<void>,
@@ -438,12 +447,13 @@ async function verifyMemberGroupLinks(
     const title = `Acceptance group ${kind} ${suffix}`;
     phase('shared-group-member-index');
     await visitAsMember(async member => {
-      await member.goto(`${base}/${collection}`);
+      await member.goto(`${base}/${collection}`, {
+        waitUntil: 'domcontentloaded',
+      });
       await member.waitForURL(url => url.pathname === base && !url.hash);
       const feed = member.getByRole('region', { name: 'Feed', exact: true });
       try {
-        await expect(feed).toBeVisible();
-        // The region itself appears while the redirected feed is still loading.
+        await waitForGroupFeed(feed);
         await expect(
           feed.getByRole('heading', { name: title, exact: true })
         ).toBeVisible({ timeout: 30_000 });
@@ -875,9 +885,18 @@ for (const { narrow, journey } of [
             .filter({ hasText: `Acceptance event Post ${suffix}` })
         ).toBeVisible();
         phase('shared-revisit-group-feed');
-        await page.goto(`/groups/${groupId}`);
+        // Retire the Event subscriptions before opening the saved Group feed.
+        page = await replaceOwnerPage();
+        await page.goto(`/groups/${groupId}`, {
+          waitUntil: 'domcontentloaded',
+        });
+        await expect(page).toHaveURL(
+          url => url.pathname === `/groups/${groupId}`
+        );
+        const feed = page.getByRole('region', { name: 'Feed', exact: true });
+        await waitForGroupFeed(feed);
         await expect(
-          page.getByRole('link', {
+          feed.getByRole('link', {
             name: `Acceptance group Post ${suffix}`,
             exact: true,
           })
