@@ -21,6 +21,14 @@ The sender emits the supported Sentry `feedback` envelope format, without a brow
 
 Replay is offered only for an existing session-mode recording. Buffered error-only recordings are unavailable for manual attachment: flushing them would either stop independent error recording or promote it to continuous recording. Opening the form and toggling consent never flush, start, stop, or change recording mode. Only an opted-in Send flushes an existing session, preserving its recording, and requires observed transport acceptance. No full-session history is promised.
 
+## Browser verification
+
+The disposable browser image rejects screenshot decoding because its isolated
+Convex runtime cannot install native Sharp. The browser suite cannot establish
+screenshot acceptance. The backend image tests exercise the real decoder,
+including metadata removal and orientation. Verify native loading separately
+on the intended backend before enabling screenshot delivery.
+
 ## Configuration
 
 All application configuration below is server-only, without `NEXT_PUBLIC_` prefixes. Do not put actual values in source, logs, tickets, or documentation.
