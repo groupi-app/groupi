@@ -4,6 +4,7 @@ import { brotliCompress, constants } from 'node:zlib';
 
 const compress = promisify(brotliCompress);
 import { randomBytes } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 let endpoint = 'setup';
 let status = 'unavailable';
@@ -100,12 +101,31 @@ async function post(
   return responseBody ? JSON.parse(responseBody) : null;
 }
 
+async function captureProof(request) {
+  // HTTP health can precede query readiness. Keep all probes inside the
+  // supervisor's 30s limit and never replay a mutation or a returned proof.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await post('/api/function', request, { timeoutMs: 8000 });
+    } catch (error) {
+      const transient =
+        ['502', '503', '504'].includes(status) ||
+        error.name === 'TimeoutError' ||
+        ['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(
+          error.cause?.code
+        );
+      if (!transient || attempt >= 3) throw error;
+      await delay(500 * attempt);
+    }
+  }
+}
+
 async function run(path, args) {
-  const result = await post('/api/function', {
-    path,
-    args,
-    format: 'convex_encoded_json',
-  });
+  const request = { path, args, format: 'convex_encoded_json' };
+  const result =
+    path === 'deliveryCapture/queries:proof'
+      ? await captureProof(request)
+      : await post('/api/function', request);
   if (result.status !== 'success')
     throw new Error('Local proof function failed');
   return result.value;
