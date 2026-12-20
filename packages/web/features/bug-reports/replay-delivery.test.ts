@@ -16,6 +16,7 @@ function replayEnvelope(
           urls: [],
           error_ids: [],
           trace_ids: [],
+          segment_names: [],
           segment_id: 0,
           replay_type: 'session',
         },
