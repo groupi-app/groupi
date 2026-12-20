@@ -1,0 +1,43 @@
+# Review template only. Do not install on the candidate branch.
+name: Review Groupi TEST rollout for PR 442
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  preflight:
+    if: github.repository_id == '645521167' && github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Exercise offline rejection paths
+        run: node --test scripts/staging-442-review.test.mjs scripts/staging-backend-recovery.test.mjs
+      - name: Inspect candidate and current TEST backend without deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/staging-442-review.mjs
+
+  protected-rollout:
+    if: ${{ false }}
+    needs: preflight
+    runs-on: ubuntu-24.04
+    environment: staging-rollout
+    concurrency:
+      group: staging-rollout
+      cancel-in-progress: false
+    steps:
+      # A separate review must supply the trusted provider and durable lease.
+      - run: exit 1
