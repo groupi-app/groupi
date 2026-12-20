@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { sentryBuildIsolationOptions } from '../packages/web/sentry-build-options.mjs';
 
 const isolated = {
+  authToken: '',
   telemetry: false,
   sourcemaps: { disable: true },
   release: { create: false, finalize: false },
@@ -14,6 +15,11 @@ for (const env of [
   { CI: 'true' },
   { CI: '1', NODE_ENV: 'production' },
   { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'test' },
+  {
+    VERCEL_ENV: 'preview',
+    VERCEL_GIT_COMMIT_REF: 'codex/report-bug-test',
+    SENTRY_AUTH_TOKEN: 'fixture',
+  },
   { GROUPI_TEST_BUILD: '1', NODE_ENV: 'production' },
 ]) {
   test(`isolates build network operations for ${JSON.stringify(env)}`, () => {
@@ -28,6 +34,7 @@ for (const env of [
   { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature' },
   { VERCEL_ENV: 'production', CI: 'true', GROUPI_TEST_BUILD: '1' },
   { VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'test' },
+  { VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'codex/report-bug-test' },
   { GROUPI_TEST_BUILD: '1', VERCEL: '1' },
   { GROUPI_TEST_BUILD: '1', VERCEL_ENV: 'preview' },
   { GROUPI_TEST_BUILD: '1', VERCEL_GIT_COMMIT_REF: 'main' },
