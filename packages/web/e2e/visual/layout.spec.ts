@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { test, expect } from '../fixtures/base.fixture';
+import { test, expect, waitForEventsLayout } from '../fixtures/base.fixture';
 import { authenticateFixture } from '../helpers/fixture-auth';
 import { SignInPage } from '../page-objects/sign-in.page';
 import { measureClipping } from './clipping';
@@ -40,7 +40,10 @@ test('synthetic Event creation, invitations, shared content and navigation fit',
     '/events'
   );
 
-  await page.goto('/create');
+  await waitForEventsLayout(page);
+  // Measure the wizard once its controls and fonts are ready, even if
+  // unrelated page assets are still loading.
+  await page.goto('/create', { waitUntil: 'domcontentloaded' });
   await expectUnclipped(
     page.getByTestId('new-event-title'),
     'Event title field'
