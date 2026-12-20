@@ -93,10 +93,21 @@ async function post(
     body,
   });
   status = String(response.status);
-  if (!response.ok)
+  if (!response.ok) {
+    // Never log backend messages. Classify startup failures in the isolated
+    // image separately from browser failures without echoing candidate data.
+    if (path === '/api/deploy2/start_push' && response.status === 400) {
+      const reason = await response.text();
+      if (/\bsharp\b|libvips/i.test(reason)) transport = 'sharp-load';
+      else if (/bugReports\//.test(reason)) transport = 'report-module';
+      else if (/schema/i.test(reason)) transport = 'schema';
+      else if (/node\.js|node executor/i.test(reason))
+        transport = 'node-runtime';
+    }
     throw new Error(
       path + ' rejected the proof request (' + response.status + ')'
     );
+  }
   const responseBody = await response.text();
   return responseBody ? JSON.parse(responseBody) : null;
 }

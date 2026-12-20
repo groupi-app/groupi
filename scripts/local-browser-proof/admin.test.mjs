@@ -6,6 +6,33 @@ import test from 'node:test';
 const admin = readFileSync(new URL('./admin.mjs', import.meta.url), 'utf8');
 const proof = 'deliveryCapture/queries:proof';
 
+test('offline push reports only a fixed category for Sharp loader failures', () => {
+  for (const cause of ['Cannot find module sharp', 'unrelated']) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `globalThis.fetch = async () => new Response("private ${cause}", { status: 400 });\n` +
+          admin,
+        '--',
+        'push',
+      ],
+      {
+        encoding: 'utf8',
+        env: { CONVEX_SELF_HOSTED_ADMIN_KEY: 'offline' },
+        input: JSON.stringify({
+          adminKey: 'groupi-bundle-placeholder',
+          nodeDependencies: [],
+        }),
+      }
+    );
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /private|Cannot find module|unrelated/);
+    assert.equal(result.stderr.includes('sharp-load'), cause !== 'unrelated');
+  }
+});
+
 // Exercise the same standalone module as the pinned supervisor, without a server.
 function exercise(responses, path = proof) {
   const mock = `
