@@ -385,3 +385,38 @@ function discoveryReasons(raw) {
     })),
   };
 }
+
+/** @param {Profile} profile @param {string} key @param {string} eventId @param {boolean} enabled @param {{yes?:boolean,json?:boolean}} options */
+export async function setGroupGuestPolicy(
+  profile,
+  key,
+  eventId,
+  enabled,
+  options = {}
+) {
+  const id = managementId(eventId);
+  const health = record(await readApi(profile, key, '/health'));
+  const capability = record(
+    record(health.capabilities ?? {}).groupEventGuestInvites ?? {}
+  );
+  if (capability.version !== 1 || capability.policy !== true)
+    throw new CliError(
+      'UNSUPPORTED_SERVER',
+      'This server does not advertise Group guest policy writes. No write was sent.',
+      5
+    );
+  return mutateApi(profile, key, `/events/${id}/group-guest-policy`, {
+    method: 'PUT',
+    body: { enabled, ...(!enabled ? { confirmGuestRemoval: true } : {}) },
+    ...(!enabled
+      ? {
+          confirmation: {
+            target: `end outside guest access for Event ${id}`,
+            yes: options.yes,
+            json: options.json,
+          },
+        }
+      : {}),
+    recovery: `Read Event ${id} before retrying.`,
+  });
+}

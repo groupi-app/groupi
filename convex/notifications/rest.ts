@@ -1,3 +1,4 @@
+import { groupEventNotificationAccess } from './eventAccess';
 import { canReadGroupDiscussion } from '../lib/notifications';
 import { groupNotificationReferences } from '../groupInvites/notificationProjection';
 import {
@@ -86,11 +87,10 @@ export const listNotifications = internalQuery({
       : notifications;
 
     // Enrich notifications with related data
-    const enriched = await Promise.all(
-      filtered.map(async notification => {
-        return enrichNotification(ctx, notification);
-      })
-    );
+    const enriched = [];
+    for (const notification of filtered) {
+      enriched.push(await enrichNotification(ctx, notification));
+    }
 
     return enriched;
   },
@@ -182,19 +182,17 @@ async function enrichNotification(
   ctx: QueryCtx,
   notification: Doc<'notifications'>
 ) {
-  // Get event if exists
-  let event = null;
-  if (notification.eventId) {
-    const eventDoc = await ctx.db.get(notification.eventId);
-    if (eventDoc) {
-      event = { id: eventDoc._id, title: eventDoc.title };
-    }
-  }
-
+  const { event: eventDoc, canRead } = await groupEventNotificationAccess(
+    ctx,
+    notification
+  );
+  const event =
+    canRead && eventDoc ? { id: eventDoc._id, title: eventDoc.title } : null;
   const canReadPost =
-    !notification.groupId ||
-    !notification.postId ||
-    (await canReadGroupDiscussion(ctx, notification));
+    canRead &&
+    (!notification.groupId ||
+      !notification.postId ||
+      (await canReadGroupDiscussion(ctx, notification)));
   // Get post if exists
   let post = null;
   if (notification.postId && canReadPost) {
@@ -295,8 +293,12 @@ export const listNotificationsPage = internalQuery({
       if (nativeCursor !== null) return { error: 'INVALID_CURSOR' as const };
       throw error;
     }
+    const items = [];
+    for (const notification of page.page) {
+      items.push(await enrichNotification(ctx, notification));
+    }
     return {
-      items: await Promise.all(page.page.map(n => enrichNotification(ctx, n))),
+      items,
       nextCursor: page.isDone
         ? null
         : btoa(

@@ -32,9 +32,7 @@ import {
   useRemoveFriend,
 } from '@/hooks/use-friends';
 
-import { GroupsPanel } from '@/components/groups/groups-panel';
-
-type Tab = 'groups' | 'friends' | 'requests' | 'sent' | 'search';
+type Tab = 'friends' | 'requests' | 'sent' | 'search';
 
 const TABS = [
   { key: 'friends', label: 'Friends' },
@@ -95,7 +93,10 @@ export default function FriendsScreen() {
       <TabBarFilter
         tabs={tabsWithBadges}
         activeTab={activeTab}
-        onTabChange={key => setActiveTab(key as Tab)}
+        onTabChange={key => {
+          if (key === 'groups') router.push('/groups');
+          else setActiveTab(key as Tab);
+        }}
       />
 
       {activeTab === 'search' ? (
@@ -120,9 +121,7 @@ export default function FriendsScreen() {
         </View>
       ) : null}
 
-      {activeTab === 'groups' ? (
-        <GroupsPanel />
-      ) : activeTab === 'friends' ? (
+      {activeTab === 'friends' ? (
         <FriendsList
           friends={friends}
           onRemove={(friendshipId: Id<'friendships'>) => {

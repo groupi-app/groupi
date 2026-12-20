@@ -1,12 +1,22 @@
+import { getEffectiveEventMemberships } from './memberCount';
 import { canAccessGroupMemberContent } from '../groups/contentAccess';
 import { safeDiscussionContent } from '../../packages/shared/src/utils/discussion-content';
 import { checkIsBlocked } from './privacy';
 import { Id } from '../_generated/dataModel';
 import { MutationCtx, QueryCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { authComponent, AuthUserId } from '../auth';
+import {
+  authComponent,
+  AuthUserId,
+  getEventMembershipForPerson,
+} from '../auth';
 import { makeFunctionReference } from 'convex/server';
 import { MAX_ACTIVE_PUSH_DEVICES } from '../pushNotifications/constants';
+import {
+  groupEventRemovalMessage,
+  isGroupEventRemovalNotice,
+} from '../notifications/eventAccess';
+import { scheduleDiscordDm } from '../notifications/discordDm';
 
 /**
  * Check if a person has muted an event
@@ -126,6 +136,7 @@ export async function shouldSkipNotification(
  * Avoids redundant event/post/author lookups when sending to multiple recipients.
  */
 interface PreFetchedMessageContext {
+  groupEventRemovalNotice?: boolean;
   groupTitle?: string;
   announcementTitle?: string;
   announcementMessage?: string;
@@ -320,6 +331,15 @@ export async function notifyMentionedUsers(
     .map(id => ctx.db.normalizeId('persons', id))
     .filter((id): id is Id<'persons'> => id !== null);
 
+  const event = await ctx.db.get(eventId);
+  const currentEventMemberships = [];
+  if (event?.category === 'GROUP') {
+    for (const id of personIds)
+      currentEventMemberships.push(
+        await getEventMembershipForPerson(ctx, eventId, id)
+      );
+  }
+
   const [
     persons,
     memberships,
@@ -328,16 +348,18 @@ export async function notifyMentionedUsers(
     messageCtx,
   ] = await Promise.all([
     Promise.all(personIds.map(id => ctx.db.get(id))),
-    Promise.all(
-      personIds.map(id =>
-        ctx.db
-          .query('memberships')
-          .withIndex('by_person_event', q =>
-            q.eq('personId', id).eq('eventId', eventId)
+    event?.category === 'GROUP'
+      ? Promise.resolve(currentEventMemberships)
+      : Promise.all(
+          personIds.map(id =>
+            ctx.db
+              .query('memberships')
+              .withIndex('by_person_event', q =>
+                q.eq('personId', id).eq('eventId', eventId)
+              )
+              .first()
           )
-          .first()
-      )
-    ),
+        ),
     batchGetMutedEventPersonIds(ctx, eventId),
     batchGetMutedPostPersonIds(ctx, data.postId),
     fetchMessageContext(ctx, {
@@ -447,6 +469,7 @@ async function getEnabledEmailsForNotification(
  * Context data for generating notification messages
  */
 export interface NotificationMessageContext {
+  groupEventRemovalNotice?: boolean;
   type: NotificationType;
   groupTitle?: string;
   announcementTitle?: string;
@@ -477,6 +500,7 @@ function getRsvpDisplayText(rsvp: RsvpStatus): string {
 export function getNotificationEmailSubject(
   ctx: NotificationMessageContext
 ): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, groupTitle } = ctx;
   const prefix = eventTitle ? `[${eventTitle}] ` : '';
 
@@ -576,6 +600,7 @@ export function getNotificationEmailSubject(
  * Generate descriptive message for a notification (used in email body and webhooks)
  */
 function getNotificationMessage(ctx: NotificationMessageContext): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, rsvp } = ctx;
   const author = authorName ? `<strong>${authorName}</strong>` : 'Someone';
   const event = eventTitle ? `<strong>${eventTitle}</strong>` : 'an event';
@@ -675,6 +700,7 @@ function getNotificationMessage(ctx: NotificationMessageContext): string {
 function getNotificationMessageMarkdown(
   ctx: NotificationMessageContext
 ): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, rsvp } = ctx;
   const author = authorName ? `**${authorName}**` : 'Someone';
   const event = eventTitle ? `**${eventTitle}**` : 'an event';
@@ -773,6 +799,7 @@ function getNotificationMessageMarkdown(
 export function getNotificationMessagePlain(
   ctx: NotificationMessageContext
 ): string {
+  if (ctx.groupEventRemovalNotice) return groupEventRemovalMessage;
   const { type, eventTitle, authorName, postTitle, rsvp } = ctx;
   const author = authorName || 'Someone';
   const event = eventTitle || 'an event';
@@ -1010,6 +1037,7 @@ export async function collectEmailData(
   if (preFetchedCtx) {
     messageContext = {
       type: data.type,
+      groupEventRemovalNotice: preFetchedCtx.groupEventRemovalNotice,
       groupTitle: preFetchedCtx.groupTitle,
       announcementTitle: preFetchedCtx.announcementTitle,
       announcementMessage: preFetchedCtx.announcementMessage,
@@ -1303,6 +1331,7 @@ export async function collectWebhookData(
   if (preFetchedCtx) {
     messageContext = {
       type: data.type,
+      groupEventRemovalNotice: preFetchedCtx.groupEventRemovalNotice,
       groupTitle: preFetchedCtx.groupTitle,
       announcementTitle: preFetchedCtx.announcementTitle,
       announcementMessage: preFetchedCtx.announcementMessage,
@@ -1414,11 +1443,7 @@ function getPushDestination(
   }
   if (groupId && type === 'GROUP_APPLICATION_RECEIVED')
     return { destination: 'groupApplications', groupId };
-  if (
-    groupId &&
-    (type === 'GROUP_APPLICATION_APPROVED' ||
-      type === 'GROUP_APPLICATION_DECLINED')
-  )
+  if (groupId && type === 'GROUP_APPLICATION_DECLINED')
     return { destination: 'groupApplication', groupId };
   if (groupId && type.startsWith('GROUP_'))
     return { destination: 'group', groupId };
@@ -1455,6 +1480,7 @@ async function resolveNotificationMessageContext(
   if (preFetchedCtx) {
     return {
       type: data.type,
+      groupEventRemovalNotice: preFetchedCtx.groupEventRemovalNotice,
       groupTitle: preFetchedCtx.groupTitle,
       announcementTitle: preFetchedCtx.announcementTitle,
       announcementMessage: preFetchedCtx.announcementMessage,
@@ -1617,12 +1643,14 @@ export async function createNotification(
     groupApplicationId?: Id<'groupApplications'>;
     eventId?: Id<'events'>;
     postId?: Id<'posts'>;
+    eventRemovalNotice?: boolean;
     datetime?: number;
     rsvp?: RsvpStatus;
   },
   preFetched?: {
     isDnd?: boolean;
     messageContext?: PreFetchedMessageContext;
+    discordDateRescheduled?: boolean;
   }
 ) {
   const isInDnd =
@@ -1638,6 +1666,7 @@ export async function createNotification(
     eventId: data.eventId,
     postId: data.postId,
     datetime: data.datetime,
+    eventRemovalNotice: data.eventRemovalNotice,
     rsvp: data.rsvp,
     read: false,
     updatedAt: Date.now(),
@@ -1647,17 +1676,30 @@ export async function createNotification(
     return notificationId;
   }
 
-  const notificationData = {
-    personId: data.personId,
-    type: data.type,
-    authorId: data.authorId,
-    groupId: data.groupId,
-    groupInviteId: data.groupInviteId,
-    groupApplicationId: data.groupApplicationId,
-    eventId: data.eventId,
-    postId: data.postId,
-    rsvp: data.rsvp,
-  };
+  const groupEventRemovalNotice =
+    data.eventRemovalNotice && data.eventId
+      ? isGroupEventRemovalNotice(data, await ctx.db.get(data.eventId))
+      : false;
+  const messageContext = groupEventRemovalNotice
+    ? {
+        groupEventRemovalNotice: true,
+        notificationUrl: `${process.env.SITE_URL || 'https://groupi.gg'}/notifications`,
+      }
+    : preFetched?.messageContext;
+
+  const notificationRecipient = { personId: data.personId, type: data.type };
+  const notificationData = groupEventRemovalNotice
+    ? notificationRecipient
+    : {
+        ...notificationRecipient,
+        authorId: data.authorId,
+        groupId: data.groupId,
+        groupInviteId: data.groupInviteId,
+        groupApplicationId: data.groupApplicationId,
+        eventId: data.eventId,
+        postId: data.postId,
+        rsvp: data.rsvp,
+      };
 
   if (data.type === 'GROUP_ONBOARDING_REQUIRED' && data.groupId) {
     await ctx.db.insert('groupOnboardingDispatches', {
@@ -1678,7 +1720,7 @@ export async function createNotification(
       ctx,
       notificationId,
       notificationData,
-      preFetched?.messageContext
+      messageContext
     );
     if (pushes.length)
       await ctx.scheduler.runAfter(
@@ -1710,13 +1752,14 @@ export async function createNotification(
   const [emails, webhooks, pushes] = await Promise.all([
     decisionEmail
       ? Promise.resolve([])
-      : collectEmailData(ctx, notificationData, preFetched?.messageContext),
-    collectWebhookData(ctx, notificationData, preFetched?.messageContext),
-    collectPushData(
+      : collectEmailData(ctx, notificationData, messageContext),
+    collectWebhookData(ctx, notificationData, messageContext),
+    collectPushData(ctx, notificationId, notificationData, messageContext),
+    scheduleDiscordDm(
       ctx,
       notificationId,
       notificationData,
-      preFetched?.messageContext
+      preFetched?.discordDateRescheduled
     ),
   ]);
 
@@ -1724,7 +1767,12 @@ export async function createNotification(
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore - Type instantiation is excessively deep (TS2589) - varies by environment
     const sendAction = internal.notifications.actions.sendExternalNotifications;
-    await ctx.scheduler.runAfter(0, sendAction, { emails, webhooks });
+    await ctx.scheduler.runAfter(0, sendAction, {
+      emails,
+      webhooks,
+      ...(data.eventId ? { notificationId } : {}),
+      ...(groupEventRemovalNotice ? { contextFreeRemovalNotice: true } : {}),
+    });
   }
 
   if (pushes.length > 0) {
@@ -1894,13 +1942,18 @@ export async function notifyEventMembers(
     datetime?: number;
     rsvp?: RsvpStatus;
     rsvpFromMembership?: boolean;
+    discordDateRescheduled?: boolean;
     excludePersonIds?: Id<'persons'>[];
   }
 ): Promise<{ sent: Id<'notifications'>[]; skippedMuted: number }> {
-  const memberships = await ctx.db
-    .query('memberships')
-    .withIndex('by_event', q => q.eq('eventId', data.eventId))
-    .collect();
+  const event = await ctx.db.get(data.eventId);
+  const memberships =
+    event?.category === 'GROUP'
+      ? await getEffectiveEventMemberships(ctx, event)
+      : await ctx.db
+          .query('memberships')
+          .withIndex('by_event', q => q.eq('eventId', data.eventId))
+          .collect();
 
   const excludeIds = new Set([
     ...(data.authorId ? [data.authorId as string] : []),
@@ -1958,7 +2011,11 @@ export async function notifyEventMembers(
         datetime: data.datetime,
         rsvp: data.rsvpFromMembership ? membership.rsvpStatus : data.rsvp,
       },
-      { isDnd, messageContext: messageCtx }
+      {
+        isDnd,
+        messageContext: messageCtx,
+        discordDateRescheduled: data.discordDateRescheduled,
+      }
     );
     notificationIds.push(id);
   }
@@ -1981,10 +2038,14 @@ export async function notifyEventModerators(
     rsvp?: RsvpStatus;
   }
 ): Promise<{ sent: Id<'notifications'>[]; skippedMuted: number }> {
-  const memberships = await ctx.db
-    .query('memberships')
-    .withIndex('by_event', q => q.eq('eventId', data.eventId))
-    .collect();
+  const event = await ctx.db.get(data.eventId);
+  const memberships =
+    event?.category === 'GROUP'
+      ? await getEffectiveEventMemberships(ctx, event)
+      : await ctx.db
+          .query('memberships')
+          .withIndex('by_event', q => q.eq('eventId', data.eventId))
+          .collect();
 
   const moderators = memberships.filter(
     m =>
@@ -2062,6 +2123,7 @@ export async function notifyPerson(
     groupApplicationId?: Id<'groupApplications'>;
     eventId?: Id<'events'>;
     postId?: Id<'posts'>;
+    eventRemovalNotice?: boolean;
     datetime?: number;
     rsvp?: RsvpStatus;
   }
@@ -2216,7 +2278,17 @@ export async function notifyThreadParticipants(
       }),
     ]);
 
+  const isGroupEvent = (await ctx.db.get(eventId))?.category === 'GROUP';
   for (const pidStr of participantIds) {
+    if (
+      isGroupEvent &&
+      !(await getEventMembershipForPerson(
+        ctx,
+        eventId,
+        pidStr as Id<'persons'>
+      ))
+    )
+      continue;
     if (presentUserSet.has(pidStr)) {
       skippedPresent++;
       continue;

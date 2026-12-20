@@ -66,7 +66,7 @@ function EventLogistics({ eventId }: { eventId: Id<'events'> }) {
         <Text className='mt-4 text-muted-foreground'>Loading event…</Text>
       </DetailScreenTemplate>
     );
-  const { event, organizer, entryAction } = logistics;
+  const { event, organizer, entryAction, canManageEvent } = logistics;
   const formatDate = (timestamp: number) =>
     new Date(timestamp).toLocaleString(undefined, {
       timeZone: event.timezone,
@@ -139,6 +139,15 @@ function EventLogistics({ eventId }: { eventId: Id<'events'> }) {
               ? 'Apply for approval'
               : 'Invitation only'}
         </Text>
+        {canManageEvent && entryAction !== 'MEMBER' ? (
+          <Button
+            variant='outline'
+            accessibilityLabel={`Manage ${event.title}`}
+            onPress={() => router.push(`/event/${eventId}`)}
+          >
+            Manage Event
+          </Button>
+        ) : null}
         {entryAction === 'JOIN' ? (
           <>
             <Text className='text-muted-foreground'>

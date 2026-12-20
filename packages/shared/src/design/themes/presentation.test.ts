@@ -180,3 +180,28 @@ describe('theme presentation', () => {
     }
   });
 });
+
+describe('readable theme foregrounds', () => {
+  it('derives foregrounds for custom surfaces while preserving the saved colors', () => {
+    const overrides = {
+      background: {
+        page: '#111',
+        surface: '#fff',
+        elevated: '#111',
+        sunken: '#fff',
+      },
+      text: { primary: '#777', muted: '#777' },
+    };
+    const { tokens } = resolveThemePresentation(light, overrides);
+    expect(tokens.legacy.background).toBe('#111');
+    expect(tokens.legacy.card).toBe('#fff');
+    expect(tokens.legacy.popover).toBe('#111');
+    expect(tokens.legacy.muted).toBe('#fff');
+    expect(tokens.legacy.foreground).toBe('#ffffff');
+    expect(tokens.legacy.cardForeground).toBe('#000000');
+    expect(tokens.legacy.popoverForeground).toBe('#ffffff');
+    expect(tokens.legacy.mutedForeground).toBe('#000000');
+    expect(tokens.text.muted).toBe('#ffffff');
+    expect(overrides.text).toEqual({ primary: '#777', muted: '#777' });
+  });
+});

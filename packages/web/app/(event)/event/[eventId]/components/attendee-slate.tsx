@@ -15,6 +15,10 @@ import MemberIcon from '@/components/member-icon';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import {
+  GroupEventOrganizerRemoval,
+  GroupEventOrganizerOfferAction,
+} from '@/features/group-events';
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -26,6 +30,7 @@ export function AttendeeSlate({
   member,
   itemKey,
   eventDateTime,
+  isGroupEvent = false,
 }: {
   userId: string;
   userRole: string;
@@ -43,6 +48,7 @@ export function AttendeeSlate({
   };
   itemKey: string;
   eventDateTime: Date | null;
+  isGroupEvent?: boolean;
 }) {
   const [dialogAction, setDialogAction] = useState(MemberAction.KICK);
 
@@ -129,6 +135,22 @@ export function AttendeeSlate({
             </div>
           )}
           <div className='flex items-center gap-1'>
+            {isGroupEvent && member.role === 'ORGANIZER' && !isMe && (
+              <GroupEventOrganizerRemoval
+                eventId={member.eventId}
+                personId={member.personId}
+                name={fullName || 'Event member'}
+              />
+            )}
+            {isGroupEvent &&
+              member.groupMembershipId &&
+              member.role !== 'ORGANIZER' && (
+                <GroupEventOrganizerOfferAction
+                  eventId={member.eventId}
+                  recipientId={member.personId}
+                  name={fullName || 'Event member'}
+                />
+              )}
             {!isMe && canPromote && member.role === 'ATTENDEE' && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -232,6 +254,15 @@ export function AttendeeSlate({
                           </span>
                         </div>
                         <div className='flex items-center gap-1'>
+                          {isGroupEvent &&
+                            member.role === 'ORGANIZER' &&
+                            !isMe && (
+                              <GroupEventOrganizerRemoval
+                                eventId={member.eventId}
+                                personId={member.personId}
+                                name={fullName || 'Event member'}
+                              />
+                            )}
                           {availability.status === 'YES' && (
                             <Icons.check className='size-6 text-success' />
                           )}

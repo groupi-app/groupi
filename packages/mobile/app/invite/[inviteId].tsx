@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { UserAvatar as Avatar } from '@/components/ui/user-avatar';
 import { useGlobalUser } from '@/context/global-user-context';
 import { toast } from '@groupi/shared/platform';
+import { GroupGuestInvitation } from '@/components/invites/group-guest-invitation';
 
 function formatEventDate(timestamp: number) {
   return new Date(timestamp).toLocaleDateString(undefined, {
@@ -24,8 +25,20 @@ function formatEventDate(timestamp: number) {
 }
 
 export default function AcceptInviteScreen() {
+  const { inviteId, kind } = useLocalSearchParams<{
+    inviteId: string;
+    kind?: string;
+  }>();
+  return kind === 'group-guest' ? (
+    <GroupGuestInvitation token={inviteId} />
+  ) : (
+    <LegacyAcceptInviteScreen />
+  );
+}
+
+function LegacyAcceptInviteScreen() {
   const { inviteId: token } = useLocalSearchParams<{ inviteId: string }>();
-  const { isAuthenticated } = useGlobalUser();
+  const { isAuthenticated, isLoading } = useGlobalUser();
   const [isAccepting, setIsAccepting] = useState(false);
   const primaryColor = String(
     useCSSVariable('--color-primary') ?? 'transparent'
@@ -39,6 +52,14 @@ export default function AcceptInviteScreen() {
     token ? { token } : 'skip'
   );
   const acceptInvite = useMutation(api.invites.mutations.acceptInvite);
+
+  if (isLoading || (isAuthenticated && inviteData === undefined)) {
+    return (
+      <SafeAreaView className='flex-1 items-center justify-center bg-background'>
+        <ActivityIndicator color={primaryColor} size='large' />
+      </SafeAreaView>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -58,14 +79,6 @@ export default function AcceptInviteScreen() {
         >
           Sign In
         </Button>
-      </SafeAreaView>
-    );
-  }
-
-  if (inviteData === undefined) {
-    return (
-      <SafeAreaView className='flex-1 items-center justify-center bg-background'>
-        <ActivityIndicator size='large' color={primaryColor} />
       </SafeAreaView>
     );
   }

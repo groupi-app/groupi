@@ -57,6 +57,7 @@ export function NewEventReview({ onBack }: NewEventReviewProps) {
     title,
     description,
     location,
+    locationPlace,
     visibility,
     imageFile,
     imageFocalPoint,
@@ -123,9 +124,10 @@ export function NewEventReview({ onBack }: NewEventReviewProps) {
     try {
       let imageStorageId: string | undefined;
       if (imageFile) {
-        const uploadResult = await uploadFile(imageFile, 'cover');
+        const uploadResult = await uploadFile(imageFile, 'cover', message =>
+          toast.error(message)
+        );
         if (!uploadResult) {
-          toast.error('Failed to upload image.');
           setIsSaving(false);
           return;
         }
@@ -136,6 +138,7 @@ export function NewEventReview({ onBack }: NewEventReviewProps) {
         title,
         description,
         location,
+        locationPlace,
         visibility,
         imageStorageId,
         imageFocalPoint,
@@ -167,6 +170,7 @@ export function NewEventReview({ onBack }: NewEventReviewProps) {
     imageFile,
     imageFocalPoint,
     location,
+    locationPlace,
     multiDateTimeOptions,
     permissions,
     singleDateTime,

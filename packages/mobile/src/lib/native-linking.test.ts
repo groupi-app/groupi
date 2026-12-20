@@ -9,6 +9,21 @@ describe('normalizeNativeIntentPath', () => {
 
   it.each([
     ['https://www.groupi.gg/invite/invite-token', '/invite/invite-token'],
+    [
+      'https://www.groupi.gg/invite/invite-token?kind=group-guest',
+      '/invite/invite-token?kind=group-guest',
+    ],
+    [
+      'groupi://invite/invite-token?kind=group-guest',
+      '/invite/invite-token?kind=group-guest',
+    ],
+    [
+      'https://www.groupi.gg/invite/invite-token?kind=group-guest&redirect=https://evil.test',
+      '/',
+    ],
+    ['groupi://invite/invite-token?kind=group-guest&kind=group-guest', '/'],
+    ['https://evil.test/invite/invite-token?kind=group-guest', '/'],
+    ['https://www.groupi.gg/invite/invite-token?kind=unknown', '/'],
     ['https://groupi.gg/event/event-123', '/event/event-123'],
     [
       'https://www.groupi.gg/event/event-123/post/post-456?source=email',
@@ -97,6 +112,52 @@ describe('normalizeNativeIntentPath', () => {
     expect(normalizeNativeIntentPath(path)).toBe('/');
   });
 });
+
+it.each([
+  ['groupi:///groups', '/groups'],
+  ['https://groupi.gg/groups?tab=invited', '/groups?tab=invited'],
+  ['groupi:///groups?tab=unknown', '/groups'],
+  ['https://evil.test/groups?tab=invited', '/'],
+])(
+  'routes the Groups directory through the Expo handler for %s',
+  async (path, expected) => {
+    const { redirectSystemPath } = await import('../../app/+native-intent');
+    expect(redirectSystemPath({ path, initial: true })).toBe(expected);
+  }
+);
+
+it.each([
+  ['/groups/group-123/settings', '/groups/group-123/settings'],
+  ['/groups/group-123/settings/addons', '/groups/group-123/settings/addons'],
+  ['/groups/group-123/settings/content', '/groups/group-123/settings/content'],
+  [
+    '/groups/group-123/settings/membership',
+    '/groups/group-123/settings/membership',
+  ],
+  [
+    '/groups/group-123/settings/admissions',
+    '/groups/group-123/settings/admissions',
+  ],
+  ['/groups/group-123/settings/details', '/groups/group-123/settings/details'],
+  [
+    '/groups/group-123/settings/ownership',
+    '/groups/group-123/settings/ownership',
+  ],
+  ['/groups/group-123/settings/addons/private', '/'],
+  ['/groups/group-123/settings/content/private', '/'],
+  ['/groups/group-123/settings/unknown', '/'],
+])(
+  'routes only the supported Group settings surfaces for %s',
+  async (path, expected) => {
+    const { redirectSystemPath } = await import('../../app/+native-intent');
+    expect(
+      redirectSystemPath({
+        path: `https://www.groupi.gg${path}`,
+        initial: true,
+      })
+    ).toBe(expected);
+  }
+);
 
 it.each([
   '/groups/group-123/forms',

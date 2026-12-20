@@ -1,5 +1,8 @@
+import { validateUsername } from '@groupi/shared/utils';
+import { findUsernameOwner } from './usernames';
 import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
-import { query } from '../_generated/server';
+import type { Id } from '../_generated/dataModel';
+import { query, type QueryCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import {
   getCurrentPerson,
@@ -12,6 +15,7 @@ import { components } from '../_generated/api';
 import {
   checkCanSendFriendRequest,
   checkCanSendEventInvite,
+  sharedEvents,
 } from '../lib/privacy';
 
 /**
@@ -312,6 +316,25 @@ export const getUserProfileByUserId = query({
   },
 });
 
+async function mutualEventSummaries(
+  ctx: QueryCtx,
+  personId: Id<'persons'>,
+  otherPersonId: Id<'persons'>
+) {
+  const events = [];
+  for await (const event of sharedEvents(ctx, personId, otherPersonId)) {
+    events.push({
+      id: event._id,
+      title: event.title,
+      description: event.description,
+      location: event.location,
+      chosenDateTime: event.chosenDateTime,
+      createdAt: event._creationTime,
+    });
+  }
+  return events;
+}
+
 /**
  * Get mutual events between current user and another user by person ID
  * Used by profile dialogs to show shared events
@@ -334,47 +357,7 @@ export const fetchMutualEvents = query({
       throw new Error('Other user not found');
     }
 
-    // Get current user's memberships
-    const currentUserMemberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', currentPerson._id))
-      .collect();
-
-    // Get other user's memberships
-    const otherUserMemberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', otherPerson._id))
-      .collect();
-
-    // Find mutual event IDs
-    const currentUserEventIds = new Set(
-      currentUserMemberships.map(m => m.eventId)
-    );
-    const mutualEventIds = otherUserMemberships
-      .filter(m => currentUserEventIds.has(m.eventId))
-      .map(m => m.eventId);
-
-    // Get event details for mutual events
-    const mutualEvents = await Promise.all(
-      mutualEventIds.map(async eventId => {
-        const event = await ctx.db.get(eventId);
-        return event;
-      })
-    );
-
-    // Filter out null events and format response
-    const validEvents = mutualEvents
-      .filter((event): event is NonNullable<typeof event> => event !== null)
-      .map(event => ({
-        id: event._id,
-        title: event.title,
-        description: event.description,
-        location: event.location,
-        chosenDateTime: event.chosenDateTime,
-        createdAt: event._creationTime,
-      }));
-
-    return validEvents;
+    return mutualEventSummaries(ctx, currentPerson._id, otherPerson._id);
   },
 });
 
@@ -404,47 +387,7 @@ export const fetchMutualEventsByUserId = query({
       throw new Error('Other user not found');
     }
 
-    // Get current user's memberships
-    const currentUserMemberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', currentPerson._id))
-      .collect();
-
-    // Get other user's memberships
-    const otherUserMemberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', otherPerson._id))
-      .collect();
-
-    // Find mutual event IDs
-    const currentUserEventIds = new Set(
-      currentUserMemberships.map(m => m.eventId)
-    );
-    const mutualEventIds = otherUserMemberships
-      .filter(m => currentUserEventIds.has(m.eventId))
-      .map(m => m.eventId);
-
-    // Get event details for mutual events
-    const mutualEvents = await Promise.all(
-      mutualEventIds.map(async eventId => {
-        const event = await ctx.db.get(eventId);
-        return event;
-      })
-    );
-
-    // Filter out null events and format response
-    const validEvents = mutualEvents
-      .filter((event): event is NonNullable<typeof event> => event !== null)
-      .map(event => ({
-        id: event._id,
-        title: event.title,
-        description: event.description,
-        location: event.location,
-        chosenDateTime: event.chosenDateTime,
-        createdAt: event._creationTime,
-      }));
-
-    return validEvents;
+    return mutualEventSummaries(ctx, currentPerson._id, otherPerson._id);
   },
 });
 
@@ -502,30 +445,10 @@ export const checkUsernameAvailability = query({
     _traceId: v.optional(v.string()),
   },
   handler: async (ctx, { username }) => {
-    const trimmedUsername = username.trim().toLowerCase();
+    const result = validateUsername(username);
+    if (result.error) return { available: false, reason: result.error };
 
-    if (trimmedUsername.length < 3 || trimmedUsername.length > 50) {
-      return {
-        available: false,
-        reason: 'Username must be between 3 and 50 characters',
-      };
-    }
-
-    if (!/^[a-zA-Z0-9_-]+$/.test(trimmedUsername)) {
-      return {
-        available: false,
-        reason:
-          'Username can only contain letters, numbers, underscores, and dashes',
-      };
-    }
-
-    const existingUser = await ctx.runQuery(
-      components.betterAuth.adapter.findOne,
-      {
-        model: 'user',
-        where: [{ field: 'username', operator: 'eq', value: trimmedUsername }],
-      }
-    );
+    const existingUser = await findUsernameOwner(ctx, result.username);
 
     if (!existingUser) {
       return {
@@ -534,11 +457,8 @@ export const checkUsernameAvailability = query({
       };
     }
 
-    const currentPerson = await getCurrentPerson(ctx);
-    if (
-      currentPerson &&
-      currentPerson.userId === (existingUser._id as string)
-    ) {
+    const currentUser = await authComponent.safeGetAuthUser(ctx);
+    if (currentUser?._id === existingUser._id) {
       return {
         available: true,
         reason: 'This is your current username',

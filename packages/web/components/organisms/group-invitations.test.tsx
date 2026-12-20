@@ -82,6 +82,7 @@ const groupId = 'group-one' as Id<'groups'>;
 const detail = {
   _id: groupId,
   name: 'Neighbors',
+  memberCount: 1,
   viewerRole: 'OWNER',
   canManageIdentity: true,
   canManageInvitations: true,
@@ -137,6 +138,8 @@ function fixtureClient(overrides: Record<string, unknown> = {}) {
     'groupDiscord/enrollment:getStatus': null,
     'groupDiscord/queries:getConnection': null,
     'groupEventAudiences/queries:listGroupSharedEvents': emptyPage,
+    'contentFeed/queries:list': emptyPage,
+    'contentFeed/queries:listPinned': [],
     'groupTransfers/queries:status': null,
     'groupInvites/queries:listMyGroupInvites': {
       page: [invite],
@@ -201,6 +204,13 @@ function fixtureClient(overrides: Record<string, unknown> = {}) {
     onUpdate: () => () => {},
     localQueryResult: () => {
       const name = getFunctionName(query);
+      if (
+        name === 'groupEvents/discovery:listOwnedGroupEvents' &&
+        !(name in data)
+      )
+        return { page: [], isDone: true, continueCursor: '' };
+      if (name === 'groupEvents/queries:getCreationContext' && !(name in data))
+        return { canCreate: false };
       if (!(name in data)) throw new Error(`Unexpected query ${name}`);
       return data[name];
     },
@@ -251,7 +261,7 @@ describe('Group invitations through production screens', () => {
       await screen.findByRole('heading', { name: 'Neighbors', level: 1 })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Group members' })
+      screen.getByRole('heading', { name: 'Members' })
     ).toBeInTheDocument();
     mounted.unmount();
     await client.close();
@@ -359,6 +369,15 @@ describe('Group invitations through production screens', () => {
         <GroupDetail groupId={groupId} />
       </AppProvider>
     );
+    expect(await screen.findByText('Alex')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'View all members' })
+    ).toHaveAttribute('href', '/groups/group-one/members');
+    mounted.rerender(
+      <AppProvider client={client}>
+        <GroupMemberRoster groupId={groupId} readOnly />
+      </AppProvider>
+    );
     expect(await screen.findByText('@alex')).toBeInTheDocument();
     expect(screen.getByText('Member', { exact: true })).toBeInTheDocument();
     expect(
@@ -414,7 +433,7 @@ describe('Group invitations through production screens', () => {
       </AppProvider>
     );
     expect(
-      await screen.findByText(/This page is not an invitation/)
+      await screen.findByText('Membership is by invitation.')
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Accept invitation/ })
@@ -506,6 +525,30 @@ describe('Private Group invitation states and pagination', () => {
       await client.close();
     }
   );
+  it('explains an unavailable invitation when its recipient reopens the Group link', async () => {
+    const { client } = fixtureClient({
+      'groups/queries:getGroup': null,
+      'groupInvites/queries:getMyGroupInviteForGroup': {
+        ...invite,
+        status: 'CANCELLED',
+        available: false,
+      },
+    });
+    const mounted = render(
+      <AppProvider client={client}>
+        <GroupLanding groupId={groupId} />
+      </AppProvider>
+    );
+    expect(await screen.findByText(/Cancelled/)).toHaveTextContent(
+      'invitation unavailable'
+    );
+    expect(
+      screen.queryByRole('button', { name: /Accept invitation/ })
+    ).not.toBeInTheDocument();
+    mounted.unmount();
+    await client.close();
+  });
+
   it('withholds actions when an invitation is unavailable', async () => {
     const { client } = fixtureClient({
       'groupInvites/queries:listMyGroupInvites': {
@@ -600,6 +643,11 @@ describe('Private Group invitation states and pagination', () => {
 
 it('saves independent Group notification preferences without changing Event preferences', async () => {
   const { client, mutation } = fixtureClient({
+    'notifications/discordDm:getSettings': {
+      status: 'off',
+      accounts: [],
+      types: [],
+    },
     'settings/queries:getNotificationSettings': {
       personSettings: { id: 'settings-one' },
       notificationMethods: [
@@ -660,52 +708,51 @@ it.each([
   'GROUP_APPLICATION_RECEIVED',
   'GROUP_APPLICATION_APPROVED',
   'GROUP_APPLICATION_DECLINED',
-] as const)(
-  'routes %s to the appropriate private Group application flow',
-  async type => {
-    const { client } = fixtureClient();
-    const mounted = render(
-      <AppProvider client={client}>
-        <NotificationSlate
-          notification={{
-            _id: 'notification-one' as Id<'notifications'>,
-            _creationTime: 1,
-            id: 'notification-one',
-            createdAt: 1,
-            personId: 'member-one' as Id<'persons'>,
-            type,
-            read: true,
-            groupId,
-            group: { id: groupId, title: 'Neighbors' },
-            groupApplication: {
-              id: 'application-one',
-              status:
-                type === 'GROUP_APPLICATION_RECEIVED'
-                  ? 'PENDING'
-                  : type === 'GROUP_APPLICATION_APPROVED'
-                    ? 'APPROVED'
-                    : 'DECLINED',
-            },
-          }}
-        />
-      </AppProvider>
-    );
-    const link = screen.getByRole('link');
-    expect(link).toHaveAttribute(
-      'href',
-      type === 'GROUP_APPLICATION_RECEIVED'
-        ? '/groups/group-one#group-applications'
+] as const)('routes %s to the appropriate Group destination', async type => {
+  const { client } = fixtureClient();
+  const mounted = render(
+    <AppProvider client={client}>
+      <NotificationSlate
+        notification={{
+          _id: 'notification-one' as Id<'notifications'>,
+          _creationTime: 1,
+          id: 'notification-one',
+          createdAt: 1,
+          personId: 'member-one' as Id<'persons'>,
+          type,
+          read: true,
+          groupId,
+          group: { id: groupId, title: 'Neighbors' },
+          groupApplication: {
+            id: 'application-one',
+            status:
+              type === 'GROUP_APPLICATION_RECEIVED'
+                ? 'PENDING'
+                : type === 'GROUP_APPLICATION_APPROVED'
+                  ? 'APPROVED'
+                  : 'DECLINED',
+          },
+        }}
+      />
+    </AppProvider>
+  );
+  const link = screen.getByRole('link');
+  expect(link).toHaveAttribute(
+    'href',
+    type === 'GROUP_APPLICATION_RECEIVED'
+      ? '/groups/group-one#group-applications'
+      : type === 'GROUP_APPLICATION_APPROVED'
+        ? '/groups/group-one'
         : '/g/group-one#group-applications'
-    );
-    expect(link).toHaveTextContent('Neighbors');
-    expect(link).toHaveTextContent(
-      type === 'GROUP_APPLICATION_RECEIVED'
-        ? 'awaits review'
-        : type === 'GROUP_APPLICATION_APPROVED'
-          ? 'approved'
-          : 'declined'
-    );
-    mounted.unmount();
-    await client.close();
-  }
-);
+  );
+  expect(link).toHaveTextContent('Neighbors');
+  expect(link).toHaveTextContent(
+    type === 'GROUP_APPLICATION_RECEIVED'
+      ? 'awaits review'
+      : type === 'GROUP_APPLICATION_APPROVED'
+        ? 'approved'
+        : 'declined'
+  );
+  mounted.unmount();
+  await client.close();
+});

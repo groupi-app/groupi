@@ -76,13 +76,6 @@ function renderPost(
     author,
     event: {
       _id: eventId,
-      _creationTime: createdAt,
-      title: 'Community gathering',
-      creatorId: personId,
-      createdAt,
-      updatedAt: createdAt,
-      timezone: 'UTC',
-      potentialDateTimes: [],
       memberships: [
         {
           _id: 'member-1' as Id<'memberships'>,

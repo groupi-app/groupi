@@ -1,6 +1,7 @@
-import type {
-  BaseTheme,
-  ThemeTokenOverrides,
+import {
+  resolveThemePresentation,
+  type BaseTheme,
+  type ThemeTokenOverrides,
 } from '@groupi/shared/design/themes';
 import { getThemePresentationVariables } from './theme-presentation';
 
@@ -24,7 +25,7 @@ export function generateCompleteCustomThemeCSS(
   baseTheme: BaseTheme,
   overrides: ThemeTokenOverrides
 ): string {
-  const tokens = baseTheme.tokens;
+  const { tokens } = resolveThemePresentation(baseTheme, overrides);
   const lines: string[] = [];
   // Use html.class selector for higher specificity than :root
   // :root has specificity (0,1,0), html.class has (0,1,1)
@@ -38,26 +39,24 @@ export function generateCompleteCustomThemeCSS(
   lines.push(
     `  --background: ${formatValue(overrides.background?.page ?? tokens.legacy.background)};`
   );
-  lines.push(
-    `  --foreground: ${formatValue(overrides.text?.primary ?? tokens.legacy.foreground)};`
-  );
+  lines.push(`  --foreground: ${formatValue(tokens.legacy.foreground)};`);
   lines.push(
     `  --muted: ${formatValue(overrides.background?.sunken ?? tokens.legacy.muted)};`
   );
   lines.push(
-    `  --muted-foreground: ${formatValue(overrides.text?.muted ?? tokens.legacy.mutedForeground)};`
+    `  --muted-foreground: ${formatValue(tokens.legacy.mutedForeground)};`
   );
   lines.push(
     `  --popover: ${formatValue(overrides.background?.elevated ?? tokens.legacy.popover)};`
   );
   lines.push(
-    `  --popover-foreground: ${formatValue(overrides.text?.primary ?? tokens.legacy.popoverForeground)};`
+    `  --popover-foreground: ${formatValue(tokens.legacy.popoverForeground)};`
   );
   lines.push(
     `  --card: ${formatValue(overrides.background?.surface ?? tokens.legacy.card)};`
   );
   lines.push(
-    `  --card-foreground: ${formatValue(overrides.text?.primary ?? tokens.legacy.cardForeground)};`
+    `  --card-foreground: ${formatValue(tokens.legacy.cardForeground)};`
   );
   lines.push(`  --border: ${formatValue(tokens.legacy.border)};`);
   lines.push('  --border2: var(--border);');
@@ -172,20 +171,12 @@ export function generateCompleteCustomThemeCSS(
 
   // Text colors
   lines.push('  /* Text colors */');
-  lines.push(
-    `  --text-primary: ${formatValue(overrides.text?.primary ?? tokens.text.primary)};`
-  );
-  lines.push(
-    `  --text-secondary: ${formatValue(overrides.text?.secondary ?? tokens.text.secondary)};`
-  );
+  lines.push(`  --text-primary: ${formatValue(tokens.text.primary)};`);
+  lines.push(`  --text-secondary: ${formatValue(tokens.text.secondary)};`);
   lines.push(`  --text-tertiary: ${formatValue(tokens.text.tertiary)};`);
-  lines.push(
-    `  --text-muted: ${formatValue(overrides.text?.muted ?? tokens.text.muted)};`
-  );
+  lines.push(`  --text-muted: ${formatValue(tokens.text.muted)};`);
   lines.push(`  --text-disabled: ${formatValue(tokens.text.disabled)};`);
-  lines.push(
-    `  --text-heading: ${formatValue(overrides.text?.heading ?? tokens.text.heading)};`
-  );
+  lines.push(`  --text-heading: ${formatValue(tokens.text.heading)};`);
   lines.push(`  --text-body: ${formatValue(tokens.text.body)};`);
   lines.push(`  --text-caption: ${formatValue(tokens.text.caption)};`);
   lines.push(`  --text-on-primary: ${formatValue(tokens.text.onPrimary)};`);

@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 import { sentryBuildIsolationOptions } from './sentry-build-options.mjs';
 import { config } from 'dotenv';
 import { fileURLToPath } from 'url';
@@ -32,6 +32,9 @@ const nextConfig = {
   // This reduces duplicate Convex function calls (queries, mutations, heartbeats)
   // StrictMode is useful for catching bugs but causes 2x the function calls
   reactStrictMode: false,
+  ...(process.env.GROUPI_PROOF_SOURCE_MAPS === '1'
+    ? { productionBrowserSourceMaps: true }
+    : {}),
   transpilePackages: ['@groupi/shared'],
   webpack: (config, { isServer }) => {
     if (!isServer) {
@@ -66,6 +69,20 @@ const nextConfig = {
   },
   experimental: {
     turbopackFileSystemCacheForDev: true,
+  },
+  async redirects() {
+    if (!process.env.NEXT_PUBLIC_DISCORD_ACTIVITY_CLIENT_ID) return [];
+    return [
+      {
+        source: '/',
+        has: [
+          { type: 'query', key: 'frame_id' },
+          { type: 'query', key: 'instance_id' },
+        ],
+        destination: '/discord-activity',
+        permanent: false,
+      },
+    ];
   },
   async headers() {
     const associationHeaders = [
@@ -118,15 +135,16 @@ export default withSentryConfig(nextConfig, {
   // side errors will fail.
   tunnelRoute: '/monitoring',
 
-  // Automatically tree-shake Sentry logger statements to reduce bundle size
-  disableLogger: true,
+  webpack: {
+    // Automatically tree-shake Sentry logger statements to reduce bundle size
+    treeshake: { removeDebugLogging: true },
 
-  // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)
-  // See the following for more information:
-  // https://docs.sentry.io/product/crons/
-  // https://vercel.com/docs/cron-jobs
-  automaticVercelMonitors: true,
+    // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)
+    // See the following for more information:
+    // https://docs.sentry.io/product/crons/
+    // https://vercel.com/docs/cron-jobs
+    automaticVercelMonitors: true,
+  },
 
-  // Sentry 10 uses these granular build options, not a top-level `disable`.
   ...sentryBuildIsolationOptions(process.env),
 });

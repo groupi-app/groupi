@@ -205,16 +205,9 @@ test('shared test builds only the frontend without backend or credential writes'
   assert.deepEqual(preview.state(), existing);
   assert.deepEqual(preview.calls(), [
     [
-      'pnpm',
-      '--filter',
-      '@groupi/web',
-      'build',
-      'https://zany-rooster-824.convex.cloud',
-      'https://zany-rooster-824.convex.site',
-    ],
-    [
       'node',
       'scripts/write-e2e-config.mjs',
+      '--build-staging',
       'https://zany-rooster-824.convex.cloud',
       'https://zany-rooster-824.convex.site',
     ],
@@ -238,15 +231,3 @@ for (const overrides of [
     assert.deepEqual(preview.state(), existing);
   });
 }
-
-test('shared test build failure does not write readiness metadata or backend state', t => {
-  const preview = harness(t, existing, {
-    VERCEL_GIT_COMMIT_REF: 'test',
-    NEXT_PUBLIC_CONVEX_URL: '',
-    CONVEX_URL: '',
-    FAIL_BUILD: 'true',
-  });
-  assert.notEqual(preview.run().status, 0);
-  assert.equal(preview.calls().length, 1);
-  assert.deepEqual(preview.state(), existing);
-});

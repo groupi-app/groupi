@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, test, develop]
 
+concurrency:
+  group: ${{ github.repository }}-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Global test environment variables
   CONVEX_URL: 'https://test.convex.cloud'
@@ -16,11 +20,54 @@ env:
   NODE_ENV: 'test'
 
 jobs:
+  plan:
+    # Independent observation only. No coverage job waits for or obeys the proposal.
+    name: Shadow selection
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.base.sha || 'missing-base' }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: scripts/workflow
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          path: tested
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Propose coverage with trusted code
+        id: select
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && ! -e trusted/scripts/workflow/ci-shadow.mjs ]]; then
+            echo "plan=bootstrap-$BASE-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "Base predates shadow reporting. Select all nine groups."
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            cd tested
+            node ../trusted/scripts/workflow/ci-shadow.mjs plan --json
+          else
+            node trusted/scripts/workflow/ci-shadow.mjs plan --json
+          fi
+
   test-sdks:
     name: Test SDKs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
+      # Stagger short pairs on PRs to leave capacity for long browser jobs.
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
       fail-fast: false
       matrix:
         include:
@@ -37,7 +84,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install Python type checker
@@ -53,6 +100,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+      fail-fast: false
       matrix:
         node-version: [22, 24]
     steps:
@@ -78,6 +127,8 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+      fail-fast: false
       matrix:
         node-version: [22, 24]
 
@@ -208,7 +259,8 @@ jobs:
   # Actual browser history/focus regressions without an app server or backend.
   test-history:
     name: Test Browser History
-    runs-on: ubuntu-latest
+    # Playwright 1.58 supports Ubuntu 24.04; ubuntu-latest now selects 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -235,6 +287,8 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
+      fail-fast: false
       matrix:
         node-version: [22, 24]
 
@@ -289,7 +343,6 @@ jobs:
   test-builds:
     name: Test Builds
     runs-on: ubuntu-latest
-    needs: [test-shared, test-web]
 
     steps:
       - name: Checkout code
@@ -333,7 +386,6 @@ jobs:
   quality-checks:
     name: Quality Checks
     runs-on: ubuntu-latest
-    needs: [test-shared, test-web]
 
     steps:
       - name: Checkout code
@@ -351,7 +403,7 @@ jobs:
           cache: 'pnpm'
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -377,7 +429,10 @@ jobs:
         run: node --test scripts/vercel-build.test.mjs
 
       - name: Test verification readiness gate
-        run: node --test scripts/verification-readiness.test.mjs
+        run: node --test scripts/verification-readiness.test.mjs scripts/staging-readiness.test.mjs
+
+      - name: Test portable workflow tools
+        run: node --test scripts/workflow/*.test.mjs scripts/local-browser-proof/*.test.mjs scripts/browser-verification/*.test.mjs
 
       - name: Test Codex hooks
         run: python3 .codex/hooks/test_format_edited_files.py
@@ -386,8 +441,13 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     needs:
       [
+        plan,
         test-shared,
         test-convex,
         test-web,
@@ -401,8 +461,33 @@ jobs:
     if: always()
 
     steps:
-      - name: Check test results
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.base.sha || 'missing-base' }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: scripts/workflow
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compare against full verification
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PLAN: ${{ needs.plan.outputs.plan }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && ! -e trusted/scripts/workflow/ci-shadow.mjs ]]; then
+            [[ "$PLAN" == "bootstrap-$BASE-$GITHUB_SHA" ]]
+            echo "Base $BASE predates shadow reporting. All nine groups selected for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          else
+            node trusted/scripts/workflow/ci-shadow.mjs summary --json
+          fi
+
+      - name: Check test results
+        if: always()
+        run: |
+          exec > >(tee -a "$GITHUB_STEP_SUMMARY")
+          echo "Planner: ${{ needs.plan.result }}"
           echo "Shared tests: ${{ needs.test-shared.result }}"
           echo "Convex tests: ${{ needs.test-convex.result }}"
           echo "Web tests: ${{ needs.test-web.result }}"
@@ -413,7 +498,8 @@ jobs:
           echo "Build tests: ${{ needs.test-builds.result }}"
           echo "Quality checks: ${{ needs.quality-checks.result }}"
 
-          if [[ "${{ needs.test-shared.result }}" != "success" || \
+          if [[ "${{ needs.plan.result }}" != "success" || \
+                "${{ needs.test-shared.result }}" != "success" || \
                 "${{ needs.test-convex.result }}" != "success" || \
                 "${{ needs.test-web.result }}" != "success" || \
                 "${{ needs.test-history.result }}" != "success" || \

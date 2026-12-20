@@ -3,6 +3,7 @@ import { mutationGeneric } from 'convex/server';
 import { v } from 'convex/values';
 import { api, components } from '../_generated/api';
 import betterAuthSchema from '../betterAuth/schema';
+import { hashMagicLinkFixtureToken } from '../e2e/mutations';
 import { createTestInstance } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 
@@ -118,7 +119,7 @@ describe('Account deletion with Better Auth', () => {
     }
     deleted.push(
       await createVerification(
-        'current-magic-link',
+        await hashMagicLinkFixtureToken('current-magic-link'),
         JSON.stringify({
           email: current.user.email.toUpperCase(),
           name: 'Current user',
@@ -142,7 +143,7 @@ describe('Account deletion with Better Auth', () => {
     );
     retained.push(
       await createVerification(
-        'other-magic-link',
+        await hashMagicLinkFixtureToken('other-magic-link'),
         JSON.stringify({
           email: other.user.email,
           name: current.user.email,

@@ -47,7 +47,7 @@ export function Attendees({ data }: AttendeesProps) {
 
   // Extract data from props (guaranteed to be present)
   const userId = data.userId;
-  const userRole = data.userMembership.role;
+  const userRole = data.effectiveRole ?? data.userMembership?.role;
   const eventDateTime = data.event.chosenDateTime;
 
   // Filter and sort members - useMemo called unconditionally
@@ -106,6 +106,7 @@ export function Attendees({ data }: AttendeesProps) {
               member={member}
               itemKey={member._id}
               eventDateTime={eventDateTime ? new Date(eventDateTime) : null}
+              isGroupEvent={data.event.category === 'GROUP'}
             />
           )
         )}

@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,9 +13,9 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Icons } from '@/components/icons';
 import { useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
+import { useUsernameAvailability } from '@groupi/shared/hooks';
 import { getSafeInternalRedirect } from '@/lib/urls';
 import {
   HostedBrand,
@@ -25,112 +25,42 @@ import {
 import { api } from '@/convex/_generated/api';
 
 export function OnboardingContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = getSafeInternalRedirect(searchParams.get('redirect'));
   const hostedInteraction = hostedInteractionId(redirectTo);
   const [username, setUsername] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [displayNameInitialized, setDisplayNameInitialized] = useState(false);
+  const [displayNameDraft, setDisplayNameDraft] = useState<string>();
   const [pronouns, setPronouns] = useState('');
   const [bio, setBio] = useState('');
   const [loading, setLoading] = useState(false);
-  const [availabilityStatus, setAvailabilityStatus] = useState<
-    'idle' | 'checking' | 'available' | 'taken'
-  >('idle');
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const availability = useUsernameAvailability(
+    api.users.queries.checkUsernameAvailability,
+    username
+  );
 
   // Fetch current user to get OAuth name for default display name
   const currentUser = useQuery(api.auth.queries.getCurrentUser, {});
 
-  // Pre-populate display name from OAuth provider's name (Google/Discord)
-  useEffect(() => {
-    if (currentUser?.name && !displayNameInitialized) {
-      setDisplayName(currentUser.name);
-      setDisplayNameInitialized(true);
-    }
-  }, [currentUser, displayNameInitialized]);
+  const displayName = displayNameDraft ?? currentUser?.name ?? '';
 
   // Convex mutations
   const completeOnboarding = useMutation(
     api.users.mutations.completeOnboarding
   );
 
-  const checkAvailability = useCallback(async (value: string) => {
-    if (!value || value.trim() === '') {
-      setAvailabilityStatus('idle');
-      return;
-    }
-
-    setAvailabilityStatus('checking');
-
-    try {
-      // Use the ConvexHttpClient to check username availability
-      const { ConvexHttpClient } = await import('convex/browser');
-      const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
-
-      const result = await convex.query(
-        api.users.queries.checkUsernameAvailability,
-        {
-          username: value.trim(),
-        }
-      );
-
-      if (result.available) {
-        setAvailabilityStatus('available');
-      } else {
-        setAvailabilityStatus('taken');
-      }
-    } catch {
-      setAvailabilityStatus('taken');
-    }
-  }, []);
-
-  useEffect(() => {
-    // Clear existing timer
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-
-    // Set new timer
-    const timer = setTimeout(() => {
-      if (username) {
-        checkAvailability(username);
-      } else {
-        setAvailabilityStatus('idle');
-      }
-    }, 500); // 500ms debounce
-
-    debounceTimerRef.current = timer;
-
-    // Cleanup
-    return () => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-    };
-  }, [username, checkAvailability]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!username.trim()) {
-      toast.error('Username is required');
-      return;
-    }
-
-    if (availabilityStatus === 'taken' || availabilityStatus === 'checking') {
-      toast.error('Please choose an available username');
-      return;
-    }
+    const { username: normalized, canSubmit } = availability;
+    if (loading || !normalized || !canSubmit) return;
 
     setLoading(true);
 
     try {
       await completeOnboarding({
-        username: username.trim(),
+        username: normalized,
         displayName: hostedInteraction
-          ? username.trim()
+          ? normalized
           : displayName.trim() || undefined,
         pronouns: hostedInteraction ? undefined : pronouns.trim() || undefined,
         bio: hostedInteraction ? undefined : bio.trim() || undefined,
@@ -139,10 +69,10 @@ export function OnboardingContent() {
       toast.success(
         hostedInteraction ? 'Username saved.' : 'Welcome to Groupi!'
       );
-      router.push(redirectTo);
-    } catch {
-      toast.error('An unexpected error occurred');
-    } finally {
+    } catch (error) {
+      if (!availability.handleSaveError(error, normalized)) {
+        toast.error('Could not complete setup. Try again.');
+      }
       setLoading(false);
     }
   };
@@ -176,48 +106,29 @@ export function OnboardingContent() {
               {/* Username Field */}
               <div>
                 <Label htmlFor='username'>Username *</Label>
-                <div className='relative mt-1'>
-                  <Input
-                    id='username'
-                    type='text'
-                    value={username}
-                    onChange={e => setUsername(e.target.value)}
-                    placeholder='Choose a username'
-                    required
-                    disabled={loading}
-                    className='pr-10'
-                    pattern='[a-zA-Z0-9_-]+'
-                    title='Username can only contain letters, numbers, underscores, and hyphens'
-                  />
-                  {availabilityStatus === 'checking' && (
-                    <div className='absolute right-3 top-1/2 -translate-y-1/2'>
-                      <Icons.spinner className='size-4 animate-spin text-muted-foreground' />
-                    </div>
-                  )}
-                  {availabilityStatus === 'available' && (
-                    <div className='absolute right-3 top-1/2 -translate-y-1/2'>
-                      <Icons.check className='size-4 text-success' />
-                    </div>
-                  )}
-                  {availabilityStatus === 'taken' && (
-                    <div className='absolute right-3 top-1/2 -translate-y-1/2'>
-                      <Icons.close className='size-4 text-error' />
-                    </div>
-                  )}
-                </div>
-                {availabilityStatus === 'available' && (
-                  <p className='text-sm text-success mt-1'>
-                    Username is available
-                  </p>
-                )}
-                {availabilityStatus === 'taken' && (
-                  <p className='text-sm text-error mt-1'>
-                    Username is already taken
-                  </p>
-                )}
-                <p className='text-sm text-muted-foreground mt-1'>
-                  Username can only contain letters, numbers, underscores, and
-                  hyphens
+                <Input
+                  id='username'
+                  type='text'
+                  value={username}
+                  onChange={e => setUsername(e.target.value)}
+                  placeholder='Choose a username'
+                  required
+                  disabled={loading}
+                  className='mt-1'
+                  autoCapitalize='none'
+                  aria-invalid={!!availability.error}
+                  aria-describedby='username-feedback'
+                />
+                <p
+                  id='username-feedback'
+                  aria-live='polite'
+                  className={
+                    availability.error
+                      ? 'text-sm text-error mt-1'
+                      : 'text-sm text-muted-foreground mt-1'
+                  }
+                >
+                  {availability.feedback}
                 </p>
               </div>
 
@@ -230,7 +141,7 @@ export function OnboardingContent() {
                       id='displayName'
                       type='text'
                       value={displayName}
-                      onChange={e => setDisplayName(e.target.value)}
+                      onChange={e => setDisplayNameDraft(e.target.value)}
                       placeholder='Your display name (optional)'
                       disabled={loading}
                     />
@@ -278,11 +189,7 @@ export function OnboardingContent() {
                 className='w-full'
                 isLoading={loading}
                 loadingText='Setting up...'
-                disabled={
-                  !username.trim() ||
-                  availabilityStatus === 'checking' ||
-                  availabilityStatus === 'taken'
-                }
+                disabled={loading || !availability.canSubmit}
               >
                 Complete Setup
               </Button>

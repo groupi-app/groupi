@@ -107,6 +107,7 @@ export const tables = {
     revokedAt: v.number(),
   }).index('by_grantKey', ['grantKey']),
   delegatedConsentApprovals: defineTable({
+    reusedGrantId: v.optional(v.id('authorizationGrants')),
     ticketHash: v.string(),
     interactionId: v.string(),
     appId: v.id('delegatedApps'),
@@ -124,6 +125,8 @@ export const tables = {
     .index('by_interactionId_and_personId', ['interactionId', 'personId'])
     .index('by_expiresAt', ['expiresAt']),
   delegatedConsentRequests: defineTable({
+    forceConsent: v.optional(v.boolean()),
+    forceLogin: v.optional(v.boolean()),
     selectedGroupId: v.optional(v.id('groups')),
     interactionId: v.string(),
     appId: v.id('delegatedApps'),

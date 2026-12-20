@@ -20,7 +20,11 @@ export default function EventDateSettingsScreen() {
     );
   }
 
-  if (!headerData || headerData.userMembership.role !== 'ORGANIZER') {
+  if (
+    !headerData ||
+    (headerData.effectiveRole ?? headerData.userMembership?.role) !==
+      'ORGANIZER'
+  ) {
     return (
       <DetailScreenTemplate title='Date & Time'>
         <EmptyState

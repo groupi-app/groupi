@@ -235,7 +235,9 @@ try {
     await expect(
       page.getByRole('textbox', { name: 'YAML document' })
     ).toHaveValue('name: [');
+    const yamlDraft = page.getByRole('textbox', { name: 'YAML document' });
     for (const direction of ['back', 'forward']) {
+      await yamlDraft.focus();
       await page.evaluate(direction => {
         if (direction === 'back') history.back();
         else history.forward();
@@ -249,6 +251,7 @@ try {
       await expect(
         page.getByRole('textbox', { name: 'YAML document' })
       ).toHaveValue('name: [');
+      await expect(yamlDraft).toBeFocused();
       await page.waitForURL(/checkpoint=1/);
     }
     report.checks.push({

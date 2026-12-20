@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   readiness:
-    name: Public staging readiness (not authenticated E2E)
+    name: Legacy public readiness (advisory)
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.deployment_status.state == 'success' &&
@@ -69,7 +69,7 @@ jobs:
         run: |
           node scripts/verification-readiness.mjs "$DEPLOYMENT_URL" "$EXPECTED_SHA" "$EXPECTED_BACKEND" > readiness.json
           echo "convex_url=$(jq -r '.web.backend' readiness.json)" >> "$GITHUB_OUTPUT"
-          echo 'Public prerequisites passed. Signed-in browser and native/VoiceOver checks remain unverified.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Public prerequisites passed. This legacy check supplies reachability only and is ineligible for staging qualification.' >> "$GITHUB_STEP_SUMMARY"
           cat readiness.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always() && steps.scope.outputs.eligible == 'true'
@@ -83,7 +83,7 @@ jobs:
     # deployed fixture configuration and email isolation have been verified.
     if: github.event_name == 'workflow_dispatch'
     needs: readiness
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false

@@ -34,7 +34,9 @@ import {
 
 const LocationInput = dynamic(
   () =>
-    import('./location-input').then(mod => ({ default: mod.LocationInput })),
+    import('@/components/location-input').then(mod => ({
+      default: mod.LocationInput,
+    })),
   {
     ssr: false,
     loading: () => (
@@ -85,14 +87,21 @@ const formSchema = z.object({
     .string()
     .max(200, { message: 'Location must be less than 200 characters.' })
     .optional(),
+  locationPlace: z.object({ placeId: z.string().min(1) }).optional(),
   visibility: z.enum(['PRIVATE', 'FRIENDS', 'PUBLIC']).optional(),
 });
 
 interface NewEventInfoProps {
   onNext: () => void;
+  groupName?: string;
+  groupEvent?: boolean;
 }
 
-export default function NewEventInfo({ onNext }: NewEventInfoProps) {
+export default function NewEventInfo({
+  onNext,
+  groupName,
+  groupEvent,
+}: NewEventInfoProps) {
   const { formState, setFormState } = useFormContext();
   const [imageFile, setImageFile] = useState<File | null>(
     formState.imageFile ?? null
@@ -111,6 +120,7 @@ export default function NewEventInfo({ onNext }: NewEventInfoProps) {
       title: formState.title,
       description: formState.description,
       location: formState.location,
+      locationPlace: formState.locationPlace,
       visibility: formState.visibility ?? 'PRIVATE',
     },
     mode: 'onChange',
@@ -122,12 +132,14 @@ export default function NewEventInfo({ onNext }: NewEventInfoProps) {
       title: formState.title || '',
       description: formState.description || '',
       location: formState.location || '',
+      locationPlace: formState.locationPlace,
       visibility: formState.visibility ?? 'PRIVATE',
     });
   }, [
     formState.title,
     formState.description,
     formState.location,
+    formState.locationPlace,
     formState.visibility,
     form,
   ]);
@@ -213,7 +225,17 @@ export default function NewEventInfo({ onNext }: NewEventInfoProps) {
               <FormItem>
                 <FormLabel>Location</FormLabel>
                 <FormControl>
-                  <LocationInput dataTest='new-event-location' field={field} />
+                  <LocationInput
+                    dataTest='new-event-location'
+                    value={field.value}
+                    name={field.name}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    onLocationChange={(label, place) => {
+                      field.onChange(label);
+                      form.setValue('locationPlace', place);
+                    }}
+                  />
                 </FormControl>
                 <FormDescription>
                   The location where your event is taking place.
@@ -222,40 +244,53 @@ export default function NewEventInfo({ onNext }: NewEventInfoProps) {
               </FormItem>
             )}
           />
-          <FormField
-            control={form.control}
-            name='visibility'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Event Visibility</FormLabel>
-                <Select
-                  onValueChange={field.onChange}
-                  defaultValue={field.value || 'PRIVATE'}
-                >
-                  <FormControl>
-                    <SelectTrigger data-test='new-event-visibility'>
-                      <SelectValue placeholder='Select who can discover this event' />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {VISIBILITY_OPTIONS.map(option => (
-                      <SelectItem
-                        key={option.value}
-                        value={option.value}
-                        disabled={option.disabled}
-                      >
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormDescription>
-                  Control who can discover and join this event.
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {groupName === undefined ? (
+            <FormField
+              control={form.control}
+              name='visibility'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Event Visibility</FormLabel>
+                  <Select
+                    onValueChange={field.onChange}
+                    defaultValue={field.value || 'PRIVATE'}
+                  >
+                    <FormControl>
+                      <SelectTrigger data-test='new-event-visibility'>
+                        <SelectValue placeholder='Select who can discover this event' />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {VISIBILITY_OPTIONS.map(option => (
+                        <SelectItem
+                          key={option.value}
+                          value={option.value}
+                          disabled={option.disabled}
+                        >
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    Control who can discover and join this event.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          ) : groupEvent ? (
+            <p className='break-words text-sm text-muted-foreground'>
+              Part of <strong className='text-foreground'>{groupName}</strong>.{' '}
+              Group membership governs access. External guests start disabled.
+            </p>
+          ) : (
+            <p className='break-words text-sm text-muted-foreground'>
+              Shared with{' '}
+              <strong className='text-foreground'>{groupName}</strong>. You can
+              send invitations after creating the event.
+            </p>
+          )}
           <div className='flex justify-end'>
             <Button
               data-test='new-event-next-button'

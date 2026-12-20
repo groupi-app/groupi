@@ -1,4 +1,7 @@
-import { getSafeAuthReturnPath } from './auth-route-policy';
+import {
+  getSafeAuthReturnPath,
+  groupsDirectoryPath,
+} from './auth-route-policy';
 
 const TRUSTED_WEB_HOSTS = new Set(['groupi.gg', 'www.groupi.gg']);
 const CUSTOM_SCHEME = 'groupi:';
@@ -34,6 +37,17 @@ export function normalizeNativeIntentPath(path: string): string {
     if (!isCustomScheme && !isTrustedWebLink) return FALLBACK_ROUTE;
 
     const candidatePath = getCandidatePath(url, isCustomScheme);
+    if (
+      /^\/invite\/[a-zA-Z0-9_-]+$/.test(candidatePath) &&
+      url.searchParams.has('kind')
+    )
+      return (
+        getSafeAuthReturnPath(`${candidatePath}${url.search}`) ?? FALLBACK_ROUTE
+      );
+
+    if (candidatePath === '/groups') {
+      return groupsDirectoryPath(url.searchParams.get('tab'));
+    }
 
     // Better Auth's Expo proxy returns session cookies to this native-only
     // callback. The callback screen validates both the cookie and return path.

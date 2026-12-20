@@ -1,10 +1,10 @@
 import { postControls, controlFields, pinnedPosts } from './controls';
-import { postDocument } from './model';
+import { eventFeedPost, presentLegacyEventFeedPosts } from './feedPresentation';
 import { requireDiscussionRole } from '../lib/discussionAccess';
 import { requireEventPost } from '../lib/discussionAccess';
-import { requireNoEventExclusion } from '../groups/exclusions';
 import { getDiscussionActorWithUser } from '../posts/presentation';
 import { canViewAttendance, privateNote } from '../events/attendance';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
 import {
@@ -64,18 +64,13 @@ export const getPostDetail = query({
       return null;
     }
 
-    await requireNoEventExclusion(ctx, post.eventId, currentPerson._id);
-    // Check if user is a member of the event
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', event._id)
-      )
-      .first();
-
-    if (!userMembership) {
-      throw new Error('You are not a member of this event');
-    }
+    const userMembership = await requireDiscussionRole(
+      ctx,
+      post.eventId,
+      currentPerson._id,
+      'ATTENDEE',
+      'You are not a member of this event'
+    );
 
     // Fetch replies and post attachments in parallel
     const [replies, postAttachments] = await Promise.all([
@@ -174,7 +169,9 @@ export const getPostDetail = query({
         attachments: postAttachmentsWithUrls,
       },
       userMembership: {
-        ...userMembership,
+        ...userMembership.membership,
+        role: userMembership.role,
+        personId: currentPerson._id,
         person: {
           ...currentPerson,
           user: currentUser,
@@ -195,22 +192,14 @@ export const getEventPostFeed = query({
     _traceId: v.optional(v.string()),
   },
   handler: async (ctx, { eventId, excludePinned }) => {
-    const exclusionPerson = (await requireAuth(ctx)).person;
-    await requireNoEventExclusion(ctx, eventId, exclusionPerson._id);
-    // Require authentication and event membership
     const { person: currentPerson } = await requireAuth(ctx);
-
-    // Check event membership
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-
-    if (!userMembership) {
-      throw new Error('You are not a member of this event');
-    }
+    const userMembership = await requireDiscussionRole(
+      ctx,
+      eventId,
+      currentPerson._id,
+      'ATTENDEE',
+      'You are not a member of this event'
+    );
 
     // Get event
     const event = await ctx.db.get(eventId);
@@ -219,7 +208,7 @@ export const getEventPostFeed = query({
     }
 
     // Get all posts and memberships for this event
-    const [posts, eventMemberships] = await Promise.all([
+    const [posts, storedMemberships] = await Promise.all([
       (excludePinned
         ? ctx.db
             .query('posts')
@@ -237,6 +226,12 @@ export const getEventPostFeed = query({
         .withIndex('by_event', q => q.eq('eventId', eventId))
         .collect(),
     ]);
+
+    const eventMemberships = await getEffectiveEventMemberships(
+      ctx,
+      event,
+      storedMemberships
+    );
 
     // Fetch replies for all posts in parallel
     const allPostReplies = await Promise.all(
@@ -348,14 +343,20 @@ export const getEventPostFeed = query({
     });
 
     // Build memberships with users using the same map
-    const visibleMemberships = canViewAttendance(event, userMembership)
+    const viewer = {
+      role: userMembership.role,
+      personId: currentPerson._id,
+    };
+    const visibleMemberships = canViewAttendance(event, viewer)
       ? eventMemberships
-      : [userMembership];
+      : userMembership.membership
+        ? [userMembership.membership]
+        : [];
     const membershipsWithUsers = visibleMemberships.map(membership => {
       const memberData = personMap.get(membership.personId as string);
       return {
         ...membership,
-        rsvpNote: privateNote(membership.rsvpNote, userMembership, membership),
+        rsvpNote: privateNote(membership.rsvpNote, viewer, membership),
         person: memberData
           ? {
               ...memberData.person,
@@ -375,7 +376,9 @@ export const getEventPostFeed = query({
         ),
       },
       userMembership: {
-        ...userMembership,
+        ...userMembership.membership,
+        role: userMembership.role,
+        personId: currentPerson._id,
         person: currentPerson,
       },
     };
@@ -413,17 +416,13 @@ export const getEventPostFeedPage = query({
       return { ...emptyResult, page: [] };
     }
 
-    await requireNoEventExclusion(ctx, eventId, currentPerson._id);
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-
-    if (!membership) {
-      throw new Error('You are not a member of this event');
-    }
+    const membership = await requireDiscussionRole(
+      ctx,
+      eventId,
+      currentPerson._id,
+      'ATTENDEE',
+      'You are not a member of this event'
+    );
 
     const source = excludePinned
       ? ctx.db
@@ -487,17 +486,13 @@ export const getPost = query({
       throw new Error('Post not found');
     }
 
-    await requireNoEventExclusion(ctx, post.eventId, currentPerson._id);
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', post.eventId)
-      )
-      .first();
-
-    if (!membership) {
-      throw new Error('Access denied to this post');
-    }
+    const membership = await requireDiscussionRole(
+      ctx,
+      post.eventId,
+      currentPerson._id,
+      'ATTENDEE',
+      'Access denied to this post'
+    );
 
     return {
       ...post,
@@ -524,17 +519,13 @@ export const getPostReplies = query({
       throw new Error('Post not found');
     }
 
-    await requireNoEventExclusion(ctx, post.eventId, currentPerson._id);
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', post.eventId)
-      )
-      .first();
-
-    if (!membership) {
-      throw new Error('Access denied to this post');
-    }
+    await requireDiscussionRole(
+      ctx,
+      post.eventId,
+      currentPerson._id,
+      'ATTENDEE',
+      'Access denied to this post'
+    );
 
     // Get all replies
     const replies = await ctx.db
@@ -572,45 +563,9 @@ export const getPostReplies = query({
   },
 });
 
-const pinnedUser = v.object({
-  _id: v.string(),
-  name: v.union(v.string(), v.null()),
-  username: v.union(v.string(), v.null()),
-  email: v.union(v.string(), v.null()),
-  image: v.union(v.string(), v.null()),
-});
-const pinnedFeedPost = v.object({
-  ...postDocument.fields,
-  eventId: v.id('events'),
-  ...controlFields,
-  author: v.union(
-    v.object({
-      kind: v.union(v.literal('user'), v.literal('integration')),
-      user: pinnedUser,
-      person: v.object({
-        _id: v.union(v.id('persons'), v.id('authorizationPrincipals')),
-        user: pinnedUser,
-      }),
-    }),
-    v.null()
-  ),
-  replyCount: v.number(),
-  recentReplyAuthors: v.array(
-    v.object({
-      id: v.string(),
-      kind: v.union(v.literal('user'), v.literal('integration')),
-      _creationTime: v.number(),
-      user: v.object({
-        name: v.union(v.string(), v.null()),
-        email: v.string(),
-        image: v.union(v.string(), v.null()),
-      }),
-    })
-  ),
-});
 export const getPinnedEventPosts = query({
   args: { eventId: v.id('events') },
-  returns: v.array(pinnedFeedPost),
+  returns: v.array(eventFeedPost),
   handler: async (ctx, { eventId }) => {
     const { person } = await requireAuth(ctx);
     const membership = await requireDiscussionRole(
@@ -619,58 +574,11 @@ export const getPinnedEventPosts = query({
       person._id,
       'ATTENDEE'
     );
-    return Promise.all(
-      (await pinnedPosts(ctx, { eventId })).map(async storedPost => {
-        const post = requireEventPost(storedPost);
-        const actor = await getDiscussionActorWithUser(ctx, post.authorId);
-        const user = actor
-          ? {
-              _id: actor.user._id,
-              name: actor.user.name ?? null,
-              username: actor.user.username ?? null,
-              email: actor.user.email ?? null,
-              image: actor.user.image ?? null,
-            }
-          : null;
-        const replies = await ctx.db
-          .query('replies')
-          .withIndex('by_post', q => q.eq('postId', post._id))
-          .order('desc')
-          .collect();
-        const seen = new Set<string>();
-        const recentReplyAuthors = [];
-        for (const reply of replies) {
-          if (seen.has(reply.authorId)) continue;
-          seen.add(reply.authorId);
-          const by = await getDiscussionActorWithUser(ctx, reply.authorId);
-          if (by)
-            recentReplyAuthors.push({
-              id: String(reply.authorId),
-              kind: by.kind,
-              _creationTime: reply._creationTime,
-              user: {
-                name: by.user.name ?? null,
-                email: by.user.email ?? '',
-                image: by.user.image ?? null,
-              },
-            });
-          if (recentReplyAuthors.length === 3) break;
-        }
-        return {
-          ...post,
-          ...postControls(post, person._id, membership.role !== 'ATTENDEE'),
-          author:
-            actor && user
-              ? {
-                  kind: actor.kind,
-                  user,
-                  person: { _id: actor.person._id, user },
-                }
-              : null,
-          replyCount: replies.length,
-          recentReplyAuthors,
-        };
-      })
+    return presentLegacyEventFeedPosts(
+      ctx,
+      person._id,
+      membership.role !== 'ATTENDEE',
+      await pinnedPosts(ctx, { eventId })
     );
   },
 });

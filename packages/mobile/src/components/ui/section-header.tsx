@@ -20,7 +20,7 @@ export function SectionHeader({
         <Text variant='h4'>{title}</Text>
         {count !== undefined ? (
           <View className='rounded-badge border-2 border-sticker-edge bg-muted px-1.5 py-0.5'>
-            <Text variant='muted' className='text-xs font-semibold'>
+            <Text className='text-xs font-semibold text-sunken-foreground'>
               {count}
             </Text>
           </View>

@@ -51,7 +51,8 @@ export default function EventSettingsPermissionsPage(props: {
   const { headerData, isLoading } = useEventData();
   const { values, setSection, busy } = useEventSettingsDraft();
   const permissions = values.permissions;
-  const userRole = headerData?.userMembership?.role;
+  const userRole =
+    headerData?.effectiveRole ?? headerData?.userMembership?.role;
   const isOrganizerUser = userRole === 'ORGANIZER';
   const handlePermissionChange = (
     key: EventPermissionKey,

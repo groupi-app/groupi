@@ -5,9 +5,15 @@ its web, mobile, and command-line interfaces.
 
 ## Language
 
+**Support contribution**:
+A voluntary, one-time payment to help fund Groupi's operation and development.
+It grants no rewards, recognition, or additional features.
+_Avoid_: Donation, subscription
+
 **Organizer**:
-An event member with the organizer role. This role applies to that event, not to
-administration of the Groupi installation.
+A person with management authority for an Event. An Event member can hold the
+Organizer role. A Group owner or moderator also has Organizer authority for
+each Group Event in their Group, independently of Event membership or RSVP.
 _Avoid_: Event admin
 
 **Integration**:
@@ -64,16 +70,17 @@ _Avoid_: Event admin
 
 **Group**:
 A formal membership community whose members repeatedly hold events together.
-A Group is independent of the events opened to its members.
+A Group can own Group Events and be an audience for Independent Events.
 _Avoid_: Team, squad, invite list
 
 **Group member**:
-A person admitted to a Group. Group membership is independent of membership
-or an RSVP response for any individual event.
+A person admitted to a Group. Admission does not enroll them in an Event or
+record an Event RSVP.
 
 **Group owner**:
 The single Group member responsible for its settings, management roles,
-ownership and deletion. Group ownership grants no event-management role.
+ownership and deletion. The owner has Organizer authority for Events owned by
+the Group.
 
 **Group add-on**:
 A persistent tool enabled for a Group, with its own settings and member data.
@@ -81,7 +88,8 @@ Enabling it does not automatically enable it on events shared with that Group.
 
 **Group moderator**:
 A Group member authorized to manage invitations, admission applications and
-ordinary members. This role is distinct from moderation of an individual event.
+ordinary members. A Group moderator has Organizer authority for Events owned by
+the Group. Event moderation is a separate role.
 
 **Group application**:
 A request to join a Group, with information used to decide admission.
@@ -119,6 +127,32 @@ Group until lifted. It is distinct from removal and event banning.
 **Event member**:
 A person who participates in an individual event, with an event role and a
 separate RSVP response.
+
+**Group Event**:
+An Event owned by one Group. Eligible Group members and explicitly invited
+external guests can join. Group membership, Event membership and RSVP are
+separate commitments.
+_Avoid_: Shared Event
+
+**Named Organizer**:
+An Event participant and current Group member who accepts a Group manager’s
+offer to organize a Group Event, distinct from privileges derived from a Group
+management role.
+
+**Group Event creation policy**:
+A Group owner’s choice of who can create Group Events. The policy defaults to
+Managers Only. The owner can allow all eligible Group members to create Events.
+This policy is separate from sharing Independent Events with a Group.
+
+**Independent Event**:
+An Event with its own admission and participation rules. It can be shared with
+one or more Groups as audiences. Leaving those Groups does not end independent
+Event participation.
+
+**External guest**:
+A person eligible for an individual Group Event through a verified, named guest
+invitation while external guests are allowed. Accepting the invitation joins
+the Event as an Attendee with a Pending RSVP and grants no Group membership.
 
 **Completed Event**:
 An Event whose end time has passed, or whose start date ended in its Event time
@@ -160,6 +194,11 @@ A claim is distinct from checklist completion or an Event RSVP.
 **Add-on**:
 An optional event capability, such as reminders, a questionnaire, or the legacy
 Event Bring List.
+
+**Discord DM notification method**:
+A person's choice to receive selected Groupi notifications in a direct message
+from Groupi on Discord. It applies across their events independently of each
+event's Discord add-on.
 
 **Add-on template**:
 A reusable definition of a custom add-on. Editing it does not automatically
@@ -209,3 +248,20 @@ Connect Discord. Existing, unlinked server accounts are not managed participants
 **Managed Discord ban**:
 A Discord server ban applied by the Group add-on because of a Groupi ban or
 coordinated exclusion. It is distinct from a ban applied by Discord staff.
+
+## Proposed language for Groupi World
+
+The [Groupi World proposal](./docs/supporter-world-spec.md) uses these terms.
+One-time support contributions do not grant these benefits.
+
+**Supporter membership**:
+An optional paid membership that includes character customization, a place in
+Groupi World, and a profile badge. Public recognition and participation are optional.
+
+**Groupi World**:
+A shared place visitors can explore to discover characters representing supporters
+who have opted to appear there.
+
+**Resident**:
+A supporter's customizable character in Groupi World. Its autonomous activity does
+not indicate whether the supporter is online.

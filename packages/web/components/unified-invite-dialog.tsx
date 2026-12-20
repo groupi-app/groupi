@@ -171,11 +171,11 @@ function AnimatedTabsContent({
       className='flex-1 flex flex-col min-h-0'
     >
       <div hidden={editorActive}>
-        <TabsList className='grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4'>
+        <TabsList className='grid! h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4'>
           <TabsTrigger
             value='link'
             aria-label='Link'
-            className='flex items-center gap-1.5'
+            className='flex items-center gap-1.5 px-2!'
           >
             <Link2 className='size-4' />
             <span>Link</span>
@@ -183,7 +183,7 @@ function AnimatedTabsContent({
           <TabsTrigger
             value='email'
             aria-label='Email'
-            className='flex items-center gap-1.5'
+            className='flex items-center gap-1.5 px-2!'
           >
             <Mail className='size-4' />
             <span>Email</span>
@@ -191,7 +191,7 @@ function AnimatedTabsContent({
           <TabsTrigger
             value='username'
             aria-label='Username'
-            className='flex items-center gap-1.5'
+            className='flex items-center gap-1.5 px-2!'
           >
             <AtSign className='size-4' />
             <span>Username</span>
@@ -199,7 +199,7 @@ function AnimatedTabsContent({
           <TabsTrigger
             value='list'
             aria-label='From list'
-            className='flex items-center gap-1.5'
+            className='flex items-center gap-1.5 px-2!'
           >
             <Users className='size-4' />
             <span>From list</span>

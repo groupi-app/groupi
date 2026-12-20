@@ -15,7 +15,8 @@ import {
   updateReplyForPerson,
   deleteReplyForPerson,
 } from '../replies/writes';
-import type { AttachmentInput } from '../attachments/model';
+import { MAX_ATTACHMENTS, type AttachmentInput } from '../attachments/model';
+import { readFeedReplyPreview } from '../posts/feedPresentation';
 type ReadCtx = QueryCtx | MutationCtx;
 export function groupPost<
   T extends { groupId?: Id<'groups'>; eventId?: Id<'events'> },
@@ -42,18 +43,19 @@ async function author(ctx: ReadCtx, authorId: Doc<'posts'>['authorId']) {
 }
 async function attachments(
   ctx: ReadCtx,
-  parent: { postId: Id<'posts'> } | { replyId: Id<'replies'> }
+  parent: { postId: Id<'posts'> } | { replyId: Id<'replies'> },
+  limit?: number
 ) {
-  const rows =
+  const source =
     'postId' in parent
-      ? await ctx.db
+      ? ctx.db
           .query('attachments')
           .withIndex('by_post', q => q.eq('postId', parent.postId))
-          .collect()
-      : await ctx.db
+      : ctx.db
           .query('attachments')
-          .withIndex('by_reply', q => q.eq('replyId', parent.replyId))
-          .collect();
+          .withIndex('by_reply', q => q.eq('replyId', parent.replyId));
+  const rows =
+    limit === undefined ? await source.collect() : await source.take(limit);
   return Promise.all(
     rows.map(async row => ({
       ...row,
@@ -61,33 +63,51 @@ async function attachments(
     }))
   );
 }
+function unreadPostNotifications(
+  ctx: ReadCtx,
+  personId: Id<'persons'>,
+  postId: Id<'posts'>
+) {
+  return ctx.db
+    .query('notifications')
+    .withIndex('by_person_post_read', q =>
+      q.eq('personId', personId).eq('postId', postId).eq('read', false)
+    );
+}
+
+async function presentPost(
+  ctx: ReadCtx,
+  personId: Id<'persons'>,
+  row: ReturnType<typeof groupPost<Doc<'posts'>>>,
+  canManage: boolean
+) {
+  const by = await author(ctx, row.authorId);
+  const canEdit = row.authorId === personId || canManage;
+  return {
+    ...row,
+    ...postControls(row, personId, canManage),
+    createdAt: row._creationTime,
+    author: by,
+    authorName: by?.user.name || by?.user.username || 'Former member',
+    canEdit,
+    canDelete: canEdit,
+    canModerate: canManage,
+    viewerPersonId: personId,
+  };
+}
+
 export async function present(
   ctx: ReadCtx,
   personId: Id<'persons'>,
   stored: Doc<'posts'>
 ) {
   const row = groupPost(stored);
-  const permissions = await discussionPermissions(ctx, row, personId);
-  const by = await author(ctx, row.authorId);
-  const canEdit = row.authorId === personId || permissions.canManage;
+  const { canManage } = await discussionPermissions(ctx, row, personId);
   return {
-    ...row,
-    ...postControls(row, personId, permissions.canManage),
-    createdAt: row._creationTime,
-    author: by,
-    authorName: by?.user.name || by?.user.username || 'Former member',
-    canEdit,
-    canDelete: canEdit,
-    canModerate: permissions.canManage,
-    viewerPersonId: personId,
+    ...(await presentPost(ctx, personId, row, canManage)),
     unreadCount: (
-      await ctx.db
-        .query('notifications')
-        .withIndex('by_person_read', q =>
-          q.eq('personId', personId).eq('read', false)
-        )
-        .collect()
-    ).filter(notification => notification.postId === row._id).length,
+      await unreadPostNotifications(ctx, personId, row._id).collect()
+    ).length,
     attachments: await attachments(ctx, { postId: row._id }),
     replyCount: (
       await ctx.db
@@ -97,6 +117,42 @@ export async function present(
     ).length,
   };
 }
+
+const FEED_UNREAD_PREVIEW_LIMIT = 20;
+
+export async function readMixedGroupPostDetails(
+  ctx: QueryCtx,
+  personId: Id<'persons'>,
+  postId: Id<'posts'>
+) {
+  const [{ replyCount, replyCountIsLowerBound }, unread, files] =
+    await Promise.all([
+      readFeedReplyPreview(ctx, postId),
+      unreadPostNotifications(ctx, personId, postId).take(
+        FEED_UNREAD_PREVIEW_LIMIT + 1
+      ),
+      attachments(ctx, { postId }, MAX_ATTACHMENTS),
+    ]);
+  return {
+    replyCount,
+    replyCountIsLowerBound,
+    unreadCount: Math.min(unread.length, FEED_UNREAD_PREVIEW_LIMIT),
+    unreadCountIsLowerBound: unread.length > FEED_UNREAD_PREVIEW_LIMIT,
+    attachments: files,
+  };
+}
+
+export async function presentMixedGroupFeedPost(
+  ctx: QueryCtx,
+  personId: Id<'persons'>,
+  canManage: boolean,
+  stored: Doc<'posts'>,
+  details: Awaited<ReturnType<typeof readMixedGroupPostDetails>>
+) {
+  const row = groupPost(stored);
+  return { ...(await presentPost(ctx, personId, row, canManage)), ...details };
+}
+
 export async function get(
   ctx: ReadCtx,
   personId: Id<'persons'>,

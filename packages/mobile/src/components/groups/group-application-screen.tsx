@@ -15,7 +15,7 @@ import {
 } from '@/hooks/use-group-applications';
 import { GroupApplicationQuestions } from './group-application-questions';
 export class GroupApplicationBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; inline?: boolean },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -23,14 +23,18 @@ export class GroupApplicationBoundary extends Component<
     return { failed: true };
   }
   render() {
-    return this.state.failed ? (
-      <DetailScreenTemplate title='Group applications'>
-        <Text accessibilityRole='alert'>
-          Applications unavailable. You may not have access.
-        </Text>
-      </DetailScreenTemplate>
+    if (!this.state.failed) return this.props.children;
+    const message = (
+      <Text accessibilityRole='alert'>
+        Applications unavailable. You may not have access.
+      </Text>
+    );
+    return this.props.inline ? (
+      message
     ) : (
-      this.props.children
+      <DetailScreenTemplate title='Group applications'>
+        {message}
+      </DetailScreenTemplate>
     );
   }
 }

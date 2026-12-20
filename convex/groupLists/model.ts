@@ -1,3 +1,4 @@
+import { removeToolPin } from '../contentFeed/toolPins';
 import { publicPage } from '../lib/pagination';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -602,6 +603,7 @@ export async function purge(ctx: MutationCtx, toolId: Id<'groupTools'>) {
     .withIndex('by_toolId', q => q.eq('toolId', toolId))
     .unique();
   if (state) await ctx.db.delete(state._id);
+  await removeToolPin(ctx, toolId);
   await ctx.db.delete(toolId);
 }
 export async function cleanupPerson(ctx: MutationCtx, personId: Id<'persons'>) {

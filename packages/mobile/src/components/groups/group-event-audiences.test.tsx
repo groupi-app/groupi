@@ -21,16 +21,20 @@ const renderer = require(
   })
 ) as { create: (element: ReactNode) => Mounted };
 const external = vi.hoisted(() => ({
+  canCreateGroupEvent: false,
   canManage: true,
   friends: false,
   audiences: [] as Record<string, unknown>[],
   groups: [] as Record<string, unknown>[],
   events: [] as Record<string, unknown>[],
+  owned: [] as Record<string, unknown>[],
   loading: false,
   error: false,
   watches: vi.fn(),
   mutation: vi.fn(),
   push: vi.fn(),
+  menu: vi.fn(),
+  confirm: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
 vi.unmock('react');
@@ -43,6 +47,13 @@ vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
 }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: external.menu }),
+}));
+vi.mock('../ui/confirm-dialog', () => ({
+  showConfirmDialog: external.confirm,
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
 vi.mock('expo-router', () => ({
   router: { push: external.push, back: vi.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({ groupId: 'group-123', eventId: 'event-123' }),
@@ -65,6 +76,8 @@ vi.mock('../../lib/convex', () => ({
         localQueryResult: () => {
           if (external.error) throw new Error('Private denied reason');
           if (external.loading) return undefined;
+          if (name.endsWith(':getCreationContext'))
+            return { canCreate: external.canCreateGroupEvent };
           return name.endsWith(':getEventAudiences')
             ? {
                 eventId: 'event-123',
@@ -72,15 +85,21 @@ vi.mock('../../lib/convex', () => ({
                 canManageEvent: external.canManage,
                 groups: external.audiences,
               }
-            : name.endsWith(':listGroupSharedEvents')
-              ? { page: external.events, isDone: false, continueCursor: 'next' }
-              : name.endsWith(':listGroups')
+            : name.endsWith(':listOwnedGroupEvents')
+              ? { page: external.owned, isDone: true, continueCursor: '' }
+              : name.endsWith(':listGroupSharedEvents')
                 ? {
-                    page: external.groups,
+                    page: external.events,
                     isDone: false,
                     continueCursor: 'next',
                   }
-                : undefined;
+                : name.endsWith(':listGroups')
+                  ? {
+                      page: external.groups,
+                      isDone: false,
+                      continueCursor: 'next',
+                    }
+                  : undefined;
         },
         onUpdate: (listener: () => void) => {
           external.subscribers.add(listener);
@@ -140,6 +159,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
       { _id: 'group-456', name: 'Onboarding needed', canShareEvents: false },
     ];
     external.events = [];
+    external.owned = [];
     external.loading = false;
     external.error = false;
     external.mutation.mockResolvedValue({ shared: true });
@@ -250,7 +270,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
     });
     expect(texts(m!)).toContain('Date not yet chosen');
     expect(texts(m!)).toContain('Riverside park');
-    await press(m!, 'View logistics for Park picnic');
+    await press(m!, 'Open Park picnic');
     expect(external.push).toHaveBeenCalledWith('/event/event-123/preview');
     expect(external.mutation).not.toHaveBeenCalled();
     expect(
@@ -267,8 +287,12 @@ describe('native Group Event audiences via production SDK and provider', () => {
       { groupId: 'group-123', paginationOpts: { cursor: 'next', numItems: 10 } }
     );
     expect(
-      external.watches.mock.calls.every(
-        ([name]) => name === 'groupEventAudiences/queries:listGroupSharedEvents'
+      external.watches.mock.calls.every(([name]) =>
+        [
+          'groupEventAudiences/queries:listGroupSharedEvents',
+          'groupEvents/discovery:listOwnedGroupEvents',
+          'groupEvents/queries:getCreationContext',
+        ].includes(name)
       )
     ).toBe(true);
     await act(async () => m!.unmount());
@@ -279,15 +303,27 @@ describe('native Group Event audiences via production SDK and provider', () => {
     await act(async () => {
       m = renderer.create(screen(GroupSharedEventsScreen));
     });
-    await press(m!, 'Withdraw Group audience for Park picnic');
+    await press(m!, 'Options for Park picnic');
+    const option = external.menu.mock.calls[0][0].options[0];
+    expect(option.label).toBe('Stop sharing');
+    option.onPress();
+    expect(external.mutation).not.toHaveBeenCalled();
+    const confirmation = external.confirm.mock.calls[0][0];
+    expect(confirmation).toMatchObject({
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Stop sharing',
+      message: expect.stringContaining('existing RSVPs'),
+    });
+    await act(async () => confirmation.onConfirm());
     expect(external.mutation).toHaveBeenCalledWith(
       'groupEventAudiences/mutations:withdrawGroupEventAudience',
       { eventId: 'event-123', groupId: 'group-123' }
     );
     external.events = [];
+    external.owned = [];
     await notify();
-    expect(control(m!, 'View logistics for Park picnic')).toBeUndefined();
-    expect(texts(m!)).toContain('No shared Events on this page.');
+    expect(control(m!, 'Open Park picnic')).toBeUndefined();
+    expect(texts(m!)).toContain('No upcoming shared events.');
     await act(async () => m!.unmount());
   });
   it('recovers denied current onboarding/access through a mounted boundary without leaking cached logistics', async () => {
@@ -303,7 +339,7 @@ describe('native Group Event audiences via production SDK and provider', () => {
     external.error = false;
     external.events = [{ event, canWithdraw: false }];
     await press(m!, 'Retry shared Event access');
-    expect(control(m!, 'View logistics for Park picnic')).toBeDefined();
+    expect(control(m!, 'Open Park picnic')).toBeDefined();
     await act(async () => m!.unmount());
   });
   it('removes cached logistics immediately when the current Group read grant is lost', async () => {
@@ -312,10 +348,10 @@ describe('native Group Event audiences via production SDK and provider', () => {
     await act(async () => {
       m = renderer.create(screen(GroupSharedEventsScreen));
     });
-    expect(control(m!, 'View logistics for Park picnic')).toBeDefined();
+    expect(control(m!, 'Open Park picnic')).toBeDefined();
     external.error = true;
     await notify();
-    expect(control(m!, 'View logistics for Park picnic')).toBeUndefined();
+    expect(control(m!, 'Open Park picnic')).toBeUndefined();
     expect(texts(m!)).toContain(
       'Shared Events unavailable. Your access may have changed.'
     );
@@ -353,8 +389,40 @@ describe('native Group Event audiences via production SDK and provider', () => {
     expect(control(m!, 'Next Group shared Events page')).toBeUndefined();
     external.loading = false;
     await notify();
-    expect(texts(m!)).toContain('No shared Events on this page.');
+    expect(texts(m!)).toContain('No upcoming shared events.');
     expect(control(m!, 'Next Group shared Events page')).toBeDefined();
     await act(async () => m!.unmount());
   });
+});
+
+it('opens owned Group Events without offering Stop sharing', async () => {
+  external.owned = [
+    {
+      event: { ...event, _id: 'owned-event', title: 'Group gathering' },
+      entryAction: 'JOIN',
+    },
+  ];
+  external.events = [];
+  let m: Mounted;
+  await act(async () => {
+    m = renderer.create(screen(GroupSharedEventsScreen));
+  });
+  await press(m!, 'Open Group gathering');
+  expect(external.push).toHaveBeenCalledWith('/event/owned-event/preview');
+  expect(control(m!, 'Options for Group gathering')).toBeUndefined();
+  expect(external.mutation).not.toHaveBeenCalled();
+  await act(async () => m!.unmount());
+});
+
+it('opens the existing standard creation route for a Group-only creator from Upcoming events', async () => {
+  external.canCreateGroupEvent = true;
+  let m: Mounted;
+  await act(async () => {
+    m = renderer.create(screen(GroupSharedEventsScreen));
+  });
+  await press(m!, 'Create event');
+  expect(external.push).toHaveBeenCalledWith('/groups/group-123/create-event');
+  expect(external.mutation).not.toHaveBeenCalled();
+  await act(async () => m!.unmount());
+  external.canCreateGroupEvent = false;
 });

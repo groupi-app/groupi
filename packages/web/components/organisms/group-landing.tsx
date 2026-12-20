@@ -2,17 +2,27 @@
 import { GroupDiscordRetiredStatus } from './group-discord-settings';
 
 import Link from 'next/link';
+import { useSyncExternalStore } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/molecules/empty-state';
 import { useConvexAuth } from 'convex/react';
 import { Id } from '@/convex/_generated/dataModel';
 import { useGroupLanding } from '@/hooks/convex/use-groups';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { GroupApplications } from './group-applications';
 import { GroupLandingInvitation } from './group-landing-invitation';
 import { Button } from '@/components/ui/button';
 
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
 export function GroupLanding({ groupId }: { groupId: Id<'groups'> }) {
+  const hash = useSyncExternalStore(
+    subscribeToHash,
+    () => window.location.hash,
+    () => ''
+  );
   const group = useGroupLanding(groupId);
   const { isAuthenticated, isLoading } = useConvexAuth();
   if (group === undefined)
@@ -29,17 +39,21 @@ export function GroupLanding({ groupId }: { groupId: Id<'groups'> }) {
   if (group === null)
     return (
       <div role='alert' className='mx-auto max-w-xl px-4 py-8'>
-        <EmptyState message='This Group is unavailable.' />
+        <EmptyState
+          message='This Group is unavailable.'
+          action={
+            <Button variant='outline' asChild>
+              <Link href='/groups'>Your groups</Link>
+            </Button>
+          }
+        />
         <GroupDiscordRetiredStatus groupId={groupId} />
       </div>
     );
-  const returnPath = `/g/${group.groupId}`;
+  const returnPath = `/g/${group.groupId}${hash}`;
   return (
     <main className='mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16'>
       <header className='flex min-w-0 flex-col gap-5 border-b border-border pb-8'>
-        <p className='text-sm font-medium text-muted-foreground'>
-          Unlisted Group
-        </p>
         <Avatar className='size-20 self-start'>
           <AvatarImage src={group.image ?? undefined} alt='' />
           <AvatarFallback>{group.name.slice(0, 1)}</AvatarFallback>
@@ -55,10 +69,10 @@ export function GroupLanding({ groupId }: { groupId: Id<'groups'> }) {
       </header>
       {!isLoading &&
         (isAuthenticated ? (
-          <>
-            <GroupLandingInvitation groupId={group.groupId} />
-            <GroupApplications groupId={group.groupId} />
-          </>
+          <GroupLandingInvitation
+            groupId={group.groupId}
+            showApplicationHistory={hash === '#group-applications'}
+          />
         ) : (
           <Button className='self-start' asChild>
             <Link href={`/sign-in?redirect=${encodeURIComponent(returnPath)}`}>

@@ -1,6 +1,9 @@
 'use node';
 
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
+import { captureDelivery } from '../deliveryCapture/adapter';
 import { internalAction } from '../_generated/server';
+import { internal } from '../_generated/api';
 import { v } from 'convex/values';
 import { Resend } from 'resend';
 
@@ -193,7 +196,7 @@ export const sendInviteEmails = internalAction({
     ),
   },
   returns: v.object({ emailsSent: v.number(), emailsFailed: v.number() }),
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
     const {
       eventTitle,
       eventDescription,
@@ -212,7 +215,7 @@ export const sendInviteEmails = internalAction({
       emailsFailed: 0,
     };
 
-    if (!resendClient) {
+    if (!deliveryCaptureConfig() && !resendClient) {
       console.error('Resend client not configured - RESEND_API_KEY missing');
       results.emailsFailed = invites.length;
       return results;
@@ -235,7 +238,18 @@ export const sendInviteEmails = internalAction({
 
       const subject = `You're invited to ${eventTitle}`;
 
+      const captured = await captureDelivery(ctx, {
+        channel: 'email',
+        recipient: invite.email,
+        message: JSON.stringify({ subject, html }),
+      });
+      if (captured !== null) {
+        if (captured) results.emailsSent++;
+        else results.emailsFailed++;
+        continue;
+      }
       try {
+        if (!resendClient) throw new Error('Sender unavailable');
         const result = await resendClient.emails.send({
           from: fromEmail,
           to: invite.email,
@@ -263,5 +277,65 @@ export const sendInviteEmails = internalAction({
     }
 
     return results;
+  },
+});
+
+export const sendGroupGuestInvite = internalAction({
+  args: { inviteId: v.id('groupEventGuestInvites') },
+  returns: v.null(),
+  handler: async (ctx, { inviteId }) => {
+    const invite = await ctx.runMutation(
+      internal.invites.groupGuestManagement.claimDelivery,
+      { inviteId }
+    );
+    if (!invite) return null;
+    let delivered = false;
+    const apiKey = process.env.RESEND_API_KEY;
+    if ((deliveryCaptureConfig() || apiKey) && process.env.SITE_URL) {
+      try {
+        const destination = new URL(
+          '/invite/' + encodeURIComponent(invite.token),
+          process.env.SITE_URL
+        );
+        destination.searchParams.set('kind', 'group-guest');
+        const message = JSON.stringify({
+          from: process.env.RESEND_FROM_EMAIL || 'Groupi <invites@groupi.gg>',
+          to: invite.email,
+          subject: 'You have a Groupi invitation',
+          text:
+            'Open your invitation and verify this email address to see Event details. ' +
+            'If you were not expecting an invitation, you can ignore this message.\n\n' +
+            destination.href,
+        });
+        delivered =
+          (await captureDelivery(ctx, {
+            channel: 'email',
+            recipient: invite.email,
+            message,
+          })) ??
+          (
+            await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + apiKey,
+                'Content-Type': 'application/json',
+                'Idempotency-Key': 'group-event-guest/' + inviteId,
+              },
+              body: message,
+            })
+          ).ok;
+      } catch {
+        // The same provider key is reused for a manager-initiated retry.
+      }
+    }
+    await ctx.runMutation(
+      internal.invites.groupGuestManagement.finishDelivery,
+      {
+        inviteId,
+        attempt: invite.attempt,
+        delivered,
+      }
+    );
+    return null;
   },
 });

@@ -60,7 +60,13 @@ const failure = (error: unknown) =>
   error instanceof Error
     ? error.message
     : 'Operation failed. Inspect current state before repeating.';
-export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
+export function GroupForms({
+  groupId,
+  settings = false,
+}: {
+  groupId: ContentOwnerId;
+  settings?: boolean;
+}) {
   const base = useContentBase(groupId);
   const group = useGroup(groupId);
   const policy = useFormPolicy({ groupId });
@@ -77,19 +83,24 @@ export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
       : 'skip'
   );
   if (!group || !policy) return <p role='status'>Loading forms…</p>;
+  const Policy = settings ? 'section' : 'details';
   return (
-    <ContentPage>
-      <h1 className='font-heading text-2xl font-bold'>
-        {base.startsWith('/event/') ? 'Event forms' : 'Group forms'}
-      </h1>
+    <ContentPage embedded={settings}>
+      {!settings && (
+        <h1 className='font-heading text-2xl font-bold'>
+          {base.startsWith('/event/') ? 'Event forms' : 'Group forms'}
+        </h1>
+      )}
       {policy.canConfigure && (
-        <details
+        <Policy
           className='space-y-3 text-sm'
           aria-label='Form availability policy'
         >
-          <summary className='min-h-10 cursor-pointer py-2 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring'>
-            Settings
-          </summary>
+          {!settings && (
+            <summary className='min-h-10 cursor-pointer py-2 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring'>
+              Settings
+            </summary>
+          )}
           <Button
             onClick={async () => {
               try {
@@ -125,7 +136,7 @@ export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
             <option value='MANAGERS'>Owners and moderators</option>
             <option value='MEMBERS'>Any eligible member</option>
           </select>
-        </details>
+        </Policy>
       )}
       {!canAccess ? (
         <p>Complete required onboarding to use forms.</p>
@@ -164,6 +175,15 @@ export function GroupForms({ groupId }: { groupId: ContentOwnerId }) {
               >
                 {policy.enabled ? form.title : `Manage ${form.title}`}
               </Link>
+              {settings && canManage && policy.enabled && (
+                <Link
+                  aria-label={`Manage ${form.title}`}
+                  className='block text-primary underline'
+                  href={`${base}/forms/${form._id}/settings`}
+                >
+                  Manage
+                </Link>
+              )}
               {form.description && <p>{form.description}</p>}
               <p>
                 {form.resultsVisibility === 'MEMBERS'
@@ -410,13 +430,16 @@ function FormEditor({
 export function GroupFormInteraction({
   groupId,
   toolId,
+  embedded = false,
 }: {
   groupId: ContentOwnerId;
   toolId: Id<'groupTools'>;
+  embedded?: boolean;
 }) {
   const form = useForm({ toolId });
   const [feedback, setFeedback] = useState({ toolId, message: '' });
-  if (!form) return <p role='status'>Loading form…</p>;
+  if (form === undefined) return <p role='status'>Loading form…</p>;
+  if (!form) return <p role='alert'>Form unavailable.</p>;
   if ((form.groupId ?? form.eventId) !== groupId)
     return <p role='alert'>Form unavailable in this context.</p>;
   return (
@@ -424,6 +447,7 @@ export function GroupFormInteraction({
       key={`${form._id}:${form.version}:${form.responseRevision}`}
       form={form}
       groupId={groupId}
+      embedded={embedded}
       message={feedback.toolId === toolId ? feedback.message : ''}
       onMessage={message => setFeedback({ toolId, message })}
     />
@@ -432,11 +456,13 @@ export function GroupFormInteraction({
 function FormInteraction({
   form,
   groupId,
+  embedded,
   message,
   onMessage: setMessage,
 }: {
   form: NonNullable<ReturnType<typeof useForm>>;
   groupId: ContentOwnerId;
+  embedded: boolean;
   message: string;
   onMessage: (message: string) => void;
 }) {
@@ -446,12 +472,15 @@ function FormInteraction({
   const [busy, setBusy] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const actionAnchor = useRef<HTMLDivElement>(null);
+  const Tag = embedded ? 'div' : 'main';
   return (
-    <main className={formSurface}>
+    <Tag className={embedded ? 'space-y-3' : formSurface}>
       <header className='flex min-w-0 items-start justify-between gap-2'>
-        <h1 className='min-w-0 flex-1 font-heading text-lg font-semibold leading-snug'>
-          {form.title}
-        </h1>
+        {!embedded && (
+          <h1 className='min-w-0 flex-1 font-heading text-lg font-semibold leading-snug'>
+            {form.title}
+          </h1>
+        )}
         {(form.savedVersion !== null || form.canManage) && (
           <FormActions
             anchor={actionAnchor}
@@ -463,7 +492,7 @@ function FormInteraction({
           />
         )}
       </header>
-      {form.description && (
+      {!embedded && form.description && (
         <p className='text-sm leading-relaxed'>{form.description}</p>
       )}
       <p className='text-xs text-muted-foreground'>
@@ -527,7 +556,7 @@ function FormInteraction({
           </DialogContent>
         </Dialog>
       )}
-    </main>
+    </Tag>
   );
 }
 /** The same action inventory drives desktop dropdown/context menu and mobile drawer. */

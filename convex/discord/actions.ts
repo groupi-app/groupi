@@ -1,5 +1,7 @@
 'use node';
 
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
+import { captureDelivery } from '../deliveryCapture/adapter';
 import { action, internalAction } from '../_generated/server';
 import { v } from 'convex/values';
 import { fetchDiscordUserApi } from './userApi';
@@ -143,7 +145,7 @@ export const createDiscordEvent = internalAction({
   },
   handler: async (ctx, { guildId, eventId }) => {
     const botToken = process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
+    if (!deliveryCaptureConfig() && !botToken) {
       console.error('[Discord] DISCORD_BOT_TOKEN not configured');
       return;
     }
@@ -153,6 +155,7 @@ export const createDiscordEvent = internalAction({
       eventId,
     });
 
+    if (event?.category === 'GROUP') return;
     if (!event || !event.chosenDateTime) {
       console.error('[Discord] Event not found or no chosen date:', eventId);
       return;
@@ -176,17 +179,28 @@ export const createDiscordEvent = internalAction({
       },
     };
 
-    const res = await fetch(
-      `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }
-    );
+    const captured = await captureDelivery(ctx, {
+      channel: 'discord',
+      recipient: guildId,
+      message: JSON.stringify({ operation: 'createEvent', ...body }),
+    });
+    const res =
+      captured !== null
+        ? Response.json(
+            { id: String(Date.now()) },
+            { status: captured ? 200 : 503 }
+          )
+        : await fetch(
+            `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bot ${botToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(body),
+            }
+          );
 
     if (!res.ok) {
       const text = await res.text();
@@ -239,7 +253,7 @@ export const updateDiscordEvent = internalAction({
   },
   handler: async (ctx, { guildId, discordEventId, eventId }) => {
     const botToken = process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
+    if (!deliveryCaptureConfig() && !botToken) {
       console.error('[Discord] DISCORD_BOT_TOKEN not configured');
       return;
     }
@@ -248,6 +262,7 @@ export const updateDiscordEvent = internalAction({
       eventId,
     });
 
+    if (event?.category === 'GROUP') return;
     if (!event) {
       console.error('[Discord] Event not found:', eventId);
       return;
@@ -269,17 +284,29 @@ export const updateDiscordEvent = internalAction({
         : new Date(event.chosenDateTime + 2 * 60 * 60 * 1000).toISOString();
     }
 
-    const res = await fetch(
-      `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events/${discordEventId}`,
-      {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }
-    );
+    const captured = await captureDelivery(ctx, {
+      channel: 'discord',
+      recipient: guildId,
+      message: JSON.stringify({
+        operation: 'updateEvent',
+        discordEventId,
+        ...body,
+      }),
+    });
+    const res =
+      captured !== null
+        ? new Response(null, { status: captured ? 204 : 503 })
+        : await fetch(
+            `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events/${discordEventId}`,
+            {
+              method: 'PATCH',
+              headers: {
+                Authorization: `Bot ${botToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(body),
+            }
+          );
 
     if (!res.ok) {
       const text = await res.text();
@@ -309,20 +336,28 @@ export const deleteDiscordEvent = internalAction({
   },
   handler: async (ctx, { guildId, discordEventId, eventId }) => {
     const botToken = process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
+    if (!deliveryCaptureConfig() && !botToken) {
       console.error('[Discord] DISCORD_BOT_TOKEN not configured');
       return;
     }
 
-    const res = await fetch(
-      `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events/${discordEventId}`,
-      {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-        },
-      }
-    );
+    const captured = await captureDelivery(ctx, {
+      channel: 'discord',
+      recipient: guildId,
+      message: JSON.stringify({ operation: 'deleteEvent', discordEventId }),
+    });
+    const res =
+      captured !== null
+        ? new Response(null, { status: captured ? 204 : 503 })
+        : await fetch(
+            `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events/${discordEventId}`,
+            {
+              method: 'DELETE',
+              headers: {
+                Authorization: `Bot ${botToken}`,
+              },
+            }
+          );
 
     if (!res.ok && res.status !== 404) {
       const text = await res.text();

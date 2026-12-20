@@ -1,5 +1,7 @@
 'use node';
 
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
+import { captureDelivery } from '../deliveryCapture/adapter';
 import { makeFunctionReference } from 'convex/server';
 import { v } from 'convex/values';
 import {
@@ -38,6 +40,7 @@ type DeliveryJob = {
     | 'eventApplications'
     | 'eventApplication';
   groupId?: Id<'groups'>;
+  openGroupDetail?: boolean;
   eventId?: Id<'events'>;
   postId?: Id<'posts'>;
   notificationId: Id<'notifications'>;
@@ -120,6 +123,7 @@ function makeMessage(job: DeliveryJob): ExpoPushMessage {
     data: {
       destination: job.destination,
       ...(job.groupId ? { groupId: job.groupId } : {}),
+      ...(job.openGroupDetail ? { openGroupDetail: true } : {}),
       ...(job.eventId ? { eventId: job.eventId } : {}),
       ...(job.postId ? { postId: job.postId } : {}),
       notificationId: job.notificationId,
@@ -202,7 +206,7 @@ export const sendPushNotifications = internalAction({
       deliveryIds: claimedIds,
       purpose: 'send',
     });
-    const expo = createExpoClient();
+    const expo = deliveryCaptureConfig() ? null : createExpoClient();
     const updates = cancelledUpdates(resolved.cancelled, 'SENDING');
     const validJobs: DeliveryJob[] = [];
     let sent = 0;
@@ -235,9 +239,31 @@ export const sendPushNotifications = internalAction({
         offset + Expo.pushNotificationChunkSizeLimit
       );
       try {
-        const tickets = await expo.sendPushNotificationsAsync(
-          chunk.map(makeMessage)
-        );
+        const tickets: ExpoPushTicket[] = expo
+          ? await expo.sendPushNotificationsAsync(chunk.map(makeMessage))
+          : await Promise.all(
+              chunk.map(async (job): Promise<ExpoPushTicket> => {
+                // A disposable run can exercise the real retry queue against one synthetic token.
+                const fail =
+                  job.attempts === 1 &&
+                  job.token === process.env.GROUPI_TEST_PUSH_FAIL_FIRST_TOKEN;
+                const captured = await captureDelivery(ctx, {
+                  channel: 'push',
+                  recipient: job.token,
+                  message: JSON.stringify(makeMessage(job)),
+                  fail,
+                });
+                if (captured === null)
+                  throw new Error('Delivery capture unavailable');
+                return captured
+                  ? { status: 'ok', id: job.deliveryId }
+                  : {
+                      status: 'error',
+                      message: 'Simulated transient error',
+                      details: { error: 'MessageRateExceeded' },
+                    };
+              })
+            );
         for (let index = 0; index < tickets.length; index += 1) {
           const job = chunk[index];
           const ticket: ExpoPushTicket | undefined = tickets[index];
@@ -307,7 +333,7 @@ export const checkPushReceipts = internalAction({
       deliveryIds,
       purpose: 'receipt',
     });
-    const expo = createExpoClient();
+    const expo = deliveryCaptureConfig() ? null : createExpoClient();
     const updates = cancelledUpdates(resolved.cancelled, 'TICKET_OK');
     const pendingIds: Id<'pushDeliveries'>[] = [];
     const retryIds: Id<'pushDeliveries'>[] = [];
@@ -324,9 +350,12 @@ export const checkPushReceipts = internalAction({
         offset + Expo.pushNotificationReceiptChunkSizeLimit
       );
       try {
-        const receiptMap = await expo.getPushNotificationReceiptsAsync(
-          chunk.flatMap(job => (job.ticketId ? [job.ticketId] : []))
+        const ticketIds = chunk.flatMap(job =>
+          job.ticketId ? [job.ticketId] : []
         );
+        const receiptMap: Record<string, ExpoPushReceipt> = expo
+          ? await expo.getPushNotificationReceiptsAsync(ticketIds)
+          : Object.fromEntries(ticketIds.map(id => [id, { status: 'ok' }]));
 
         for (const job of chunk) {
           if (!job.ticketId) continue;

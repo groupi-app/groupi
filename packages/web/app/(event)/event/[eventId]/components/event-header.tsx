@@ -8,6 +8,7 @@ import React, {
   useMemo,
 } from 'react';
 import { Globe } from 'lucide-react';
+import { getEventDirectionsUrl } from '@groupi/shared/utils';
 import { Icons } from '@/components/icons';
 import { StickerIcon } from '@/components/atoms';
 import {
@@ -16,6 +17,10 @@ import {
 } from '@/components/templates/event-header-layout';
 import Link from 'next/link';
 import { EventRSVP } from './event-rsvp';
+import {
+  GroupEventOrganizerRemoval,
+  GroupEventAssociation,
+} from '@/features/group-events';
 import { LeaveEventDialog } from './leaveEventDialog';
 import { ReportDialog } from '@/components/report-dialog';
 import { Button } from '@/components/ui/button';
@@ -87,7 +92,9 @@ export function EventHeader({ data }: EventHeaderProps) {
   const markEventNotificationsAsRead = useMarkEventNotificationsAsRead();
 
   // Muting state (with optimistic updates)
-  const { isMuted, setOptimisticMuted } = useIsEventMuted(eventIdTyped);
+  const { isMuted, setOptimisticMuted } = useIsEventMuted(
+    data.userMembership ? eventIdTyped : undefined
+  );
   const toggleMute = useToggleEventMute();
 
   const handleToggleMute = useCallback(async () => {
@@ -163,6 +170,7 @@ export function EventHeader({ data }: EventHeaderProps) {
 
   // Extract data from props (guaranteed to be present)
   const { event, userMembership } = data;
+  const userRole = data.effectiveRole ?? userMembership?.role;
 
   // Calculate correct object-position that centers the focal point
   const coverObjectPosition = useMemo(() => {
@@ -191,6 +199,11 @@ export function EventHeader({ data }: EventHeaderProps) {
     description,
     visibility,
   } = event;
+
+  const directionsUrl = getEventDirectionsUrl(
+    location,
+    event.locationPlace?.placeId
+  );
 
   const visibilityLabel =
     visibility === 'FRIENDS'
@@ -251,25 +264,41 @@ export function EventHeader({ data }: EventHeaderProps) {
       : null;
 
   const menuItems =
-    userMembership.role === 'ORGANIZER' ? (
+    userRole === 'ORGANIZER' ? (
       <>
-        <Button
-          variant='ghost'
-          className='w-full justify-start'
-          onClick={handleToggleMute}
-        >
-          {isMuted ? (
-            <>
-              <Icons.bell className='size-4 mr-2' />
-              Unmute Event
-            </>
-          ) : (
-            <>
-              <Icons.bellOff className='size-4 mr-2' />
-              Mute Event
-            </>
-          )}
-        </Button>
+        {userMembership && (
+          <Button
+            variant='ghost'
+            className='w-full justify-start'
+            onClick={handleToggleMute}
+          >
+            {isMuted ? (
+              <>
+                <Icons.bell className='size-4 mr-2' />
+                Unmute Event
+              </>
+            ) : (
+              <>
+                <Icons.bellOff className='size-4 mr-2' />
+                Mute Event
+              </>
+            )}
+          </Button>
+        )}
+        {event.category === 'GROUP' && (
+          <GroupEventOrganizerRemoval eventId={eventIdTyped} />
+        )}
+        {event.category === 'GROUP' && userMembership && (
+          <Button
+            variant='destructive-ghost'
+            onClick={() => {
+              setDrawerOpen(false);
+              setLeaveDialogOpen(true);
+            }}
+          >
+            Leave Event
+          </Button>
+        )}
         <Link href={`/event/${eventId}/settings`}>
           <Button
             variant='ghost'
@@ -283,23 +312,25 @@ export function EventHeader({ data }: EventHeaderProps) {
       </>
     ) : (
       <>
-        <Button
-          variant='ghost'
-          className='w-full justify-start'
-          onClick={handleToggleMute}
-        >
-          {isMuted ? (
-            <>
-              <Icons.bell className='size-4 mr-2' />
-              Unmute Event
-            </>
-          ) : (
-            <>
-              <Icons.bellOff className='size-4 mr-2' />
-              Mute Event
-            </>
-          )}
-        </Button>
+        {userMembership && (
+          <Button
+            variant='ghost'
+            className='w-full justify-start'
+            onClick={handleToggleMute}
+          >
+            {isMuted ? (
+              <>
+                <Icons.bell className='size-4 mr-2' />
+                Unmute Event
+              </>
+            ) : (
+              <>
+                <Icons.bellOff className='size-4 mr-2' />
+                Mute Event
+              </>
+            )}
+          </Button>
+        )}
         <Button
           asChild
           variant='ghost'
@@ -377,6 +408,7 @@ export function EventHeader({ data }: EventHeaderProps) {
               <Button
                 variant='ghost'
                 size='icon'
+                aria-label='Event actions'
                 className='size-12 hover:bg-accent/80 transition-all rounded-md'
                 onClick={handleMoreClick}
                 onContextMenu={handleContextMenu}
@@ -412,30 +444,48 @@ export function EventHeader({ data }: EventHeaderProps) {
             </>
           ) : (
             <DropdownMenu>
-              <DropdownMenuTrigger className='size-12 hover:bg-accent/80 transition-all rounded-md flex items-center justify-center'>
+              <DropdownMenuTrigger
+                aria-label='Event actions'
+                className='size-12 hover:bg-accent/80 transition-all rounded-md flex items-center justify-center'
+              >
                 <Icons.more className='size-8' />
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end'>
-                <DropdownMenuItem
-                  className='cursor-pointer'
-                  onClick={handleToggleMute}
-                >
-                  <div className='flex items-center gap-1'>
-                    {isMuted ? (
+                {userMembership && (
+                  <DropdownMenuItem
+                    className='cursor-pointer'
+                    onClick={handleToggleMute}
+                  >
+                    <div className='flex items-center gap-1'>
+                      {isMuted ? (
+                        <>
+                          <Icons.bell className='size-4' />
+                          <span>Unmute Event</span>
+                        </>
+                      ) : (
+                        <>
+                          <Icons.bellOff className='size-4' />
+                          <span>Mute Event</span>
+                        </>
+                      )}
+                    </div>
+                  </DropdownMenuItem>
+                )}
+                {userRole === 'ORGANIZER' ? (
+                  <>
+                    {event.category === 'GROUP' && (
                       <>
-                        <Icons.bell className='size-4' />
-                        <span>Unmute Event</span>
-                      </>
-                    ) : (
-                      <>
-                        <Icons.bellOff className='size-4' />
-                        <span>Mute Event</span>
+                        <GroupEventOrganizerRemoval eventId={eventIdTyped} />
+                        {userMembership && (
+                          <DropdownMenuItem
+                            variant='destructive'
+                            onClick={() => setLeaveDialogOpen(true)}
+                          >
+                            Leave Event
+                          </DropdownMenuItem>
+                        )}
                       </>
                     )}
-                  </div>
-                </DropdownMenuItem>
-                {userMembership.role === 'ORGANIZER' ? (
-                  <>
                     <Link href={`/event/${eventId}/settings`}>
                       <DropdownMenuItem className='cursor-pointer'>
                         <div className='flex items-center gap-1'>
@@ -480,12 +530,31 @@ export function EventHeader({ data }: EventHeaderProps) {
         }
         metadata={
           <>
+            {event.category === 'GROUP' && (
+              <GroupEventAssociation eventId={eventIdTyped} />
+            )}
             {location && (
               <div className='flex items-center gap-2.5'>
                 <StickerIcon icon={Icons.location} size='sm' color='success' />
-                <span data-test='event-location' className='font-semibold'>
-                  {location}
-                </span>
+                {directionsUrl ? (
+                  <a
+                    data-test='event-location'
+                    href={directionsUrl}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    aria-label={`Get directions to ${location}`}
+                    className='min-w-0 break-words font-semibold text-primary underline underline-offset-4'
+                  >
+                    {location}
+                  </a>
+                ) : (
+                  <span
+                    data-test='event-location'
+                    className='min-w-0 break-words font-semibold'
+                  >
+                    {location}
+                  </span>
+                )}
               </div>
             )}
             {eventDateStr != null ? (
@@ -495,7 +564,7 @@ export function EventHeader({ data }: EventHeaderProps) {
                   {eventDateStr}
                 </span>
               </div>
-            ) : userMembership.role === 'ORGANIZER' ? (
+            ) : userRole === 'ORGANIZER' ? (
               <Link href={`/event/${eventId}/date-select`}>
                 <Button className='flex items-center gap-2.5 px-4 py-2.5 h-auto text-base font-semibold rounded-card border-[3px]'>
                   <Icons.date className='size-5' />
@@ -527,15 +596,26 @@ export function EventHeader({ data }: EventHeaderProps) {
           </>
         }
         description={
-          description && <p data-test='event-description'>{description}</p>
+          description && (
+            <p
+              className='whitespace-pre-wrap break-words'
+              data-test='event-description'
+            >
+              {description}
+            </p>
+          )
         }
-        rsvp={<EventRSVP eventId={eventIdTyped} />}
+        rsvp={userMembership ? <EventRSVP eventId={eventIdTyped} /> : null}
       />
-      {userMembership.role !== 'ORGANIZER' && (
-        <Dialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
-          <LeaveEventDialog eventId={eventIdTyped} />
-        </Dialog>
-      )}
+      {userMembership &&
+        (event.category === 'GROUP' || userRole !== 'ORGANIZER') && (
+          <Dialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
+            <LeaveEventDialog
+              eventId={eventIdTyped}
+              isGroupEvent={event.category === 'GROUP'}
+            />
+          </Dialog>
+        )}
       <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
         <ReportDialog
           targetType='EVENT'

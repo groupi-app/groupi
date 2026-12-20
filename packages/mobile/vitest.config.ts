@@ -79,6 +79,9 @@ export default defineConfig({
     },
   },
   resolve: {
+    // Better Auth's Expo adapter can resolve a second pnpm React Native peer.
+    // Resolve both imports to the same module so the native test mock applies.
+    dedupe: ['react-native'],
     alias: {
       'convex/react': fileURLToPath(
         new URL(

@@ -1,3 +1,4 @@
+import { ConvexError } from 'convex/values';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { act, createElement, type ReactNode } from 'react';
@@ -28,6 +29,8 @@ const state = vi.hoisted(() => ({
   createReply: vi.fn(),
   createEvent: vi.fn(),
   update: vi.fn(),
+  toastError: vi.fn(),
+  setControl: vi.fn(),
   remove: vi.fn(),
   confirm: vi.fn(),
   push: vi.fn(),
@@ -48,7 +51,10 @@ vi.unmock('@groupi/shared');
 vi.mock('expo-router', () => ({
   router: { push: state.push, replace: state.replace, back: state.back },
 }));
-vi.mock('convex/react', () => ({ useQuery: () => state.group }));
+vi.mock('convex/react', () => ({
+  useQuery: () => state.group,
+  useMutation: () => state.setControl,
+}));
 vi.mock('../../hooks/use-posts', () => ({
   useCreatePost: () => state.createEvent,
   useCreateReply: () => state.createReply,
@@ -106,6 +112,7 @@ vi.mock('../ui/safe-area-view', () => ({
   SafeAreaView: (props: Record<string, unknown>) =>
     createElement('SafeAreaView', props),
 }));
+vi.mock('../ui/switch', () => ({ Switch: 'Switch' }));
 vi.mock('../ui/back-button', () => ({ BackButton: 'BackButton' }));
 vi.mock('../ui/user-avatar', () => ({ UserAvatar: 'UserAvatar' }));
 vi.mock('../members/member-avatar', () => ({ MemberAvatar: 'MemberAvatar' }));
@@ -148,7 +155,7 @@ beforeEach(() => {
   setToastAdapter({
     show: vi.fn(),
     success: vi.fn(),
-    error: vi.fn(),
+    error: message => state.toastError(message),
     info: vi.fn(),
   });
   state.pendingUploads = [];
@@ -160,6 +167,11 @@ beforeEach(() => {
       _creationTime: 1,
       title: 'Discussion',
       content: '<p>Saved</p>',
+      repliesDisabled: false,
+      repliesRevision: 2,
+      pinRevision: 1,
+      canSetRepliesDisabled: true,
+      canPin: false,
       authorId: 'person',
       author: { person: { _id: 'person' }, user: { name: 'Alex' } },
       attachments: [],
@@ -264,7 +276,6 @@ it('edits canonical post content and preserves attachment removal intents', asyn
   });
   expect(state.update).toHaveBeenCalledWith({
     postId,
-    title: 'Discussion',
     content: '<p>Edited</p>',
     attachmentsToAdd: [],
     attachmentIdsToDelete: ['attachment'],
@@ -405,7 +416,11 @@ it('keeps a retained attachment-only Post editable and blocks removing its final
     )();
   });
   expect(state.update).toHaveBeenCalledWith(
-    expect.objectContaining({ postId, content: '', attachmentIdsToDelete: [] })
+    expect.objectContaining({
+      postId,
+      title: 'Revised title',
+      attachmentIdsToDelete: [],
+    })
   );
   state.update.mockClear();
   await act(async () => {
@@ -603,5 +618,312 @@ it('does not create a reply if its parent closes while attachments upload', asyn
   });
   expect(state.createReply).not.toHaveBeenCalled();
   expect(state.clearAll).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+it('creates a Group post with replies closed', async () => {
+  const tree = await mount(createElement(NewPostScreen, { groupId }));
+  await act(async () => {
+    (
+      node(tree, 'PostTitleInput').props.onChangeText as (value: string) => void
+    )('Update');
+    (node(tree, 'RichTextEditor').props.onChange as (value: string) => void)(
+      '<p>News</p>'
+    );
+    (
+      node(tree, 'Switch', 'Allow replies').props.onCheckedChange as (
+        value: boolean
+      ) => void
+    )(false);
+  });
+  await act(async () => {
+    await (node(tree, 'Button', 'Post').props.onPress as () => Promise<void>)();
+  });
+  expect(state.createGroup).toHaveBeenCalledWith(
+    expect.objectContaining({ repliesDisabled: true })
+  );
+  await act(async () => tree.unmount());
+});
+
+it.each([undefined, groupId])(
+  'uses post capabilities and revisions in the ActionMenu (group: %s)',
+  async parent => {
+    const detail = state.detail as { post: object };
+    const tree = await mount(
+      createElement(PostDetailScreen, { groupId: parent, postId })
+    );
+    function options() {
+      const actions = node(tree, 'Pressable', 'Post options');
+      (actions.props.onPress as () => void)();
+      return state.menu.mock.lastCall?.[0].options as {
+        label: string;
+        onPress: () => Promise<void>;
+      }[];
+    }
+    expect(options().map(option => option.label)).not.toContain('Pin');
+    await act(async () => {
+      await options()
+        .find(option => option.label === 'Close replies')
+        ?.onPress();
+    });
+    expect(state.setControl).toHaveBeenCalledWith({
+      postId,
+      repliesDisabled: true,
+      expectedRevision: 2,
+    });
+    state.detail = {
+      ...detail,
+      post: {
+        ...detail.post,
+        repliesDisabled: true,
+        repliesRevision: 3,
+        canPin: true,
+        pinnedAt: 42,
+      },
+    };
+    await act(async () =>
+      tree.update(createElement(PostDetailScreen, { groupId: parent, postId }))
+    );
+    await act(async () => {
+      await options()
+        .find(option => option.label === 'Unpin')
+        ?.onPress();
+      await options()
+        .find(option => option.label === 'Reopen replies')
+        ?.onPress();
+    });
+    expect(state.setControl).toHaveBeenCalledWith({
+      postId,
+      pinned: false,
+      expectedRevision: 1,
+    });
+    expect(state.setControl).toHaveBeenCalledWith({
+      postId,
+      repliesDisabled: false,
+      expectedRevision: 3,
+    });
+    await act(async () => tree.unmount());
+  }
+);
+
+it.each([
+  { parent: undefined, postChange: { repliesRevision: 4 } },
+  { parent: groupId, postChange: { repliesRevision: 4 } },
+  { parent: groupId, postChange: { canSetRepliesDisabled: false } },
+])(
+  'blocks uploads after a reply setting conflict and saves the draft after recovery ($parent, $postChange)',
+  async ({ parent, postChange }) => {
+    const detail = state.detail as { post: object };
+    state.pendingUploads = [
+      { id: 'pending', filename: 'file.pdf', status: 'pending' },
+    ];
+    const uploaded = {
+      storageId: 'storage',
+      filename: 'file.pdf',
+      mimeType: 'application/pdf',
+      size: 20,
+    };
+    state.uploadAll.mockResolvedValue([uploaded]);
+    const tree = await mount(
+      createElement(EditPostScreen, { groupId: parent, postId })
+    );
+    await act(async () => {
+      (
+        node(tree, 'Switch', 'Allow replies').props.onCheckedChange as (
+          value: boolean
+        ) => void
+      )(false);
+      (
+        node(tree, 'PostTitleInput').props.onChangeText as (
+          value: string
+        ) => void
+      )('Draft title');
+    });
+    const queuedSave = node(tree, 'Button').props
+      .onPress as () => Promise<void>;
+    state.detail = { ...detail, post: { ...detail.post, ...postChange } };
+    await act(async () =>
+      tree.update(createElement(EditPostScreen, { groupId: parent, postId }))
+    );
+    expect(node(tree, 'Button').props.disabled).toBe(true);
+    await act(async () => {
+      await queuedSave();
+      await (node(tree, 'Button').props.onPress as () => Promise<void>)();
+    });
+    expect(state.uploadAll).not.toHaveBeenCalled();
+    expect(state.update).not.toHaveBeenCalled();
+    expect(state.unsaved).toHaveBeenLastCalledWith(true);
+    if (postChange.canSetRepliesDisabled === false) {
+      expect(node(tree, 'Switch', 'Allow replies')).toBeUndefined();
+    } else {
+      expect(node(tree, 'Switch', 'Allow replies').props.checked).toBe(false);
+    }
+
+    await act(async () => {
+      (
+        node(tree, 'Button', 'Use current reply setting').props
+          .onPress as () => void
+      )();
+    });
+    expect(node(tree, 'PostTitleInput').props.value).toBe('Draft title');
+    expect(node(tree, 'AttachmentPreview').props.uploads).toEqual(
+      state.pendingUploads
+    );
+    if (postChange.canSetRepliesDisabled !== false) {
+      expect(node(tree, 'Switch', 'Allow replies').props.checked).toBe(true);
+    }
+    expect(node(tree, 'Button').props.disabled).toBe(false);
+    await act(async () => {
+      await (node(tree, 'Button').props.onPress as () => Promise<void>)();
+    });
+    expect(state.uploadAll).toHaveBeenCalledTimes(1);
+    expect(state.update).toHaveBeenCalledWith({
+      postId,
+      title: 'Draft title',
+      attachmentsToAdd: [uploaded],
+      attachmentIdsToDelete: [],
+    });
+    await act(async () => tree.unmount());
+  }
+);
+
+it('preserves edit drafts when the server rejects a reply setting changed during upload', async () => {
+  const detail = state.detail as { post: object };
+  state.pendingUploads = [
+    { id: 'pending', filename: 'file.pdf', status: 'pending' },
+  ];
+  const uploaded = {
+    storageId: 'storage',
+    filename: 'file.pdf',
+    mimeType: 'application/pdf',
+    size: 20,
+  };
+  let finishUpload!: (files: (typeof uploaded)[]) => void;
+  state.uploadAll.mockReturnValue(
+    new Promise(resolve => {
+      finishUpload = resolve;
+    })
+  );
+  state.update.mockRejectedValueOnce(
+    new ConvexError({
+      code: 'STALE_REVISION',
+      message: 'This post changed. Refresh before trying again.',
+    })
+  );
+  const tree = await mount(createElement(EditPostScreen, { groupId, postId }));
+  await act(async () => {
+    (
+      node(tree, 'Switch', 'Allow replies').props.onCheckedChange as (
+        value: boolean
+      ) => void
+    )(false);
+  });
+  let saving!: Promise<void>;
+  await act(async () => {
+    saving = (node(tree, 'Button').props.onPress as () => Promise<void>)();
+  });
+  expect(state.uploadAll).toHaveBeenCalledTimes(1);
+  expect(state.update).not.toHaveBeenCalled();
+  state.detail = { ...detail, post: { ...detail.post, repliesRevision: 4 } };
+  await act(async () =>
+    tree.update(createElement(EditPostScreen, { groupId, postId }))
+  );
+  await act(async () => {
+    finishUpload([uploaded]);
+    await saving;
+  });
+  expect(state.update).toHaveBeenCalledWith({
+    postId,
+    repliesDisabled: true,
+    expectedRepliesRevision: 2,
+    attachmentsToAdd: [uploaded],
+    attachmentIdsToDelete: [],
+  });
+  expect(state.toastError).toHaveBeenCalledWith(
+    'This post changed. Refresh before trying again.'
+  );
+  expect(state.back).not.toHaveBeenCalled();
+  expect(state.clearAll).not.toHaveBeenCalled();
+  expect(state.unsaved).toHaveBeenLastCalledWith(true);
+  expect(node(tree, 'AttachmentPreview').props.uploads).toEqual(
+    state.pendingUploads
+  );
+  expect(node(tree, 'Button').props.disabled).toBe(true);
+  await act(async () => tree.unmount());
+});
+
+it('allows closing replies while pinning and ignores duplicate pin presses', async () => {
+  const detail = state.detail as { post: object };
+  state.detail = { ...detail, post: { ...detail.post, canPin: true } };
+  let finishPin!: () => void;
+  state.setControl.mockImplementationOnce(
+    () =>
+      new Promise<void>(resolve => {
+        finishPin = resolve;
+      })
+  );
+  const tree = await mount(
+    createElement(PostDetailScreen, { groupId, postId })
+  );
+  await act(async () =>
+    (node(tree, 'Pressable', 'Post options').props.onPress as () => void)()
+  );
+  const options = state.menu.mock.lastCall?.[0].options as {
+    label: string;
+    onPress: () => Promise<void>;
+  }[];
+  const pin = options.find(option => option.label === 'Pin')!;
+  const closeReplies = options.find(
+    option => option.label === 'Close replies'
+  )!;
+  let pinning!: Promise<void>;
+  await act(async () => {
+    pinning = pin.onPress();
+    await pin.onPress();
+    await closeReplies.onPress();
+  });
+  expect(state.setControl.mock.calls).toEqual([
+    [{ postId, pinned: true, expectedRevision: 1 }],
+    [{ postId, repliesDisabled: true, expectedRevision: 2 }],
+  ]);
+  await act(async () => {
+    finishPin();
+    await pinning;
+    tree.unmount();
+  });
+});
+
+it('surfaces pin-limit and capability failures without changing the post or its draft', async () => {
+  const detail = state.detail as { post: object };
+  state.detail = { ...detail, post: { ...detail.post, canPin: true } };
+  const tree = await mount(
+    createElement(PostDetailScreen, { groupId, postId })
+  );
+  await act(async () =>
+    (node(tree, 'Pressable').props.onPress as () => void)()
+  );
+  const options = state.menu.mock.lastCall?.[0].options as {
+    label: string;
+    onPress: () => Promise<void>;
+  }[];
+  for (const [label, code, message] of [
+    [
+      'Pin',
+      'PIN_LIMIT',
+      'Three items are already pinned. Unpin one before pinning another.',
+    ],
+    [
+      'Close replies',
+      'FORBIDDEN',
+      'Only the post author or a moderator can change replies.',
+    ],
+  ]) {
+    state.setControl.mockRejectedValueOnce(new ConvexError({ code, message }));
+    await act(async () => {
+      await options.find(option => option.label === label)?.onPress();
+    });
+    expect(state.toastError).toHaveBeenLastCalledWith(message);
+  }
+  expect(node(tree, 'ReplyComposer').props.disabled).toBe(false);
   await act(async () => tree.unmount());
 });

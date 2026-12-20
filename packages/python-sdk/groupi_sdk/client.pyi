@@ -12,6 +12,14 @@ class TokenProvider(Protocol):
 class ErrorResponse(TypedDict):
     error: Object3f70f6db216f
 
+class GroupGuestPolicyResponse(TypedDict):
+    enabled: bool
+    epoch: int
+
+class GroupGuestPolicyRequest(TypedDict):
+    enabled: bool
+    confirmGuestRemoval: NotRequired[bool]
+
 EventListResponse = list[EventSummary]
 class EventSummary(TypedDict):
     id: str
@@ -36,6 +44,8 @@ class EventCreateResponse(TypedDict):
     membershipId: str
 
 class CreateEventRequest(TypedDict):
+    category: NotRequired[Literal['INDEPENDENT', 'GROUP']]
+    groupId: NotRequired[str]
     title: str
     description: NotRequired[str]
     location: NotRequired[str]
@@ -47,6 +57,10 @@ class CreateEventRequest(TypedDict):
     reminderOffset: NotRequired[Literal['30_MINUTES', '1_HOUR', '2_HOURS', '4_HOURS', '1_DAY', '2_DAYS', '3_DAYS', '1_WEEK', '2_WEEKS', '4_WEEKS']]
 
 class EventDetail(TypedDict):
+    groupGuestPolicy: NotRequired[Object919d2d423820]
+    category: NotRequired[Literal['GROUP']]
+    groupId: NotRequired[str]
+    viewerAuthority: NotRequired[Objectd0afb52d1c08]
     id: str
     title: str
     description: str | None
@@ -102,7 +116,7 @@ class UpdateRsvpRequest(TypedDict):
 class AvailabilityGridResponse(TypedDict):
     eventId: str
     potentialDates: list[AvailabilityGridEntry]
-    userMembershipId: str
+    userMembershipId: str | None
 
 class AvailabilityGridEntry(TypedDict):
     potentialDateTime: PotentialDateTime
@@ -326,6 +340,17 @@ class UpdateCustomThemeRequest(TypedDict):
     mode: NotRequired[Literal['light', 'dark']]
     tokenOverrides: NotRequired[TokenOverrides]
 
+class GroupGuestManagerList(TypedDict):
+    enabled: bool
+    canInvite: bool
+    page: list[Objectcb76ab481031]
+    isDone: bool
+    continueCursor: str
+
+class GroupGuestManagerSend(TypedDict):
+    email: str
+    expiresAt: NotRequired[float]
+
 class InviteSummary(TypedDict):
     id: str
     eventId: str
@@ -351,6 +376,13 @@ class InvitePublic(TypedDict):
     name: str | None
     expired: bool
     maxUsesReached: bool
+
+GroupEventGuestPreview = Objecta48e04e60c19 | Object164e3c15c12f | Object2b515a5f875d
+class GroupEventGuestAcceptance(TypedDict):
+    eventId: str
+    membershipId: str
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
 
 class InviteListSendResult(TypedDict):
     eventId: str
@@ -465,7 +497,7 @@ class Groupi:
     def read_viewer_safe_event_logistics_before_joining(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object9e90c2c3d1a5: ...
     def discover_friends_and_group_events(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object4a648d6fd5f5: ...
     def discover_friends_and_group_events_items(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., max_pages: int = ...) -> Iterator[Object6bb7463cee3b]: ...
-    def join_a_discoverable_event(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object1d3bbf168039: ...
+    def join_a_discoverable_event(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object3db123563dcc: ...
     def read_event_visibility_admission_and_permissions(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objecte5a809dc5829: ...
     def update_event_visibility_admission_and_permissions(self, *, path: Object63660964c4c7, query: None | None = ..., body: Objectddbcd2fd4c82, idempotency_key: str | None = ...) -> Objecte5a809dc5829: ...
     def read_event_lifecycle(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object37a4e2d22e60: ...
@@ -479,6 +511,7 @@ class Groupi:
     def post_events_event_id_applications(self, *, path: Object63660964c4c7, query: None | None = ..., body: Objectec2c97973b61, idempotency_key: str | None = ...) -> Object8dc03c71a240: ...
     def post_event_applications_application_id_withdraw(self, *, path: Object715b53dc68f5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object8dc03c71a240: ...
     def post_event_applications_application_id_decision(self, *, path: Object715b53dc68f5, query: None | None = ..., body: Object04868a1f6ada, idempotency_key: str | None = ...) -> Object8dc03c71a240: ...
+    def set_group_event_guest_policy(self, *, path: Object63660964c4c7, query: None | None = ..., body: GroupGuestPolicyRequest, idempotency_key: str | None = ...) -> GroupGuestPolicyResponse: ...
     def list_events(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> EventListResponse | EventPageResponse: ...
     def list_events_items(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., max_pages: int = ...) -> Iterator[EventSummary]: ...
     def create_event(self, *, path: None | None = ..., query: None | None = ..., body: CreateEventRequest, idempotency_key: str | None = ...) -> EventCreateResponse: ...
@@ -713,6 +746,11 @@ class Groupi:
     def set_theme_preferences(self, *, path: None | None = ..., query: None | None = ..., body: SetThemePreferenceRequest, idempotency_key: str | None = ...) -> ThemePreferencesResponse: ...
     def update_custom_theme(self, *, path: Object9e77b95ad3bf, query: None | None = ..., body: UpdateCustomThemeRequest, idempotency_key: str | None = ...) -> CustomTheme: ...
     def delete_custom_theme(self, *, path: Object9e77b95ad3bf, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> None: ...
+    def list_group_event_guest_invitations(self, *, path: Object63660964c4c7, query: Object7625fe562caf | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupGuestManagerList: ...
+    def list_group_event_guest_invitations_items(self, *, path: Object63660964c4c7, query: Object7625fe562caf | None = ..., max_pages: int = ...) -> Iterator[Objectcb76ab481031]: ...
+    def send_group_event_guest_invitation(self, *, path: Object63660964c4c7, query: None | None = ..., body: GroupGuestManagerSend, idempotency_key: str | None = ...) -> Object4be4d8df39e5: ...
+    def retry_group_event_guest_invitation(self, *, path: Object51207e03ec04, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objectfdd90527ede3: ...
+    def revoke_group_event_guest_invitation(self, *, path: Object51207e03ec04, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object5964056f794d: ...
     def list_link_and_email_invites(self, *, path: Object63660964c4c7, query: Objecta640a0ba8b43 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> list[InviteSummary] | Object731c934869a4: ...
     def list_link_and_email_invites_items(self, *, path: Object63660964c4c7, query: Objecta640a0ba8b43 | None = ..., max_pages: int = ...) -> Iterator[InviteSummary]: ...
     def create_link_invitation(self, *, path: Object63660964c4c7, query: None | None = ..., body: Object07989555863f, idempotency_key: str | None = ...) -> Object9022e42a11be: ...
@@ -725,6 +763,8 @@ class Groupi:
     def delete_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> None: ...
     def inspect_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> InvitePublic: ...
     def accept_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object56c24524625c: ...
+    def verify_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestPreview: ...
+    def accept_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestAcceptance: ...
     def list_username_invitations_member_invites(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object93c182c49f8d: ...
     def list_username_invitations_member_invites_items(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., max_pages: int = ...) -> Iterator[Objectfa7a7c11cfbb]: ...
     def inspect_username_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objectfa7a7c11cfbb: ...
@@ -770,7 +810,7 @@ class AsyncGroupi:
     async def read_viewer_safe_event_logistics_before_joining(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object9e90c2c3d1a5: ...
     async def discover_friends_and_group_events(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object4a648d6fd5f5: ...
     def discover_friends_and_group_events_items(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., max_pages: int = ...) -> AsyncIterator[Object6bb7463cee3b]: ...
-    async def join_a_discoverable_event(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object1d3bbf168039: ...
+    async def join_a_discoverable_event(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object3db123563dcc: ...
     async def read_event_visibility_admission_and_permissions(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objecte5a809dc5829: ...
     async def update_event_visibility_admission_and_permissions(self, *, path: Object63660964c4c7, query: None | None = ..., body: Objectddbcd2fd4c82, idempotency_key: str | None = ...) -> Objecte5a809dc5829: ...
     async def read_event_lifecycle(self, *, path: Object63660964c4c7, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object37a4e2d22e60: ...
@@ -784,6 +824,7 @@ class AsyncGroupi:
     async def post_events_event_id_applications(self, *, path: Object63660964c4c7, query: None | None = ..., body: Objectec2c97973b61, idempotency_key: str | None = ...) -> Object8dc03c71a240: ...
     async def post_event_applications_application_id_withdraw(self, *, path: Object715b53dc68f5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object8dc03c71a240: ...
     async def post_event_applications_application_id_decision(self, *, path: Object715b53dc68f5, query: None | None = ..., body: Object04868a1f6ada, idempotency_key: str | None = ...) -> Object8dc03c71a240: ...
+    async def set_group_event_guest_policy(self, *, path: Object63660964c4c7, query: None | None = ..., body: GroupGuestPolicyRequest, idempotency_key: str | None = ...) -> GroupGuestPolicyResponse: ...
     async def list_events(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> EventListResponse | EventPageResponse: ...
     def list_events_items(self, *, path: None | None = ..., query: Objectf0fd2ef7e5a4 | None = ..., max_pages: int = ...) -> AsyncIterator[EventSummary]: ...
     async def create_event(self, *, path: None | None = ..., query: None | None = ..., body: CreateEventRequest, idempotency_key: str | None = ...) -> EventCreateResponse: ...
@@ -1018,6 +1059,11 @@ class AsyncGroupi:
     async def set_theme_preferences(self, *, path: None | None = ..., query: None | None = ..., body: SetThemePreferenceRequest, idempotency_key: str | None = ...) -> ThemePreferencesResponse: ...
     async def update_custom_theme(self, *, path: Object9e77b95ad3bf, query: None | None = ..., body: UpdateCustomThemeRequest, idempotency_key: str | None = ...) -> CustomTheme: ...
     async def delete_custom_theme(self, *, path: Object9e77b95ad3bf, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> None: ...
+    async def list_group_event_guest_invitations(self, *, path: Object63660964c4c7, query: Object7625fe562caf | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupGuestManagerList: ...
+    def list_group_event_guest_invitations_items(self, *, path: Object63660964c4c7, query: Object7625fe562caf | None = ..., max_pages: int = ...) -> AsyncIterator[Objectcb76ab481031]: ...
+    async def send_group_event_guest_invitation(self, *, path: Object63660964c4c7, query: None | None = ..., body: GroupGuestManagerSend, idempotency_key: str | None = ...) -> Object4be4d8df39e5: ...
+    async def retry_group_event_guest_invitation(self, *, path: Object51207e03ec04, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objectfdd90527ede3: ...
+    async def revoke_group_event_guest_invitation(self, *, path: Object51207e03ec04, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object5964056f794d: ...
     async def list_link_and_email_invites(self, *, path: Object63660964c4c7, query: Objecta640a0ba8b43 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> list[InviteSummary] | Object731c934869a4: ...
     def list_link_and_email_invites_items(self, *, path: Object63660964c4c7, query: Objecta640a0ba8b43 | None = ..., max_pages: int = ...) -> AsyncIterator[InviteSummary]: ...
     async def create_link_invitation(self, *, path: Object63660964c4c7, query: None | None = ..., body: Object07989555863f, idempotency_key: str | None = ...) -> Object9022e42a11be: ...
@@ -1030,6 +1076,8 @@ class AsyncGroupi:
     async def delete_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> None: ...
     async def inspect_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> InvitePublic: ...
     async def accept_bearer_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object56c24524625c: ...
+    async def verify_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestPreview: ...
+    async def accept_own_group_event_guest_invitation(self, *, path: Object69a2ba95f89c, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> GroupEventGuestAcceptance: ...
     async def list_username_invitations_member_invites(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Object93c182c49f8d: ...
     def list_username_invitations_member_invites_items(self, *, path: None | None = ..., query: Object99130a4c6676 | None = ..., max_pages: int = ...) -> AsyncIterator[Objectfa7a7c11cfbb]: ...
     async def inspect_username_invitation(self, *, path: Object4be4d8df39e5, query: None | None = ..., body: None | None = ..., idempotency_key: str | None = ...) -> Objectfa7a7c11cfbb: ...
@@ -1061,6 +1109,14 @@ class Object044ce32ee4b4(TypedDict):
     note: NotRequired[str]
     start: str
     end: NotRequired[str]
+
+class Object919d2d423820(TypedDict):
+    enabled: bool
+
+class Objectd0afb52d1c08(TypedDict):
+    effectiveRole: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE', None]
+    derivedFromGroup: bool
+    participation: Objectf986e7b9893b | None
 
 class Objectce98b1903941(TypedDict):
     id: str
@@ -1191,6 +1247,24 @@ class Object7388a1973d88(TypedDict):
     status: NotRequired[Object8747d622a8ab]
     shadow: NotRequired[Object0c58cdddeef8]
 
+class Objectcb76ab481031(TypedDict):
+    inviteId: str
+    email: str
+    status: str
+    delivery: str | None
+
+class Objecta48e04e60c19(TypedDict):
+    state: Literal['UNAVAILABLE']
+
+class Object164e3c15c12f(TypedDict):
+    state: Literal['READY']
+    event: Object7b725f73d9f0
+
+class Object2b515a5f875d(TypedDict):
+    state: Literal['JOINED']
+    event: Object7b725f73d9f0
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
+
 class Objecta40edc26256c(TypedDict):
     personId: str
     status: Literal['sent']
@@ -1314,11 +1388,11 @@ class Object6bb7463cee3b(TypedDict):
     imageUrl: str | None
     organizer: Object78716c45d186 | None
 
-class Object1d3bbf168039(TypedDict):
+class Object3db123563dcc(TypedDict):
     membershipId: str
     success: bool
-    role: Literal['ATTENDEE']
-    rsvpStatus: Literal['PENDING']
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['PENDING', 'YES', 'MAYBE', 'NO']
 
 class Objecte5a809dc5829(TypedDict):
     eventId: str
@@ -2554,6 +2628,20 @@ class Objectdbdbd17de31d(TypedDict):
 class Object9e77b95ad3bf(TypedDict):
     themeId: str
 
+class Object7625fe562caf(TypedDict):
+    limit: NotRequired[int]
+    cursor: NotRequired[str]
+
+class Object4be4d8df39e5(TypedDict):
+    inviteId: str
+
+class Objectfdd90527ede3(TypedDict):
+    requested: Literal[True]
+
+class Object51207e03ec04(TypedDict):
+    eventId: str
+    inviteId: str
+
 class Object731c934869a4(TypedDict):
     items: list[InviteSummary]
     nextCursor: str | None
@@ -2614,9 +2702,6 @@ class Objectfa7a7c11cfbb(TypedDict):
 class Object4f3c5a171fbb(TypedDict):
     queuedCount: float
 
-class Object4be4d8df39e5(TypedDict):
-    inviteId: str
-
 class Objected266440fefc(TypedDict):
     name: NotRequired[str]
     maxUses: NotRequired[int | None]
@@ -2648,6 +2733,11 @@ class Objectb3ad4a317683(TypedDict):
 class Object8ecd2a9b43ab(TypedDict):
     storageId: str
 
+class Objectf986e7b9893b(TypedDict):
+    membershipId: str
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
+
 class Objectf6ca76572e97(TypedDict):
     id: str
     name: str
@@ -2677,6 +2767,15 @@ class Objectd3056924d246(TypedDict):
 class Object9f4a98fa38c1(TypedDict):
     notificationType: Literal['EVENT_EDITED', 'NEW_POST', 'NEW_REPLY', 'DATE_CHOSEN', 'DATE_CHANGED', 'DATE_RESET', 'USER_JOINED', 'USER_LEFT', 'USER_PROMOTED', 'USER_DEMOTED', 'USER_RSVP', 'USER_MENTIONED', 'EVENT_REMINDER', 'FRIEND_REQUEST_RECEIVED', 'FRIEND_REQUEST_ACCEPTED', 'GROUP_INVITE_RECEIVED', 'GROUP_INVITE_ACCEPTED', 'GROUP_MEMBER_REMOVED', 'GROUP_MEMBER_BANNED', 'GROUP_APPLICATION_RECEIVED', 'GROUP_APPLICATION_APPROVED', 'GROUP_APPLICATION_DECLINED', 'GROUP_ANNOUNCEMENT', 'GROUP_ONBOARDING_REQUIRED', 'GROUP_DISCORD_SYNC_BLOCKED', 'EVENT_INVITE_RECEIVED', 'EVENT_INVITE_ACCEPTED', 'ADDON_CONFIG_RESET', 'ADDON_AUTOMATION']
     enabled: bool
+
+class Object7b725f73d9f0(TypedDict):
+    eventId: str
+    title: str
+    description: str | None
+    location: str | None
+    chosenDateTime: float | None
+    chosenEndDateTime: float | None
+    timezone: str
 
 class Object65bba3d62a1c(TypedDict):
     id: str

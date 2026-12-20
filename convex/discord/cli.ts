@@ -1,3 +1,4 @@
+import { deliveryCaptureConfig } from '../deliveryCapture/config';
 import {
   internalAction,
   internalMutation,
@@ -176,6 +177,9 @@ export const refreshGuilds = internalAction({
 export async function fetchGuildPages(
   authorization: string
 ): Promise<DiscordGuildWithPermissions[]> {
+  if (deliveryCaptureConfig()) {
+    throw new Error('Discord unavailable in isolated runs');
+  }
   const rows: DiscordGuildWithPermissions[] = [];
   let after = '';
   for (let page = 0; page < 100; page++) {

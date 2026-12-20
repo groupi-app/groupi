@@ -1,7 +1,8 @@
 'use client';
-import { MoreHorizontal } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { MoreHorizontal, Pin } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import type { Id } from '@/convex/_generated/dataModel';
 
@@ -43,14 +44,20 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { GroupConfirmedAction } from './group-confirmed-action';
 const pollCardClass =
-  'w-full min-w-0 max-w-md space-y-3 rounded-card border border-border bg-card p-4 text-foreground';
+  'w-full min-w-0 max-w-md space-y-3 rounded-card border border-border bg-card p-4 text-card-foreground';
 const pollChoiceClass =
   'flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-input border border-transparent bg-bg-sunken px-3 py-2 text-sm leading-snug has-[:checked]:border-primary has-[:checked]:bg-primary/5 focus-within:ring-2 focus-within:ring-ring';
 const failure = (error: unknown) =>
   error instanceof Error
     ? error.message
     : 'Operation failed. Inspect current state before repeating.';
-export function GroupPolls({ groupId }: { groupId: ContentOwnerId }) {
+export function GroupPolls({
+  groupId,
+  settings = false,
+}: {
+  groupId: ContentOwnerId;
+  settings?: boolean;
+}) {
   const base = useContentBase(groupId);
   const group = useGroup(groupId);
   const policy = usePollPolicy({ groupId });
@@ -83,20 +90,27 @@ export function GroupPolls({ groupId }: { groupId: ContentOwnerId }) {
   );
   if (!group || !policy) return <p role='status'>Loading polls…</p>;
   return (
-    <ContentPage>
-      <h1 className='font-heading text-2xl font-bold'>
-        {base.startsWith('/event/') ? 'Event polls' : 'Group polls'}
-      </h1>
-      <p>
-        Independent ongoing polls. They do not choose Event dates or change
-        Event RSVP or joining requirements.
-      </p>
+    <ContentPage embedded={settings}>
+      {!settings && (
+        <h1 className='font-heading text-2xl font-bold'>
+          {base.startsWith('/event/') ? 'Event polls' : 'Group polls'}
+        </h1>
+      )}
+      {!settings && (
+        <p>
+          Independent ongoing polls. They do not choose Event dates or change
+          Event RSVP or joining requirements.
+        </p>
+      )}
       {policy.canConfigure && (
         <section
-          className='rounded-card border border-border p-4 space-y-3'
+          className={cn(
+            'space-y-3',
+            !settings && 'rounded-card border border-border p-4'
+          )}
           aria-label='Poll availability policy'
         >
-          <h2 className='font-heading'>Owner settings</h2>
+          {!settings && <h2 className='font-heading'>Owner settings</h2>}
           <Button
             disabled={policyBusy}
             onClick={() => savePolicy(!policy.enabled, policy.creation)}
@@ -149,7 +163,7 @@ export function GroupPolls({ groupId }: { groupId: ContentOwnerId }) {
             <p>No polls on this page. Eligible creators can create a poll.</p>
           ) : null}
           {polls?.page.map(poll =>
-            policy.enabled ? (
+            policy.enabled && !settings ? (
               <GroupPollInteraction
                 key={poll._id}
                 groupId={groupId}
@@ -511,10 +525,18 @@ export function GroupPollInteraction({
   groupId,
   toolId,
   embedded = false,
+  pinned,
+  extraActions,
+  actionError,
+  titleLevel = 2,
 }: {
   groupId: ContentOwnerId;
   toolId: Id<'groupTools'>;
   embedded?: boolean;
+  pinned?: boolean;
+  extraActions?: ReactNode;
+  actionError?: string;
+  titleLevel?: 2 | 3;
 }) {
   const poll = usePoll({ toolId });
   const submit = useSubmitPollVote();
@@ -604,6 +626,10 @@ export function GroupPollInteraction({
       poll={poll}
       groupId={groupId}
       embedded={embedded}
+      pinned={pinned}
+      extraActions={extraActions}
+      actionError={actionError}
+      titleLevel={titleLevel}
       busy={Boolean(busy)}
       onVote={vote}
       showResults={results.toolId === toolId && results.show}
@@ -628,6 +654,10 @@ function PollInteraction({
   poll,
   groupId,
   embedded,
+  pinned,
+  extraActions,
+  actionError,
+  titleLevel,
   busy,
   onVote,
   showResults,
@@ -638,6 +668,10 @@ function PollInteraction({
   poll: NonNullable<ReturnType<typeof usePoll>>;
   groupId: ContentOwnerId;
   embedded?: boolean;
+  pinned?: boolean;
+  extraActions?: ReactNode;
+  actionError?: string;
+  titleLevel: 2 | 3;
   busy: boolean;
   onVote: (selections: string[]) => Promise<void>;
   showResults: boolean;
@@ -657,9 +691,21 @@ function PollInteraction({
   const current =
     results?.page.filter(row => row.isCurrent && !row.removed) ?? [];
   const Tag = embedded ? 'article' : 'main';
-  const Heading = embedded ? 'h2' : 'h1';
+  const Heading = embedded ? (titleLevel === 3 ? 'h3' : 'h2') : 'h1';
   return (
-    <Tag className={pollCardClass} aria-busy={busy || undefined}>
+    <Tag
+      className={cn(
+        pollCardClass,
+        embedded && titleLevel === 3 && 'max-w-none'
+      )}
+      aria-busy={busy || undefined}
+    >
+      {pinned && (
+        <p className='flex items-center gap-1 text-xs text-muted-foreground'>
+          <Pin className='size-3' aria-hidden />
+          Pinned
+        </p>
+      )}
       <Heading className='break-words font-heading text-base font-semibold leading-snug'>
         {poll.title}
       </Heading>
@@ -755,6 +801,7 @@ function PollInteraction({
                 ? 'Votes are shared with eligible members.'
                 : 'Votes are visible to you and current managers.'}
             </p>
+            {extraActions}
             {poll.savedVersion !== null && (
               <GroupConfirmedAction
                 label='Remove my vote'
@@ -804,6 +851,11 @@ function PollInteraction({
         <Button variant='ghost' onClick={() => setCursor(null)}>
           First results page
         </Button>
+      )}
+      {actionError && (
+        <p role='alert' className='text-sm text-error'>
+          {actionError}
+        </p>
       )}
       {message && (
         <p

@@ -1,3 +1,4 @@
+import { isGeneralNotificationMethod } from '../notifications/contracts';
 import { query } from '../_generated/server';
 import { authComponent, getPersonForUser } from '../auth';
 import { v } from 'convex/values';
@@ -31,10 +32,12 @@ export const getNotificationSettings = query({
     }
 
     // Get all notification methods for this settings
-    const notificationMethods = await ctx.db
-      .query('notificationMethods')
-      .withIndex('by_settings', q => q.eq('settingsId', personSettings._id))
-      .collect();
+    const notificationMethods = (
+      await ctx.db
+        .query('notificationMethods')
+        .withIndex('by_settings', q => q.eq('settingsId', personSettings._id))
+        .collect()
+    ).filter(isGeneralNotificationMethod);
 
     // For each notification method, get its notification type settings
     const methodsWithSettings = await Promise.all(

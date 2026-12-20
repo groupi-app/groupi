@@ -8,10 +8,11 @@ import { EventPageSkeleton } from './event-page-skeleton';
 const fixture = vi.hoisted(() => ({
   loading: true,
   missingHeader: false,
+  missingMembership: false,
   title: 'Picnic',
   description: 'Bring a blanket.',
-  members: undefined as undefined | null | { count: number },
-  posts: undefined as undefined | null | { title: string },
+  members: undefined as undefined | null | { event: { memberships: [] } },
+  feedLoading: false,
 }));
 vi.mock('@/app/(event)/event/[eventId]/context', () => ({
   useEventData: () => ({
@@ -24,11 +25,12 @@ vi.mock('@/app/(event)/event/[eventId]/context', () => ({
             title: fixture.title,
             description: fixture.description,
           },
-          userMembership: { role: 'ATTENDEE' },
+          userMembership: fixture.missingMembership
+            ? null
+            : { role: 'ATTENDEE' },
           permissions: {},
         },
     membersData: fixture.members,
-    postFeedData: fixture.posts,
   }),
 }));
 vi.mock('@/app/(event)/event/[eventId]/components/event-header', () => ({
@@ -49,8 +51,15 @@ vi.mock('@/app/(event)/event/[eventId]/components/member-list', () => ({
   ),
 }));
 vi.mock('@/app/(event)/event/[eventId]/components/post-feed', () => ({
-  PostFeed: ({ data }: { data: { title: string } }) => (
-    <section aria-label='Discussion'>{data.title}</section>
+  PostFeed: () => (
+    <section aria-label='Discussion'>
+      <button aria-label='New content'>+ New</button>
+      {fixture.feedLoading ? (
+        <p role='status'>Loading feed</p>
+      ) : (
+        <p>Private discussion content</p>
+      )}
+    </section>
   ),
 }));
 vi.mock('@/features/addons/runtime', () => ({
@@ -60,9 +69,6 @@ vi.mock('@/features/addons/runtime', () => ({
   EventContentFeatures: () => (
     <section aria-label='Private participation'>Participation details</section>
   ),
-}));
-vi.mock('@/components/new-post-button', () => ({
-  NewPostButton: () => <button aria-label='New content'>+ New</button>,
 }));
 
 function assertLoadingContent(container: HTMLElement) {
@@ -83,10 +89,11 @@ function assertLoadingContent(container: HTMLElement) {
 beforeEach(() => {
   fixture.loading = true;
   fixture.missingHeader = false;
+  fixture.missingMembership = false;
   fixture.title = 'Picnic';
   fixture.description = 'Bring a blanket.';
   fixture.members = undefined;
-  fixture.posts = undefined;
+  fixture.feedLoading = false;
 });
 afterEach(cleanup);
 
@@ -118,8 +125,7 @@ describe('Event page loading content', () => {
       expect(screen.queryByText(description)).not.toBeInTheDocument();
 
       fixture.loading = false;
-      fixture.members = { count: 3 };
-      fixture.posts = { title: 'Private discussion content' };
+      fixture.members = { event: { memberships: [] } };
       view.rerender(<EventPage />);
       expect(
         screen.getByRole('heading', { level: 1, name: title })
@@ -134,14 +140,13 @@ describe('Event page loading content', () => {
     }
   );
 
-  it.each(['header', 'feed'])(
+  it.each(['header', 'membership'])(
     'does not misrepresent a settled missing %s as indefinite loading',
     missing => {
       fixture.loading = false;
       fixture.members = null;
-      fixture.posts =
-        missing === 'feed' ? null : { title: 'Private discussion' };
       fixture.missingHeader = missing === 'header';
+      fixture.missingMembership = missing === 'membership';
       const { container } = render(<EventPage />);
       expect(screen.queryByRole('status')).toBeNull();
       expect(screen.queryByRole('heading')).toBeNull();
@@ -150,15 +155,18 @@ describe('Event page loading content', () => {
     }
   );
 
-  it('keeps header and actions private until the feed settles, then permits a restricted roster', () => {
+  it('renders the member header with a restricted roster while the feed loads in place', () => {
     fixture.loading = false;
     fixture.members = null;
+    fixture.feedLoading = true;
     const view = render(<EventPage />);
-    assertLoadingContent(view.container);
-    fixture.posts = { title: 'Discussion without roster access' };
+    expect(screen.getByRole('heading', { name: 'Picnic' })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading feed');
+    expect(screen.queryByRole('region', { name: 'Private roster' })).toBeNull();
+    fixture.feedLoading = false;
     view.rerender(<EventPage />);
     expect(screen.getByRole('heading', { name: 'Picnic' })).toBeVisible();
-    expect(screen.getByText('Discussion without roster access')).toBeVisible();
+    expect(screen.getByText('Private discussion content')).toBeVisible();
     expect(screen.queryByRole('region', { name: 'Private roster' })).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });

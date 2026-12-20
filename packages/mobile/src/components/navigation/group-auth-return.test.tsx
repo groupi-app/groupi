@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { act, createElement, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { getFunctionName } from 'convex/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 interface NativeNode {
@@ -30,7 +31,7 @@ const external = vi.hoisted(() => ({
     params: {
       cookie: 'better-auth.session_token=test-token; Path=/; HttpOnly',
       returnTo: '/g/group-123',
-    },
+    } as { cookie?: string; returnTo?: string; tab?: string; kind?: string },
   },
   session: {
     isAuthenticated: false,
@@ -43,12 +44,15 @@ const external = vi.hoisted(() => ({
   secureStore: new Map<string, string>(),
   completeOnboarding: vi.fn(),
   replace: vi.fn(),
+  getLinkingURL: vi.fn<() => string | null>(),
 }));
 vi.unmock('react');
 vi.unmock('convex/react');
+vi.unmock('@groupi/shared/hooks');
 vi.unmock('convex/_generated/api');
 vi.unmock('@convex-dev/better-auth/react');
 vi.unmock('../../providers/convex-provider');
+vi.mock('expo-linking', () => ({ getLinkingURL: external.getLinkingURL }));
 vi.mock('expo-router', () => ({
   router: { replace: external.replace },
   useLocalSearchParams: () => external.route.params,
@@ -131,6 +135,24 @@ function screen(component: () => ReactNode) {
   );
 }
 
+async function submitUsername(mounted: Mounted, username: string) {
+  vi.useFakeTimers();
+  try {
+    const input = mounted.root.findByProps({ label: 'Username *' });
+    await act(async () => {
+      (input.props.onChangeText as (value: string) => void)(username);
+    });
+    await act(async () => vi.runOnlyPendingTimersAsync());
+    const button = mounted.root.findByType('Button');
+    expect(button.props.disabled).toBe(false);
+    await act(async () => {
+      await (button.props.onPress as () => Promise<void>)();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 function follow(
   destination: string | { pathname: string; params?: Record<string, string> }
 ) {
@@ -147,6 +169,105 @@ function follow(
     typeof destination === 'string' ? {} : (destination.params ?? {})
   ) as typeof external.route.params;
 }
+
+describe('Android public links at startup', () => {
+  const originalPlatform = Platform.OS;
+
+  beforeEach(() => {
+    Object.defineProperty(Platform, 'OS', { value: 'android' });
+    external.getLinkingURL.mockReset().mockReturnValue(null);
+    external.route = { pathname: '/', segments: [], params: {} };
+    external.session = {
+      isAuthenticated: false,
+      isLoading: false,
+      needsOnboarding: null,
+      user: null,
+    };
+  });
+
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { value: originalPlatform });
+  });
+
+  it.each([
+    ['groupi://g/group-123', '/g/group-123'],
+    ['https://www.groupi.gg/g/group-123', '/g/group-123'],
+    ['groupi://invite/invite-token', '/invite/invite-token'],
+  ])(
+    'opens %s before generic sign-in when the router is still at root',
+    async (url, path) => {
+      external.getLinkingURL.mockReturnValue(url);
+      let mounted: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(RootNavigator));
+      });
+
+      expect(mounted!.root.findByType('Redirect').props.href).toBe(path);
+      external.route = {
+        pathname: path,
+        segments: [path.split('/')[1]],
+        params: {},
+      };
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+      external.session.isLoading = true;
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+      external.session.isLoading = false;
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+      external.route = { pathname: '/', segments: [], params: {} };
+      await act(async () => mounted!.update(screen(RootNavigator)));
+      expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+        pathname: '/(auth)/sign-in',
+        params: { returnTo: '/' },
+      });
+      await act(async () => mounted!.unmount());
+    }
+  );
+
+  it.each([
+    null,
+    'https://untrusted.test/g/group-123',
+    'groupi://groups/group-123/settings',
+  ])(
+    'keeps the normal root sign-in when the startup intent is absent or not a public invitation (%s)',
+    async url => {
+      external.getLinkingURL.mockReturnValue(url);
+      let mounted: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(RootNavigator));
+      });
+
+      expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+        pathname: '/(auth)/sign-in',
+        params: { returnTo: '/' },
+      });
+      await act(async () => mounted!.unmount());
+    }
+  );
+
+  it('lets the active warm route win and discards the retained launch link before returning to root', async () => {
+    external.getLinkingURL.mockReturnValue('groupi://g/earlier-group');
+    external.route = { pathname: '/g/warm-group', segments: ['g'], params: {} };
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(RootNavigator));
+    });
+    expect(mounted!.root.findByType('Stack')).toBeDefined();
+
+    external.route = { pathname: '/', segments: [], params: {} };
+    await act(async () => mounted!.update(screen(RootNavigator)));
+    expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+      pathname: '/(auth)/sign-in',
+      params: { returnTo: '/' },
+    });
+    await act(async () => mounted!.unmount());
+  });
+});
 
 describe('production Group auth return screens', () => {
   beforeEach(() => {
@@ -170,6 +291,25 @@ describe('production Group auth return screens', () => {
       data: { user: { id: 'user-123' }, session: { id: 'session-123' } },
     });
     external.completeOnboarding.mockResolvedValue(null);
+  });
+
+  it('preserves the exact guest marker when a signed-in recipient still needs onboarding', async () => {
+    external.route = {
+      pathname: '/invite/guest-token',
+      segments: ['invite'],
+      params: { kind: 'group-guest' },
+    };
+    external.session.isAuthenticated = true;
+    external.session.needsOnboarding = true;
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(RootNavigator));
+    });
+    expect(mounted!.root.findByType('Redirect').props.href).toEqual({
+      pathname: '/onboarding',
+      params: { returnTo: '/invite/guest-token?kind=group-guest' },
+    });
+    await act(async () => mounted!.unmount());
   });
 
   it('completes callback then the actual session guard allows an existing member back to the Group landing', async () => {
@@ -240,18 +380,7 @@ describe('production Group auth return screens', () => {
       await act(async () => {
         mounted!.update(screen(OnboardingScreen));
       });
-      await act(async () => {
-        (
-          mounted!.root.findByProps({ label: 'Username *' }).props
-            .onChangeText as (value: string) => void
-        )('reader');
-      });
-      await act(async () => {
-        await (
-          mounted!.root.findByType('Button').props
-            .onPress as () => Promise<void>
-        )();
-      });
+      await submitUsername(mounted!, 'reader');
       expect(external.replace).toHaveBeenLastCalledWith(returnTo);
       follow(returnTo);
       external.route.segments = ['groups'];
@@ -285,14 +414,7 @@ describe('production Group auth return screens', () => {
     await act(async () => {
       mounted!.update(screen(OnboardingScreen));
     });
-    const input = mounted!.root.findByProps({ label: 'Username *' });
-    await act(async () => {
-      (input.props.onChangeText as (value: string) => void)('bookreader');
-    });
-    const submit = mounted!.root.findByType('Button');
-    await act(async () => {
-      await (submit.props.onPress as () => Promise<void>)();
-    });
+    await submitUsername(mounted!, 'bookreader');
     expect(external.completeOnboarding).toHaveBeenCalledWith({
       username: 'bookreader',
       displayName: undefined,
@@ -386,20 +508,44 @@ describe('production private questionnaire auth return', () => {
     await act(async () => {
       mounted!.update(screen(OnboardingScreen));
     });
-    await act(async () => {
-      (
-        mounted!.root.findByProps({ label: 'Username *' }).props
-          .onChangeText as (value: string) => void
-      )('returningreader');
-    });
-    await act(async () => {
-      await (
-        mounted!.root.findByType('Button').props.onPress as () => Promise<void>
-      )();
-    });
+    await submitUsername(mounted!, 'returningreader');
     expect(external.replace).toHaveBeenLastCalledWith(
       '/groups/group-123/questionnaire/history'
     );
     await act(async () => mounted!.unmount());
   });
+});
+
+it('returns to the Invited directory tab after signing in from a direct link', async () => {
+  external.route.pathname = '/groups';
+  external.route.segments = ['groups'];
+  external.route.params = { tab: 'invited' };
+  external.session = {
+    isAuthenticated: false,
+    isLoading: false,
+    needsOnboarding: null,
+    user: null,
+  };
+  let mounted!: Mounted;
+  await act(async () => {
+    mounted = renderer.create(screen(RootNavigator));
+  });
+  try {
+    const signIn = mounted.root.findByType('Redirect').props.href;
+    expect(signIn).toEqual({
+      pathname: '/(auth)/sign-in',
+      params: { returnTo: '/groups?tab=invited' },
+    });
+    follow(signIn as Parameters<typeof follow>[0]);
+    external.session.isAuthenticated = true;
+    external.session.needsOnboarding = false;
+    await act(async () => {
+      mounted.update(screen(RootNavigator));
+    });
+    expect(mounted.root.findByType('Redirect').props.href).toBe(
+      '/groups?tab=invited'
+    );
+  } finally {
+    await act(async () => mounted.unmount());
+  }
 });

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { NewPostButton } from './new-post-button';
 
-vi.mock('@/hooks/use-mobile', () => ({ useMobile: () => false }));
+vi.mock('@/hooks/use-mobile', () => ({ useMobileLayout: () => false }));
 const permissions = {
   createPosts: 'EVERYONE',
   inviteMembers: 'MODERATOR',

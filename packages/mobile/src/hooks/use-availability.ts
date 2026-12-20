@@ -11,6 +11,13 @@ export function useEventAvailabilityData(eventId: Id<'events'> | undefined) {
   );
 }
 
+export function useEventPotentialDates(eventId: Id<'events'> | undefined) {
+  return useQuery(
+    api.availability.queries.getEventPotentialDates,
+    eventId ? { eventId } : 'skip'
+  );
+}
+
 export function useSubmitAvailability() {
   const mutation = useMutation(api.availability.mutations.submitAvailability);
 

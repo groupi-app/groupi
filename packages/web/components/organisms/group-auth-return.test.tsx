@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
-import { ConvexHttpClient } from 'convex/browser';
 import { getFunctionName } from 'convex/server';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import GroupQuestionnairePage from '@/app/(groups)/groups/[groupId]/questionnaire/page';
@@ -148,7 +147,8 @@ describe('Group landing authentication return through production routes', () => 
       );
       vi.spyOn(client, 'clearAuth').mockImplementation(() => {});
       const listeners = new Set<() => void>();
-      vi.spyOn(client, 'watchQuery').mockImplementation((...[query]) => ({
+      const watchQuery = vi.spyOn(client, 'watchQuery');
+      watchQuery.mockImplementation((...[query]) => ({
         onUpdate: listener => {
           listeners.add(listener);
           return () => {
@@ -160,6 +160,8 @@ describe('Group landing authentication return through production routes', () => 
           const name = getFunctionName(query);
           if (name === 'users/queries:getCurrentUserData')
             return external.needsOnboarding ? newUser : existingUser;
+          if (name === 'users/queries:checkUsernameAvailability')
+            return { available: true };
           if (name === 'users/queries:checkNeedsOnboarding')
             return external.needsOnboarding;
           if (name === 'auth/queries:getCurrentUser') return existingUser.user;
@@ -218,9 +220,6 @@ describe('Group landing authentication return through production routes', () => 
           listeners.forEach(listener => listener());
           return null;
         });
-      const availability = vi
-        .spyOn(ConvexHttpClient.prototype, 'query')
-        .mockResolvedValue({ available: true });
       const mounted = render(<FixtureRoutes client={client} />);
       const user = userEvent.setup();
       await user.type(
@@ -253,7 +252,11 @@ describe('Group landing authentication return through production routes', () => 
         expect(mutation.mock.calls[0][1]).toMatchObject({
           username: 'newmember',
         });
-        expect(availability).toHaveBeenCalled();
+        const availability = watchQuery.mock.calls.find(
+          ([query]) =>
+            getFunctionName(query) === 'users/queries:checkUsernameAvailability'
+        );
+        expect(availability?.[1]).toEqual({ username: 'newmember' });
       }
       await screen.findByRole('heading', {
         name: destination.endsWith('/questionnaire')
@@ -262,6 +265,7 @@ describe('Group landing authentication return through production routes', () => 
       });
       expect(external.path).toBe(destination);
       if (!destination.endsWith('/questionnaire')) {
+        await user.click(screen.getByText('Apply to join', { exact: true }));
         await user.type(
           screen.getByRole('textbox', { name: 'Why join?' }),
           'Meet neighbors'
@@ -291,7 +295,6 @@ describe('Group landing authentication return through production routes', () => 
         ).toBe(true);
       }
       mounted.unmount();
-      availability.mockRestore();
       await client.close();
     }
   );

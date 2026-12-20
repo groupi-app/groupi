@@ -1,3 +1,4 @@
+import { removeToolPin } from '../contentFeed/toolPins';
 import { publicPage } from '../lib/pagination';
 import { ConvexError } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
@@ -367,6 +368,7 @@ export async function purgeTool(ctx: MutationCtx, toolId: Id<'groupTools'>) {
     .withIndex('by_toolId', q => q.eq('toolId', toolId))
     .unique();
   if (config) await ctx.db.delete(config._id);
+  await removeToolPin(ctx, toolId);
   await ctx.db.delete(toolId);
 }
 export async function removeResult(

@@ -192,6 +192,7 @@ export default function HomeScreen() {
             <EventCard
               event={item.event}
               membership={item.membership}
+              historyOnly={'historyOnly' in item && item.historyOnly === true}
               organizer={item.organizer}
               isMuted={mutedEventIds.has(item.event._id)}
             />

@@ -9,13 +9,13 @@ import { Pin, MoreHorizontal } from 'lucide-react';
 import { ActionMenu } from '@/components/ui/action-menu';
 import { ActionMenuButton } from '@/components/ui/action-menu-button';
 import { useActionMenu } from '@/hooks/use-action-menu';
-import { usePinnedGroupPosts } from '@/hooks/convex/use-post-controls';
 import {
   usePostStateActions,
   PostStateMenuItems,
   type PostState,
 } from '@/features/discussion/post-state-actions';
-import { GroupPollFeed } from '@/components/organisms/group-polls';
+import { ContentFeed, type PostRow } from '@/features/content/feed';
+import { GroupNewContent } from '@/features/content/group-new-content';
 import { Button } from '@/components/ui/button';
 import { GroupConfirmedAction } from '@/components/organisms/group-confirmed-action';
 import { AttachmentGallery } from '@/components/attachments';
@@ -31,82 +31,31 @@ import {
 } from '@/hooks/convex/use-presence';
 import * as hooks from '@/hooks/convex/use-group-posts';
 
-export function GroupPosts({ groupId }: { groupId: Id<'groups'> }) {
-  const group = useGroup(groupId);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const eligible =
-    group && group.joiningQuestionnaire?.canAccessMemberContent !== false;
-  const posts = hooks.useGroupPosts(
-    eligible
-      ? {
-          groupId,
-          excludePinned: true,
-          paginationOpts: { numItems: 20, cursor },
-        }
-      : 'skip'
-  );
-  const pinned = usePinnedGroupPosts(eligible ? { groupId } : 'skip');
-  const pinnedIds = new Set((pinned ?? []).map(post => post._id));
-  if (group === undefined) return <p role='status'>Loading Group…</p>;
-  if (!eligible)
-    return (
-      <p>
-        Current Group membership and completed required onboarding are needed to
-        view posts.
-      </p>
-    );
+export function GroupContentFeed({
+  groupId,
+  manager,
+}: {
+  groupId: Id<'groups'>;
+  manager: boolean;
+}) {
   return (
-    <section aria-labelledby='group-posts-heading' className='space-y-4'>
-      <h2 id='group-posts-heading' className='font-heading text-2xl font-bold'>
-        Posts
-      </h2>
-      {pinned === undefined ? (
-        <p role='status'>Loading pinned posts…</p>
-      ) : (
-        pinned.length > 0 && (
-          <div aria-label='Pinned posts' className='space-y-3'>
-            {[...pinned]
-              .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0))
-              .map(post => (
-                <GroupPostCard key={post._id} post={post} groupId={groupId} />
-              ))}
-          </div>
-        )
-      )}
-      <GroupPollFeed groupId={groupId} />
-      {posts === undefined ? (
-        <p role='status'>Loading posts…</p>
-      ) : (
-        <>
-          {!posts.page.length && !pinned?.length && <p>No posts yet.</p>}
-          {posts.page
-            .filter(post => !pinnedIds.has(post._id))
-            .map(post => (
-              <GroupPostCard key={post._id} post={post} groupId={groupId} />
-            ))}
-          {!posts.isDone && (
-            <Button
-              variant='outline'
-              onClick={() => setCursor(posts.continueCursor)}
-            >
-              Next posts
-            </Button>
-          )}
-          {cursor && (
-            <Button variant='ghost' onClick={() => setCursor(null)}>
-              Newest posts
-            </Button>
-          )}
-        </>
-      )}
-    </section>
+    <ContentFeed
+      parent={{ groupId }}
+      newAction={<GroupNewContent groupId={groupId} manager={manager} />}
+      renderPost={row =>
+        row.scope === 'GROUP' ? (
+          <GroupPostCard post={row.post} groupId={groupId} />
+        ) : null
+      }
+    />
   );
 }
+
 function GroupPostCard({
   post,
   groupId,
 }: {
-  post: NonNullable<ReturnType<typeof hooks.useGroupPosts>>['page'][number];
+  post: Extract<PostRow, { scope: 'GROUP' }>['post'];
   groupId: Id<'groups'>;
 }) {
   return (
@@ -136,13 +85,15 @@ function GroupPostCard({
       {post.unreadCount > 0 && (
         <p
           className='text-sm font-semibold text-primary'
-          aria-label={`${post.unreadCount} unread notifications`}
+          aria-label={`${post.unreadCount}${post.unreadCountIsLowerBound ? '+' : ''} unread notifications`}
         >
           Unread
         </p>
       )}
       <p className='text-sm text-muted-foreground'>
-        {post.replyCount} {post.replyCount === 1 ? 'reply' : 'replies'}
+        {post.replyCount}
+        {post.replyCountIsLowerBound ? '+' : ''}{' '}
+        {post.replyCount === 1 ? 'reply' : 'replies'}
         {post.repliesDisabled ? ' · Replies closed' : ''}
       </p>
     </article>

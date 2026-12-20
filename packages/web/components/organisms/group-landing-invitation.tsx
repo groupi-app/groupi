@@ -7,45 +7,60 @@ import { Button } from '@/components/ui/button';
 import { useGroup } from '@/hooks/convex/use-groups';
 import { useMyGroupInviteForGroup } from '@/hooks/convex/use-group-invitations';
 import { useJoiningQuestionnaireAccess } from '@/hooks/convex/use-group-questionnaire';
-import { GroupJoiningQuestionnaire } from './group-joining-questionnaire';
+import { GroupApplications } from './group-applications';
 import { GroupInvitationCard } from './group-invitation-card';
 
 // Mount only for authenticated viewers. The link itself grants no invitation.
-export function GroupLandingInvitation({ groupId }: { groupId: Id<'groups'> }) {
+export function GroupLandingInvitation({
+  groupId,
+  showApplicationHistory,
+}: {
+  groupId: Id<'groups'>;
+  showApplicationHistory: boolean;
+}) {
   const ownInvite = useMyGroupInviteForGroup(groupId);
   const ownGroup = useGroup(groupId);
   const questionnaireAccess = useJoiningQuestionnaireAccess({ groupId });
   const router = useRouter();
+
   if (ownInvite === undefined || ownGroup === undefined)
     return <p role='status'>Checking your Group access…</p>;
+
+  const actionableInvite =
+    ownInvite?.status === 'PENDING' && ownInvite.available;
+  const memberUrl = `/groups/${groupId}`;
+  const needsOnboarding = ownGroup?.joiningQuestionnaire?.requiresCompletion;
   return (
-    <div className='space-y-4'>
-      {questionnaireAccess?.canRead &&
-        (questionnaireAccess.isMember ? (
-          <GroupJoiningQuestionnaire groupId={groupId} />
-        ) : (
+    <div className='flex flex-col gap-4'>
+      {ownGroup ? (
+        <Button asChild className='self-start'>
           <Link
-            href={`/groups/${groupId}/questionnaire`}
-            className='text-primary underline'
+            href={needsOnboarding ? `${memberUrl}/questionnaire` : memberUrl}
           >
-            Your saved questionnaire records
+            {needsOnboarding ? 'Finish onboarding' : 'Open Group'}
           </Link>
-        ))}
-      {ownInvite && (
+        </Button>
+      ) : ownInvite ? (
         <GroupInvitationCard
           invitation={ownInvite}
           onOpenGroup={id => router.push(`/groups/${id}`)}
         />
-      )}
-      {ownGroup ? (
-        <Button asChild>
-          <Link href={`/groups/${groupId}`}>Open Group</Link>
-        </Button>
-      ) : (
-        <p className='text-sm text-muted-foreground'>
-          This page is not an invitation. A manager invitation or an approved
-          application is required to become a member.
-        </p>
+      ) : null}
+      <GroupApplications
+        groupId={groupId}
+        landing={{
+          member: Boolean(ownGroup),
+          invited: actionableInvite,
+          showHistory: showApplicationHistory,
+        }}
+      />
+      {!ownGroup && questionnaireAccess?.canRead && (
+        <Link
+          href={`${memberUrl}/questionnaire`}
+          className='self-start text-primary underline'
+        >
+          Your saved questionnaire records
+        </Link>
       )}
     </div>
   );

@@ -1,13 +1,13 @@
-import {
-  Children,
-  isValidElement,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { act, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { FormState } from '@/context/create-event-context';
+import {
+  CreateEventProvider,
+  type FormState,
+} from '@/context/create-event-context';
 
 const mocks = vi.hoisted(() => ({
   formState: {} as FormState,
@@ -17,14 +17,6 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }));
 
-vi.mock('react', async importOriginal => {
-  const actual = (await importOriginal()) as typeof import('react');
-  return { ...actual, useState: <T,>(initial: T) => [initial, vi.fn()] };
-});
-
-vi.mock('../../../context/create-event-context', () => ({
-  useCreateEventForm: () => ({ formState: mocks.formState }),
-}));
 vi.mock('../../../hooks/use-events', () => ({
   useCreateEvent: () => mocks.createEvent,
 }));
@@ -39,6 +31,23 @@ vi.mock('@groupi/shared/platform', () => ({
 }));
 
 import { ReviewStep } from '../review-step';
+
+const require = createRequire(import.meta.url);
+type Mounted = {
+  root: {
+    findByProps: (props: Record<string, unknown>) => {
+      props: { onPress: () => Promise<void> };
+    };
+  };
+  unmount: () => void;
+};
+const renderer = require(
+  require.resolve('react-test-renderer', {
+    paths: [
+      dirname(require.resolve('@testing-library/react-native/package.json')),
+    ],
+  })
+) as { create: (element: ReactNode) => Mounted };
 
 function createFormState(overrides: Partial<FormState> = {}): FormState {
   return {
@@ -64,28 +73,21 @@ function createFormState(overrides: Partial<FormState> = {}): FormState {
   };
 }
 
-function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
-  if (
-    node === null ||
-    node === undefined ||
-    typeof node === 'string' ||
-    typeof node === 'number' ||
-    typeof node === 'boolean'
-  ) {
-    return [];
-  }
-  if (!isValidElement<Record<string, unknown>>(node)) {
-    return Children.toArray(node).flatMap(elements);
-  }
-  return [node, ...elements(node.props.children as ReactNode)];
-}
-
 async function submitReview() {
-  const tree = ReviewStep({ onBack: vi.fn() });
-  const buttons = elements(tree).filter(element => element.type === 'Button');
-  const createButton = buttons.at(-1);
-  if (!createButton) throw new Error('Create Event button was not rendered');
-  await (createButton.props.onPress as () => Promise<void>)();
+  let tree!: Mounted;
+  await act(async () => {
+    tree = renderer.create(
+      <CreateEventProvider initialState={mocks.formState}>
+        <ReviewStep onBack={vi.fn()} />
+      </CreateEventProvider>
+    );
+  });
+  try {
+    const createButton = tree.root.findByProps({ children: 'Create Event' });
+    await act(async () => createButton.props.onPress());
+  } finally {
+    await act(async () => tree.unmount());
+  }
 }
 
 describe('create event payload', () => {

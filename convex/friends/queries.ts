@@ -9,6 +9,8 @@ import {
 } from '../auth';
 import { Id, Doc } from '../_generated/dataModel';
 import { components } from '../_generated/api';
+import { hasCurrentGroupEventParticipation } from '../groupEvents/access';
+import { sharedEvents } from '../lib/privacy';
 
 /**
  * Helper to get user data with fallback for test environment
@@ -467,25 +469,9 @@ async function getMutualEventCount(
   personId1: Id<'persons'>,
   personId2: Id<'persons'>
 ): Promise<number> {
-  // Get events for person 1
-  const memberships1 = await ctx.db
-    .query('memberships')
-    .withIndex('by_person', q => q.eq('personId', personId1))
-    .collect();
-  const eventIds1 = new Set(memberships1.map(m => m.eventId));
-
-  // Get events for person 2
-  const memberships2 = await ctx.db
-    .query('memberships')
-    .withIndex('by_person', q => q.eq('personId', personId2))
-    .collect();
-
-  // Count overlapping events
   let count = 0;
-  for (const m of memberships2) {
-    if (eventIds1.has(m.eventId)) {
-      count++;
-    }
+  for await (const _event of sharedEvents(ctx, personId1, personId2)) {
+    count++;
   }
 
   return count;
@@ -645,45 +631,37 @@ export const getUsersWithMutualEvents = query({
       .withIndex('by_person', q => q.eq('personId', currentPerson._id))
       .collect();
 
-    const myEventIds = myMemberships.map(m => m.eventId);
+    const mutualPersonCounts = new Map<Id<'persons'>, number>();
 
-    if (myEventIds.length === 0) {
-      return [];
-    }
-
-    // Get all memberships for those events (other users)
-    const mutualPersonCounts = new Map<
-      Id<'persons'>,
-      { count: number; eventIds: Id<'events'>[] }
-    >();
-
-    for (const eventId of myEventIds) {
+    for (const myMembership of myMemberships) {
+      const event = await ctx.db.get(myMembership.eventId);
+      if (
+        !event ||
+        !(await hasCurrentGroupEventParticipation(ctx, event, myMembership))
+      ) {
+        continue;
+      }
       const eventMemberships = await ctx.db
         .query('memberships')
-        .withIndex('by_event', q => q.eq('eventId', eventId))
+        .withIndex('by_event', q => q.eq('eventId', event._id))
         .collect();
 
       for (const membership of eventMemberships) {
-        // Skip current user
-        if (membership.personId === currentPerson._id) continue;
-
-        const existing = mutualPersonCounts.get(membership.personId);
-        if (existing) {
-          existing.count++;
-          existing.eventIds.push(eventId);
-        } else {
-          mutualPersonCounts.set(membership.personId, {
-            count: 1,
-            eventIds: [eventId],
-          });
+        if (
+          membership.personId === currentPerson._id ||
+          !(await hasCurrentGroupEventParticipation(ctx, event, membership))
+        ) {
+          continue;
         }
+        const count = mutualPersonCounts.get(membership.personId) ?? 0;
+        mutualPersonCounts.set(membership.personId, count + 1);
       }
     }
 
     // Get person details and friendship status for each mutual person
     const results = await Promise.all(
       Array.from(mutualPersonCounts.entries()).map(
-        async ([personId, { count }]) => {
+        async ([personId, count]) => {
           const person = await ctx.db.get(personId);
           if (!person) return null;
 

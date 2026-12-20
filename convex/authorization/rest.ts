@@ -1,3 +1,7 @@
+import {
+  getEffectiveEventMemberships,
+  getOrComputeMemberCount,
+} from '../lib/memberCount';
 import { checkBoundedAttachments, attachIntegrationFiles } from './uploads';
 import { attendanceMember } from '../availability/contracts';
 import { contentSummary, contentDetail } from '../discussion/rest';
@@ -276,7 +280,12 @@ export const execute = internalMutation({
               q.eq('personId', grant.grantorPersonId).eq('eventId', id)
             )
             .unique();
-          if (membership)
+          if (membership) {
+            const sourceEvent = await ctx.db.get(id);
+            const memberCount =
+              sourceEvent?.category === 'GROUP'
+                ? await getOrComputeMemberCount(ctx, id, sourceEvent)
+                : (sourceEvent?.memberCount ?? 0);
             events.push({
               id: event.id,
               title: event.title,
@@ -287,17 +296,24 @@ export const execute = internalMutation({
               chosenEndDateTime: event.chosenEndDateTime,
               createdAt: event.createdAt,
               updatedAt: event.updatedAt,
-              memberCount: (await ctx.db.get(id))?.memberCount ?? 0,
+              memberCount,
               userRole:
                 principal.kind === 'integration' ? null : membership.role,
               userRsvpStatus:
                 principal.kind === 'integration' ? null : membership.rsvpStatus,
             });
+          }
         }
       }
       data = events;
     } else if (input.operation === 'events.read') {
-      const event = eventId ? await readEventDetail(ctx, eventId) : null;
+      const event = eventId
+        ? await readEventDetail(
+            ctx,
+            eventId,
+            principal.kind === 'user' ? grant.grantorPersonId : undefined
+          )
+        : null;
       if (!event) throw denied();
       data = redactEvent(event);
     } else if (input.operation === 'events.update') {
@@ -337,10 +353,9 @@ export const execute = internalMutation({
         grant.grantorPersonId,
         'viewAttendeeList'
       );
-      const members = await ctx.db
-        .query('memberships')
-        .withIndex('by_event', q => q.eq('eventId', eventId!))
-        .collect();
+      const event = await ctx.db.get(eventId);
+      if (!event) throw denied();
+      const members = await getEffectiveEventMemberships(ctx, event);
       const profiles: Array<
         Infer<typeof publicProfile> | Infer<typeof attendanceMember>
       > = [];

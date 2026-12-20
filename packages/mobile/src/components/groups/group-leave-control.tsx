@@ -21,7 +21,7 @@ export function GroupLeaveControl({
     setError('');
     try {
       await leave({ groupId });
-      router.replace('/friends');
+      router.replace('/groups');
     } catch (failure) {
       setError(
         failure instanceof Error

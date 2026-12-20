@@ -86,6 +86,11 @@ function fixture(data: Record<string, unknown>) {
               .map(group => ({ groupId: group._id, name: group.name })) ?? [],
         };
       }
+      if (
+        name === 'groupEvents/discovery:listOwnedGroupEvents' &&
+        !(name in data)
+      )
+        return { page: [], isDone: true, continueCursor: '' };
       if (!(name in data)) throw new Error(`Unexpected query ${name}`);
       return data[name];
     },
@@ -186,17 +191,30 @@ it('offers a logistics preview and only permitted Group withdrawal with no Event
       <GroupSharedEvents groupId={groupId} />
     </ConvexProvider>
   );
-  expect(
-    screen.getByRole('link', { name: 'View Garden picnic logistics' })
-  ).toHaveAttribute('href', '/event/event-one/preview');
+  expect(screen.getByRole('link', { name: /Garden picnic/ })).toHaveAttribute(
+    'href',
+    '/event/event-one/preview'
+  );
   expect(
     screen.queryByRole('button', { name: /Join|Apply|Edit Event|Delete Event/ })
   ).not.toBeInTheDocument();
-  await userEvent
-    .setup()
-    .click(
-      screen.getByRole('button', { name: 'Withdraw Garden picnic from Group' })
-    );
+  const user = userEvent.setup();
+  const actions = screen.getByRole('button', {
+    name: 'Actions for Garden picnic',
+  });
+  await user.click(actions);
+  await user.click(screen.getByRole('menuitem', { name: 'Stop sharing' }));
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleName(
+    'Stop sharing this event?'
+  );
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Existing RSVPs');
+  expect(mutation).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(actions).toHaveFocus());
+  expect(mutation).not.toHaveBeenCalled();
+  await user.click(actions);
+  await user.click(screen.getByRole('menuitem', { name: 'Stop sharing' }));
+  await user.click(screen.getByRole('button', { name: 'Stop sharing' }));
   await waitFor(() => expect(mutation).toHaveBeenCalled());
   expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
     'groupEventAudiences/mutations:withdrawGroupEventAudience'
@@ -231,7 +249,7 @@ it('withholds withdrawal when current Group access does not permit it', async ()
     </ConvexProvider>
   );
   expect(
-    screen.queryByRole('button', { name: /Withdraw/ })
+    screen.queryByRole('button', { name: /Actions for/ })
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: 'Shared with' })
@@ -246,6 +264,11 @@ it('pages shared logistics without participant queries or unsupported admission 
     onUpdate: () => () => {},
     journal: () => undefined,
     localQueryResult: () => {
+      if (
+        getFunctionName(args[0]) ===
+        'groupEvents/discovery:listOwnedGroupEvents'
+      )
+        return { page: [], isDone: true, continueCursor: '' };
       expect(getFunctionName(args[0])).toBe(
         'groupEventAudiences/queries:listGroupSharedEvents'
       );
@@ -277,13 +300,13 @@ it('pages shared logistics without participant queries or unsupported admission 
     </ConvexProvider>
   );
   expect(
-    screen.getByText('No active Events on this page.')
+    screen.getByText('No upcoming events have been shared with this group.')
   ).toBeInTheDocument();
   await userEvent
     .setup()
-    .click(screen.getByRole('button', { name: 'Next shared Events' }));
+    .click(screen.getByRole('button', { name: 'Next shared events' }));
   expect(
-    await screen.findByRole('link', { name: 'View Undated meetup logistics' })
+    await screen.findByRole('link', { name: /Undated meetup/ })
   ).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /Withdraw|Join|Apply/ })
@@ -347,7 +370,9 @@ it('recovers a revoked query through the accessible retry action', async () => {
     .setup()
     .click(screen.getByRole('button', { name: 'Retry Event sharing' }));
   expect(
-    await screen.findByText('No active Events on this page.')
+    await screen.findByText(
+      'No upcoming events have been shared with this group.'
+    )
   ).toBeInTheDocument();
   mounted.unmount();
   await client.close();
@@ -361,6 +386,36 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ eventId: 'event-one' }),
   useRouter: () => ({ push: vi.fn() }),
 }));
+it('offers unjoined Group managers separate Manage and Join actions', async () => {
+  const { client, mutation } = fixture({
+    'events/queries:getEventLogistics': {
+      event: {
+        _id: eventId,
+        title: 'Garden picnic',
+        timezone: 'UTC',
+        chosenDateTime: null,
+        potentialDateTimeOptions: [],
+      },
+      organizer: null,
+      entryAction: 'JOIN',
+      canManageEvent: true,
+    },
+  });
+  const mounted = render(
+    <ConvexProvider client={client}>
+      <EventPreviewPage />
+    </ConvexProvider>
+  );
+  expect(
+    await screen.findByRole('link', { name: 'Manage Event' })
+  ).toHaveAttribute('href', '/event/event-one');
+  expect(
+    screen.getByRole('button', { name: 'Join Event' })
+  ).toBeInTheDocument();
+  expect(mutation).not.toHaveBeenCalled();
+  mounted.unmount();
+  await client.close();
+});
 it('opens the safe viewer route from Group logistics without mounting participation or Group-only admission', async () => {
   const event = {
     _id: eventId,
@@ -416,7 +471,7 @@ it('opens the safe viewer route from Group logistics without mounting participat
   );
   await userEvent
     .setup()
-    .click(screen.getByRole('link', { name: 'View Garden picnic logistics' }));
+    .click(screen.getByRole('link', { name: /Garden picnic/ }));
   expect(
     await screen.findByRole('heading', { name: 'Garden picnic', level: 1 })
   ).toBeInTheDocument();
@@ -434,6 +489,7 @@ it('opens the safe viewer route from Group logistics without mounting participat
       .mock.calls.every(([ref]) =>
         [
           'groupEventAudiences/queries:listGroupSharedEvents',
+          'groupEvents/discovery:listOwnedGroupEvents',
           'events/queries:getEventLogistics',
         ].includes(getFunctionName(ref))
       )
@@ -450,11 +506,12 @@ it('shows loading without implying a missing Event list', async () => {
       <GroupSharedEvents groupId={groupId} />
     </ConvexProvider>
   );
-  expect(screen.getByRole('status')).toHaveTextContent(
-    'Loading Group-shared Events'
+  expect(screen.getByText('Loading shared events…')).toHaveAttribute(
+    'role',
+    'status'
   );
   expect(
-    screen.queryByText('No active Events on this page.')
+    screen.queryByText('No upcoming events have been shared with this group.')
   ).not.toBeInTheDocument();
   mounted.unmount();
   await client.close();
@@ -504,6 +561,77 @@ it('pages server-filtered Groups and removes revoked options without dropping th
   expect(
     screen.getByRole('button', { name: 'Remove Neighbors audience' })
   ).toBeInTheDocument();
+  expect(mutation).not.toHaveBeenCalled();
+  mounted.unmount();
+  await client.close();
+});
+
+it('links event creators from the events section to the group-specific form', () => {
+  const { client } = fixture({
+    'groupEventAudiences/queries:listGroupSharedEvents': {
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    },
+  });
+  const mounted = render(
+    <ConvexProvider client={client}>
+      <GroupSharedEvents groupId={groupId} />
+    </ConvexProvider>
+  );
+  expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
+  mounted.rerender(
+    <ConvexProvider client={client}>
+      <GroupSharedEvents groupId={groupId} canCreate />
+    </ConvexProvider>
+  );
+  expect(screen.getByRole('link', { name: 'Create event' })).toHaveAttribute(
+    'href',
+    '/create/group/group-one'
+  );
+});
+
+it('shows owned Group plans in the existing section without a Stop sharing action', async () => {
+  const { client, mutation } = fixture({
+    'groupEvents/discovery:listOwnedGroupEvents': {
+      page: [
+        {
+          event: {
+            _id: 'owned-one',
+            title: 'Group gathering',
+            location: null,
+            chosenDateTime: null,
+            timezone: 'UTC',
+          },
+          entryAction: 'JOIN',
+        },
+      ],
+      isDone: true,
+      continueCursor: '',
+    },
+    'groupEventAudiences/queries:listGroupSharedEvents': {
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    },
+  });
+  const mounted = render(
+    <ConvexProvider client={client}>
+      <GroupSharedEvents groupId={groupId} />
+    </ConvexProvider>
+  );
+  expect(
+    screen.getAllByRole('heading', { name: 'Upcoming events' })
+  ).toHaveLength(1);
+  expect(screen.getByRole('link', { name: /Group gathering/ })).toHaveAttribute(
+    'href',
+    '/event/owned-one/preview'
+  );
+  expect(
+    screen.queryByRole('button', {
+      name: /Actions for|Stop sharing|Next shared events/,
+    })
+  ).not.toBeInTheDocument();
   expect(mutation).not.toHaveBeenCalled();
   mounted.unmount();
   await client.close();

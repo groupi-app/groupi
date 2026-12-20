@@ -12,7 +12,7 @@ cross-platform Maestro smoke tests and store delivery. Run EAS commands from
 | ----------------- | -------------------------- | ----------- | ------------------------------------------- |
 | `ios-simulator`   | None                       | Development | Local simulator development                 |
 | `e2e-test`        | None                       | Preview     | Automated preview Maestro tests             |
-| `preview`         | EAS-managed device signing | Preview     | Physical-device preview testing             |
+| `preview`         | EAS-managed device signing | Staging     | Physical-device preview testing             |
 | `production-test` | None                       | Production  | Non-mutating hosted production smoke tests  |
 | `acceptance`      | EAS-managed device signing | Production  | Installable production acceptance artifacts |
 | `production`      | EAS-managed store signing  | Production  | Store submission                            |
@@ -33,7 +33,7 @@ server/update/native boundary.
 ## One-time Expo and signing setup
 
 The app is linked to
-[`@theiasurette/groupi-mobile`](https://expo.dev/accounts/theiasurette/projects/groupi-mobile)
+[`@groupi-app/groupi-mobile`](https://expo.dev/accounts/groupi-app/projects/groupi-mobile)
 with project ID `15aeaffd-755c-4f24-96b9-dd9f1bc25e6f`. Install EAS CLI and
 sign in to the Groupi Expo owner account. Do not commit access tokens, signing
 keys, provisioning profiles, or store service-account JSON files.
@@ -45,33 +45,37 @@ eas credentials:configure-build --platform android --profile production
 eas credentials:configure-build --platform ios --profile production
 ```
 
-Android managed production signing is configured. The iOS App ID belongs to
-Apple team `X2HQQURT9V`; its explicit bundle ID is `com.groupi.mobile`, and
-Associated Domains is enabled. EAS-managed iOS signing is configured for
-physical-device previews, TestFlight, push entitlements, and App Store release.
+The checked-in linking configuration uses Apple prefix `X2HQQURT9V` and bundle
+ID `com.groupi.mobile`, and the native configuration declares Associated Domains.
+Before building, verify the matching App ID, entitlements, certificates,
+provisioning profiles, and EAS-managed Android/iOS credentials in the owner
+accounts. Source configuration alone does not establish current signing readiness.
+The dated activation record below describes earlier account verification.
 
-Create EAS `preview` and `production` environment variables for:
+Set these public variables in the corresponding EAS environments.
 
-- `EXPO_PUBLIC_CONVEX_URL`
-- `EXPO_PUBLIC_BETTER_AUTH_URL`
-- `EXPO_PUBLIC_BASE_URL=https://www.groupi.gg`
+| Variable                      | Preview environment (staging)           | Production environment                         |
+| ----------------------------- | --------------------------------------- | ---------------------------------------------- |
+| `EXPO_PUBLIC_BASE_URL`        | `https://test.groupi.gg`                | `https://www.groupi.gg`                        |
+| `EXPO_PUBLIC_BETTER_AUTH_URL` | `https://test.groupi.gg`                | `https://www.groupi.gg`                        |
+| `EXPO_PUBLIC_CONVEX_URL`      | `https://zany-rooster-824.convex.cloud` | `https://trustworthy-warthog-524.convex.cloud` |
 
-Configure the matching Convex deployments with `SITE_URL=https://www.groupi.gg`,
-`PASSKEY_RP_ID=www.groupi.gg`, `PASSKEY_RP_NAME=Groupi`, and
+Configure each Convex deployment's `SITE_URL` to match its web origin. For
+production passkeys, configure `PASSKEY_RP_ID=www.groupi.gg`,
+`PASSKEY_RP_NAME=Groupi`, and
 `PASSKEY_ANDROID_ORIGINS=android:apk-key-hash:w873D1alwFLJfrrUMIICkiPFCLB24Qxk0lZVeigieX8`.
-Authentication rejects missing, insecure, unrelated relying-party
-configuration, and unregistered Android certificate origins instead of
-silently falling back to localhost.
+Authentication requires a valid relying-party configuration and a registered
+Android certificate origin.
 
-The `acceptance`, `production-test`, and `production` build profiles fail during
-app configuration unless all three public URLs are present, use HTTPS, and
-point to the canonical Groupi web/auth host plus a Convex cloud deployment.
-This prevents a signed acceptance or store artifact from accidentally embedding
-local or preview web endpoints. Selecting the correct production Convex
-deployment remains an owner-controlled EAS environment operation.
+The EAS validation jobs resolve Expo app configuration using the same EAS
+environment as the build profile before Android or iOS builds begin.
+The `preview`, `acceptance`, `production-test`, and `production` profiles
+reject missing or mismatched destinations and project IDs during app
+configuration. If a destination changes, update the approved origin in
+`packages/mobile/app.config.ts` and its tests along with the hosted EAS variable.
 
-The build worker provides `EAS_BUILD_PROJECT_ID`; local development may still
-set `EAS_PROJECT_ID` in the ignored `packages/mobile/.env.local` file. Configure
+The build worker provides `EAS_BUILD_PROJECT_ID`. Local development may set
+`EAS_PROJECT_ID` in the ignored `packages/mobile/.env.local` file. Configure
 the matching Convex deployment with this project ID in
 `EXPO_ALLOWED_PROJECT_IDS` and `com.groupi.mobile` in
 `EXPO_ALLOWED_APP_IDS` before physical push testing.
@@ -94,11 +98,12 @@ The GitHub **Mobile Build and Release** workflow exposes five manual choices:
 - `release-internal`: signed store builds, Android internal-track release, and
   iOS App Store Connect upload.
 
-EAS-hosted `maestro` workflow jobs require a paid Expo plan. The preview and
-production E2E workflows and flows are ready, but the current Expo account
-cannot execute or fully validate that job type until the plan is enabled.
-Signed preview, production acceptance, and internal release workflows validate
-successfully without that entitlement.
+Before running hosted Maestro jobs, verify that the Expo account has the required
+plan entitlement and that the selected workflow passes the current hosted
+validator. Checked-in workflow definitions do not establish account access or a
+successful remote run. Signed preview, production acceptance, and internal release
+workflows use build/submit jobs rather than Maestro jobs; verify their signing and
+store prerequisites separately.
 
 The same pipelines can be run directly from the app directory:
 
@@ -110,11 +115,15 @@ pnpm build:acceptance
 pnpm release:internal
 ```
 
-E2E builds read the EAS `preview` environment. The current Maestro suite covers
+Preview E2E builds read the EAS `preview` environment, and production E2E builds
+read the EAS `production` environment. The checked-in Maestro flows cover
 cold launch, the native authentication surface, client-side email validation,
-and signed-out invite deep-link routing. Authenticated provider, session,
-attachment, event, and push delivery flows require preview test identities and
-a reachable E2E-enabled backend before they can be automated safely.
+signed-out invite/protected routing, and process recovery. The preview workflow
+also includes an authenticated fixture that signs in with a one-time test code,
+opens a seeded event and post, and cleans up its records. It requires a reachable
+E2E-enabled backend and fixture credentials; its presence does not establish a
+successful hosted run. Real provider sign-in, physical push delivery, and the
+remaining authenticated journeys require separate acceptance evidence.
 
 Production E2E intentionally excludes the authenticated fixture because that
 fixture creates and removes records. It runs only signed-out, non-destructive

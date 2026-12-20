@@ -6,21 +6,49 @@ import {
   usePathname,
   useSegments,
 } from 'expo-router';
-import { ActivityIndicator, View } from 'react-native';
+import { getLinkingURL } from 'expo-linking';
+import { useState } from 'react';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import { useGlobalUser } from '@/context/global-user-context';
-import { getAuthRouteDecision } from '@/lib/auth-route-policy';
+import {
+  getAuthRouteDecision,
+  groupsDirectoryPath,
+} from '@/lib/auth-route-policy';
+import { normalizeNativeIntentPath } from '@/lib/native-linking';
+
+function getAndroidPublicLaunchPath(): Href | null {
+  if (Platform.OS !== 'android') return null;
+
+  const path = normalizeNativeIntentPath(getLinkingURL() ?? '/');
+  return /^\/(?:g|invite)\//.test(path) ? (path as Href) : null;
+}
 
 export function RootNavigator() {
   const { isAuthenticated, isLoading, needsOnboarding } = useGlobalUser();
   const segments = useSegments();
   const pathname = usePathname();
-  const { returnTo } = useGlobalSearchParams<{ returnTo?: string }>();
+  const rootSegment = segments[0];
+  const [publicLaunchPath, setPublicLaunchPath] = useState(
+    getAndroidPublicLaunchPath
+  );
+  const hasRoute = rootSegment !== undefined || pathname !== '/';
+  if (hasRoute && publicLaunchPath) setPublicLaunchPath(null);
+  const { returnTo, tab, kind } = useGlobalSearchParams<{
+    returnTo?: string;
+    tab?: string;
+    kind?: string;
+  }>();
   const decision = getAuthRouteDecision({
     isLoading,
     isAuthenticated,
     needsOnboarding,
-    rootSegment: segments[0],
-    pathname,
+    rootSegment,
+    pathname:
+      pathname === '/groups'
+        ? groupsDirectoryPath(tab)
+        : kind === 'group-guest' && /^\/invite\/[a-zA-Z0-9_-]+$/.test(pathname)
+          ? `${pathname}?kind=group-guest`
+          : pathname,
     returnTo,
   });
 
@@ -30,6 +58,11 @@ export function RootNavigator() {
         <ActivityIndicator size='large' />
       </View>
     );
+  }
+
+  // Android can deliver the launch intent before Expo Router exposes its route.
+  if (!hasRoute && publicLaunchPath) {
+    return <Redirect href={publicLaunchPath} />;
   }
 
   if (decision.kind === 'sign-in') {

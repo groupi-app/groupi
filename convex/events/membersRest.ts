@@ -1,10 +1,14 @@
-import { eventViewer, requireAttendanceVisibility } from './attendance';
+import {
+  eventAuthorityViewer,
+  requireAttendanceVisibility,
+} from './attendance';
 import { attendeeSummary } from '../availability/reads';
 import { attendanceMember, ownRsvp } from '../availability/contracts';
 import { updateRSVPForPerson } from './scheduling';
 import { internalQuery, internalMutation } from '../_generated/server';
 import { v } from 'convex/values';
 import { Id } from '../_generated/dataModel';
+import { getEffectiveEventMemberships } from '../lib/memberCount';
 
 /**
  * Internal queries and mutations for member routes
@@ -15,16 +19,13 @@ export const listEventMembers = internalQuery({
   returns: v.object({ members: v.array(attendanceMember) }),
   handler: async (ctx, { eventId, personId }) => {
     const id = eventId as Id<'events'>;
-    const viewer = await eventViewer(ctx, id, personId);
+    const viewer = await eventAuthorityViewer(ctx, id, personId);
     requireAttendanceVisibility(viewer);
-    const members = await ctx.db
-      .query('memberships')
-      .withIndex('by_event', q => q.eq('eventId', id))
-      .collect();
+    const members = await getEffectiveEventMemberships(ctx, viewer.event);
     return {
       members: (
         await Promise.all(
-          members.map(member => attendeeSummary(ctx, member, viewer.membership))
+          members.map(member => attendeeSummary(ctx, member, viewer))
         )
       ).filter(member => member.user !== null),
     };

@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   },
   definitions: ['bring-list'] as string[],
   role: 'ORGANIZER',
+  category: 'INDEPENDENT',
   configs: [] as unknown[],
   enable: vi.fn(),
   disable: vi.fn(),
@@ -34,7 +35,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@/hooks/convex/use-events', () => ({
   useEventHeader: () => ({
-    event: { _id: 'event-one', title: 'Picnic' },
+    event: { _id: 'event-one', title: 'Picnic', category: state.category },
     userMembership: { role: state.role },
   }),
 }));
@@ -76,6 +77,7 @@ function saved(
   };
 }
 beforeEach(() => {
+  state.category = 'INDEPENDENT';
   state.draft = null;
   state.definitions = ['bring-list'];
   state.role = 'ORGANIZER';
@@ -86,6 +88,14 @@ beforeEach(() => {
   state.update.mockResolvedValue({ success: true });
 });
 describe('Event Settings feature management', () => {
+  it('omits server-wide Discord publication for private Group Events', () => {
+    state.category = 'GROUP';
+    state.definitions = ['bring-list', 'discord'];
+    render(<EventSettingsAddons eventId={eventId} />);
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
+    expect(screen.queryByText(/Discord/)).toBeNull();
+  });
+
   it('does not change configuration on mount and confirms destructive disable before any mutation', async () => {
     const user = userEvent.setup();
     render(<EventSettingsAddons eventId={eventId} />);

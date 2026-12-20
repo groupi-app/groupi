@@ -3,19 +3,18 @@
 
 import json
 import re
+import subprocess
 import sys
+from pathlib import Path
 from typing import Optional
 
 
-PROHIBITED_PNPM = re.compile(
-    r"\bpnpm\s+(?:dev|dev:web|dev:convex|dev:shared|dev:mobile|dev:all|"
-    r"build|build:web|build:convex|build:shared|build:mobile|start|preview|"
-    r"convex:dev|convex:deploy)\b"
+# Dispatch only repository script invocations. This hook cannot establish trust
+# in a checkout, infer an interactive alias, or authorize a native tool call.
+SCRIPT = re.compile(
+    r"(?:^|[\s/=;&|(])(?:pnpm|pnpx|npm|yarn|npx|next|turbo|convex|expo|vite)"
+    r"(?=\s|$|[;&|)])|\brex\s+run\b|^\s*(?:(?:ba|z)?sh\s+-\w*c|eval\s)"
 )
-NON_PNPM = re.compile(
-    r"\b(?:npm\s+(?:install|i|run|exec|ci|start|build|test)|yarn\s|npx\s+create-)"
-)
-RAW_NEXT = re.compile(r"\bnext\s+(?:dev|build|start)\b")
 COMMIT_TYPE = r"(?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
 COMMIT_HEADER = re.compile(rf"^{COMMIT_TYPE}(?:\([a-z,]+\))?!?:\s+(.+)$")
 
@@ -50,21 +49,24 @@ def main() -> None:
     tool_input = payload.get("tool_input") or {}
     command = tool_input.get("command") or tool_input.get("cmd") or ""
 
-    if PROHIBITED_PNPM.search(command):
-        deny(
-            "Dev servers, builds, previews, and Convex deploy commands are prohibited. "
-            "Use pnpm check, pnpm test:run, pnpm generate, or pnpm lint:fix; see "
-            ".agents/rules/scripts.md."
-        )
-        return
-
-    if NON_PNPM.search(command):
-        deny("Use pnpm for this repository; npm, yarn, and npx create commands are prohibited.")
-        return
-
-    if RAW_NEXT.search(command):
-        deny("Do not run the Next.js CLI directly. The development server is assumed to be running.")
-        return
+    if SCRIPT.search(re.sub(r"""['"\\]""", "", command)):
+        root = Path(__file__).resolve().parents[2]
+        cwd = Path(tool_input.get("workdir") or payload.get("cwd") or Path.cwd())
+        if cwd.resolve() != root:
+            deny("Check the selected checkout and run repository scripts from its root.")
+            return
+        try:
+            result = subprocess.run(
+                ["node", "scripts/workflow/policy.mjs", "--json", "--command", command],
+                cwd=root, capture_output=True, text=True, timeout=5, check=False,
+            )
+            report = json.loads(result.stdout)
+            if result.returncode or report["decision"] != "allow":
+                deny(report["reason"])
+                return
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            deny("Cannot verify repository command policy. Stop and review the checkout.")
+            return
 
     if re.search(r"\bgit\s+commit\b", command):
         message = commit_message(command)

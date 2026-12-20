@@ -661,3 +661,63 @@ export async function manageLink(
     );
   }
 }
+
+/** @param {Profile} profile @param {string} key @param {string} token @param {'verify'|'accept'} action */
+export async function respondToGroupGuestInvite(profile, key, token, action) {
+  inviteIdentifier(token, 'Group guest invitation token');
+  const health = record(await readApi(profile, key, '/health'));
+  const capabilities =
+    health.capabilities && typeof health.capabilities === 'object'
+      ? record(health.capabilities)
+      : {};
+  const support = capabilities.groupEventGuestInvites;
+  if (!support || typeof support !== 'object' || record(support).version !== 1)
+    throw new CliError(
+      'UNSUPPORTED_SERVER',
+      'This server does not support Group guest invitations.',
+      5
+    );
+
+  const result = await mutateApi(
+    profile,
+    key,
+    `/invites/${token}/group-event/${action}`,
+    {
+      method: 'POST',
+      body: {},
+      recovery:
+        'Verify the same Group guest invitation on this profile to see its current state.',
+    }
+  );
+  if (action === 'accept') {
+    const accepted = record(result);
+    return {
+      ...membership(accepted),
+      ...project(accepted, ['role', 'rsvpStatus']),
+    };
+  }
+
+  const verified = record(result);
+  const state = verified.state;
+  if (state === 'UNAVAILABLE') return { state };
+  if (state !== 'READY' && state !== 'JOINED')
+    throw new CliError(
+      'INVALID_RESPONSE',
+      'Invalid Group guest invitation state.',
+      5
+    );
+  const event = project(verified.event, [
+    'eventId',
+    'title',
+    'description',
+    'location',
+    'chosenDateTime',
+    'chosenEndDateTime',
+    'timezone',
+  ]);
+  return {
+    state,
+    event,
+    ...(state === 'JOINED' ? project(verified, ['rsvpStatus']) : {}),
+  };
+}

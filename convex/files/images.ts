@@ -6,7 +6,7 @@ import {
 } from '../_generated/server';
 import { components } from '../_generated/api';
 import { authComponent, type AuthUserId } from '../auth';
-import { eventViewer } from '../events/attendance';
+import { eventAuthorityViewer } from '../events/attendance';
 import { requireWriteRole, updateEventForPerson } from '../events/writes';
 import { claimUpload } from './uploads';
 import { validateImageMetadata } from './imageRules';
@@ -31,7 +31,7 @@ export const get = internalQuery({
         message: 'Account identity mismatch.',
       });
     if (eventId) {
-      const { event } = await eventViewer(ctx, eventId, personId);
+      const { event } = await eventAuthorityViewer(ctx, eventId, personId);
       return {
         storageId: event.imageStorageId ?? null,
         imageUrl: event.imageStorageId

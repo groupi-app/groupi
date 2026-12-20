@@ -2,6 +2,132 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Group Events #401 candidate (2026-12-12)
+
+The candidate targets `test` at `58e2b329`. On Android 16, the app and
+isolated Convex runtime both used source `5cc479e8`. Signed-out and wrong-account
+invitation previews withheld the private Event title and acceptance action.
+The intended recipient explicitly accepted and became an Attendee with RSVP
+Pending and no Group access.
+
+A derived Group manager with no Event membership edited Event details and
+offered Organizer to a participating Group member. The member accepted and
+later resigned in the native app. The role returned to Attendee with the same
+Event membership and RSVP Yes throughout.
+
+The [live email checkpoint](https://github.com/groupi-app/groupi/issues/401#issuecomment-7393783471)
+records real delivery and authenticated acceptance. Automated checks passed
+for 882 Convex contracts, 1,617 Convex tests, 1,748 web tests, 778 mobile tests,
+406 CLI tests, and 29 developer portal tests. SDK and installed-package
+checks passed. The CLI and portal references were regenerated from the
+candidate. Native runtime evidence covers Android. Staging acceptance remains
+pending review, merge and deployment.
+
+## Groups specification continuation (2026-12-03)
+
+Private Invite Lists #254 and its inline editor task #258 are closed. The
+authenticated Chromium check on staging frontend `c763b6d2` exercised the
+actual reload confirmation at 1440 and 390 pixels. The Android 16 touch run
+verified Save, Save and use, dirty Back, and absence of invitation writes.
+TalkBack spoke editor and discard transitions, restored focus to the retained
+draft after Keep Editing, and returned to From list after Discard and Save.
+
+The #261 applicant-label patch merged through #478 as `58e2b329` on `test`,
+and #261 is closed. All 732 native tests passed. The Android build spoke the
+applicant's name in Approve and Decline and exercised approval, required
+onboarding, private application history, and pending ownership navigation.
+The exact PR head passed the local macOS Node 24 workflow; the optional hosted
+macOS Node 24 job was cancelled. The staging readiness endpoint confirmed
+`58e2b329` with its existing test Convex backend.
+
+The #404 implementation at `c763b6d2` passed 204 focused Convex, SDK, web and
+native tests. Independent standards and spec reviews found no additional
+confirmed source defects. The [acceptance crosswalk](https://github.com/groupi-app/groupi/issues/413#issuecomment-7393588456)
+records the remaining controlled Discord checks. They require an ordinary
+consenting Discord account, which is currently unavailable.
+
+The #401 local branch `codex/groups-spec-integration` starts at `c763b6d2` on
+`test` and includes #478. It contains the accepted ADR, internal creation,
+explicit Join, derived management, named Organizer offers, lifecycle and
+history guards, bounded departure retirement, and private notification
+barriers. Group Upcoming events can show owned and shared Events in one
+section on web and native. The local checkpoint `e79bde2d` passed all 1,507
+Convex tests and `pnpm check`, with 860 generated and source contracts.
+The internal guest acceptance checkpoint `936f7c21` passed 1,530 Convex
+tests. The subsequent safe integration checkpoint passed `pnpm check` with
+861 matching contracts.
+
+The unpublished `codex/groups-spec-activation` draft joins the explicit
+creation adapter with both standard wizards, owner policy controls and the
+REST, SDK and CLI creation drafts. Authenticated loopback Chromium created a
+private Group Event with Organizer/Pending, showed it in Group Upcoming at
+390 pixels, and preserved the Independent default. The `86751b58` draft
+passed owner policy save and reload after the Group return contract fix,
+and passed `pnpm check` with 863 matching Convex contracts. Guest lifecycle
+continuity, role and provider integration, and matched native and
+nonproduction email acceptance remain release gates.
+
+## Cover photo upload candidate — 2026-12-02
+
+Based on `main` at `e48327b05b4f1cbae16f44e843f168db0d437b4e`. Web cover photo
+selection and upload failures now offer actionable size, format, connection,
+authorization, and retry guidance. Sentry tracing excludes cross-origin storage
+upload URLs so its tracing headers do not trigger rejected CORS preflights.
+The existing cover upload purpose is preserved.
+
+All 27 focused picker, upload-hook, and trace-propagation tests passed. A real
+signed-in upload against a matched deployed frontend/backend remains unverified;
+unit results do not establish production runtime acceptance. The approved web
+patch changeset is included. GitHub records the candidate's CI and merge state.
+
+## Event description and invite metadata candidate — 2026-11-25
+
+Based on `main` at `9ebfe89fe438a7aefa0b2f9a188b9b70605f200d`. Full Event descriptions on the web
+Event and invite pages preserve authored newlines and blank lines, including
+when long words wrap on narrow screens. Invite OpenGraph metadata formats the
+saved Event timezone and handles dates spanning midnight and DST transitions.
+The timezone field is additive; metadata without a timezone uses explicit UTC.
+
+An isolated Chromium fixture exercised both production components at phone and
+desktop widths. Six web metadata tests and the 25-test Convex invite REST
+suite passed. An authenticated Playwright regression was added but still needs
+a matched test backend and isolated account to run end to end. No production
+page or native app was changed. Vercel preview auto-provisioning is disabled for
+this branch.
+
+## Group approval notification candidate — 2026-11-25
+
+Based on `main` at `4db9524a6e1fab7ef8fe40f9a2f48498f08f0bae`. Web and native
+inbox links open the Group detail directly on approval. New push deliveries and
+previously queued approvals carry a Group-detail hint parsed by updated native
+clients; older builds can still open the Group landing. Already delivered
+pushes cannot change. Decline, reviewer, Event application and hosted status
+routes are unchanged.
+
+The approved patch changeset covers Convex, web and mobile. Automatic Vercel
+deployment is disabled for this branch because a normal preview would provision
+and configure a Convex backend. Signed-in browser and physical-phone tap
+verification remain open; no production changes were made.
+
+## Hosted application return editor candidate — 2026-11-11
+
+The candidate starts from `main` source
+`276f8dc7cbe3b628c6eda02627dc80571d5951cf`. The administrator-only hosted appearance
+editor now preserves and exposes optional `statusReturnUrl`; clearing the field
+removes the link. Backend administrator checks, registered HTTPS-origin validation,
+callback URIs, grants and consent remain unchanged.
+
+The reviewed editor and five regression tests were recovered in a clean cloud
+checkout with matching Git blob identities. Earlier local verification passed
+`pnpm check`, all 1,642 web tests and 21 related backend tests. The prior local
+build outcome is unverified because that computer disconnected. Authenticated
+browser acceptance remains open.
+
+The release candidate includes the approved `@groupi/web` patch changeset.
+Automatic Vercel deployment is disabled for `codex/red-room-status-return` so
+preview creation cannot provision a backend or configure credentials. This
+candidate has not been merged, deployed or applied to production configuration.
+
 ## Table of Contents
 
 - [UI regression candidate — 2026-10-25](#ui-regression-candidate--2026-10-25)
@@ -372,3 +498,62 @@ Original feature-source verification passed 27 web and 60 backend tests. Those r
 Automatic Vercel deployment is disabled for this candidate branch. No backend configuration, deployment, live Sentry submission, or remote Git publication is included. Builds remain blocked pending explicit approval for potential Sentry build-data transmission. Hosted verification and release require separate authorization.
 
 TEST transplant validation passed all 87 feature tests (27 web, 60 backend) after a pinned pnpm 10.12.1 frozen install with lifecycle scripts disabled. The first offline install lacked cached `fast-xml-parser@4.5.3` files; a bounded registry fetch recovered that pinned dependency without changing the lockfile. Existing TEST lock entries are preserved; only the sharp 0.35.5 closure and feature importer edges are added. No build, backend configuration, deployment, or remote publication was performed.
+
+## Verified TEST UI and release conflict candidate — 2026-10-27
+
+PR #438 and its focused acceptance follow-up PR #440 are merged into test. Hosted
+`https://test.groupi.gg` serves `3a77cf3a25a2ebb7076c88c80b0cfcc9456bd692` against
+existing preview `zany-rooster-824`; the guarded frontend-only build made no
+backend/configuration/credential writes. All 22 applicable exact-head checks passed
+before each explicitly approved review-only admin override, and merged-head
+application/CLI checks and public staging readiness passed. No rule was edited.
+The last reviewed backend deployment remains `a4c41d9f`; no backend source changed
+in either publication follow-up.
+
+Authenticated hosted content/navigation acceptance passed 99 checks/80 screenshots
+on 9c560334. Final 3a77cf3a acceptance passed eight Light/Dark registration-focus
+cases at 1440/320/375/390 and two complete real Monaco-model draft scenarios with
+both editors at all four widths. The report distinguishes model editing from the
+multiline keyboard harness autoindent failure. A Dark YAML syntax-contrast
+observation remains for user review; no full contrast audit is claimed. Native
+devices/VoiceOver, live Discord installation/linking and add-on server publication
+were not exercised. All 54 disposable actor records across the runtime phases are
+cleaned. Final fresh exports 733→733 show no fixture references, pre-existing
+deletions or storage changes; only scheduled Discord polling timestamps changed.
+Private source/data/component/storage backups are verified and retained in the
+task artifacts. No destructive restore was performed.
+
+Draft release PR #439 remains unmerged; main is untouched. Its test source has a
+lockfile conflict against main a9204102. Local release candidate
+`codex/release-lock-resolution` integrates those two pinned sources in a separate
+worktree, preserving verified TEST. Only pnpm-lock.yaml conflicts; manifests merge
+cleanly. Initial pnpm generation ignored malformed duplicate YAML and attempted a
+broad graph refresh; that result is quarantined, not accepted. Source-based lock
+reconstruction and pinned pnpm 10.12.1 reconciliation retain main Sharp 0.35.5 and
+Joi 17.13.8, test auth/Storybook/override pins, all eight workspaces and compatible
+source transitive updates. The generated graph has no missing edges, new package
+versions, outside-source importer versions or integrity conflicts. Clean frozen
+installation preserves its lock hash. Local quality/contracts, all seven package
+test suites and web/portal builds passed. Candidate automatic Vercel deployment is
+suppressed before review publication; no manual candidate deployment is allowed.
+Because GitHub PR heads are immutable, preserving verified test requires a
+separate replacement draft PR rather than changing PR #439's source. The candidate
+has not been runtime-deployed. Main/production merge, registry publication, new
+credentials and backend rollout remain outside authorization.
+
+## Hosted OAuth consent candidate — 2026-11-23
+
+PR #462 (`fix/web-consent-profile`, based on main `c15f6342`) simplifies native
+hosted web consent presentation while preserving exact requested actions,
+account-switch routing, grant boundaries, opt-ins, expiry and continuation-origin
+verification. Its exact branch has automatic Vercel deployment disabled.
+Theia approved the `@groupi/web` patch changeset and merging this PR after required
+checks pass, with normal production CI afterward. No check/protection bypass,
+manual deployment, account mutation or authenticated production QA is authorized.
+Local consent tests (20), authorization tests (78), offline deployment-boundary
+tests (12), lint, all-package types, 840 contracts and formatting passed. The
+original candidate CI passed package, quality and build checks; browser-history
+setup failed while installing Chromium, before running its tests. Playwright 1.58 rejects the Ubuntu 26.04 runner selected by `ubuntu-latest`;
+the candidate pins only browser-history CI to supported Ubuntu 24.04 without
+changing its tests or failure handling. Release-note publication and fresh
+candidate checks are separate from deployed acceptance.

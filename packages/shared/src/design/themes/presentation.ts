@@ -97,6 +97,10 @@ function luminance(color: Color) {
   return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
 }
 
+function roundChannels([red, green, blue, alpha]: Color): Color {
+  return [Math.round(red), Math.round(green), Math.round(blue), alpha];
+}
+
 function foreground(color: Color) {
   const light = luminance(color);
   return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? '#000000' : '#ffffff';
@@ -172,6 +176,97 @@ export function resolveThemePresentation(
   const page = composite(pageColor ?? fallback, fallback);
   const surfaceColor = parseColor(tokens.background.surface);
   const surface = composite(surfaceColor ?? page, page);
+  function readableText(preferred: string, fill: string, behind: Color) {
+    const background = parseColor(fill);
+    if (!background) return preferred;
+
+    const painted = roundChannels(composite(background, behind));
+    const text = parseColor(preferred);
+    if (text) {
+      const backgroundLuminance = luminance(painted);
+      const textLuminance = luminance(roundChannels(composite(text, painted)));
+      const contrast =
+        (Math.max(backgroundLuminance, textLuminance) + 0.05) /
+        (Math.min(backgroundLuminance, textLuminance) + 0.05);
+      if (contrast >= 4.5) return preferred;
+    }
+    return foreground(painted);
+  }
+
+  for (const key of [
+    'primary',
+    'secondary',
+    'tertiary',
+    'muted',
+    'heading',
+    'body',
+    'caption',
+  ] as const) {
+    tokens.text[key] = readableText(
+      tokens.text[key],
+      tokens.background.page,
+      fallback
+    );
+  }
+  tokens.text.onSurface = readableText(
+    tokens.text.onSurface,
+    tokens.background.surface,
+    page
+  );
+  tokens.text.onPrimary = readableText(
+    tokens.text.onPrimary,
+    tokens.brand.primary,
+    surface
+  );
+  tokens.text.onError = readableText(
+    tokens.text.onError,
+    tokens.background.error,
+    surface
+  );
+
+  const legacyPage = composite(
+    parseColor(tokens.legacy.background) ?? fallback,
+    fallback
+  );
+  for (const [text, fill, behind] of [
+    ['foreground', 'background', fallback],
+    ['cardForeground', 'card', legacyPage],
+    ['popoverForeground', 'popover', legacyPage],
+    ['mutedForeground', 'muted', legacyPage],
+    ['primaryForeground', 'primary', surface],
+    ['secondaryForeground', 'secondary', surface],
+    ['accentForeground', 'accent', surface],
+    ['destructiveForeground', 'destructive', surface],
+  ] as const) {
+    tokens.legacy[text] = readableText(
+      tokens.legacy[text],
+      tokens.legacy[fill],
+      behind
+    );
+  }
+
+  const nativeSurfaceForegrounds = {
+    card: readableText(
+      overrides.text?.primary ?? source.text.primary,
+      tokens.background.surface,
+      page
+    ),
+    cardMuted: readableText(
+      overrides.text?.muted ?? source.text.muted,
+      tokens.background.surface,
+      page
+    ),
+    popover: readableText(
+      overrides.text?.primary ?? source.text.primary,
+      tokens.background.elevated,
+      page
+    ),
+    muted: readableText(
+      overrides.text?.muted ?? source.text.muted,
+      overrides.background?.sunken ?? tokens.background.interactive,
+      page
+    ),
+  };
   function treatment(fill: string) {
     const parsed = parseColor(fill);
     const color = composite(parsed ?? fallback, surface);
@@ -200,6 +295,7 @@ export function resolveThemePresentation(
   }
   return {
     tokens,
+    nativeSurfaceForegrounds,
     surface: css(surface),
     actions: {
       primary: treatment(tokens.legacy.primary),

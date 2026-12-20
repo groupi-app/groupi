@@ -22,16 +22,22 @@ afterEach(async () => {
 });
 async function endpoint(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
-  capability = true
+  capability = true,
+  groupGuestCapability = false
 ) {
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/v2/health') {
       res.end(
         JSON.stringify({
-          capabilities: capability
-            ? { inviteWrites: { version: 1, retentionMs: 86400000 } }
-            : {},
+          capabilities: {
+            ...(capability
+              ? { inviteWrites: { version: 1, retentionMs: 86400000 } }
+              : {}),
+            ...(groupGuestCapability
+              ? { groupEventGuestInvites: { version: 1 } }
+              : {}),
+          },
         })
       );
     } else handler(req, res);
@@ -665,3 +671,97 @@ test.each(['links', 'email'])(
     expect(requests).toHaveLength(1);
   }
 );
+
+test('verifies and explicitly accepts a named Group guest invitation', async () => {
+  const paths: string[] = [];
+  const event = {
+    eventId: 'group-event-1',
+    title: 'Private dinner',
+    description: null,
+    location: null,
+    chosenDateTime: null,
+    chosenEndDateTime: null,
+    timezone: 'America/New_York',
+  };
+  const accepted = {
+    eventId: event.eventId,
+    membershipId: 'membership-1',
+    role: 'ATTENDEE',
+    rsvpStatus: 'PENDING',
+  };
+  await endpoint(
+    (request, response) => {
+      expect(request.method).toBe('POST');
+      paths.push(request.url ?? '');
+      response.end(
+        JSON.stringify(
+          request.url?.endsWith('/accept')
+            ? { ...accepted, privateNote: 'do not render' }
+            : { state: 'READY', event: { ...event, roster: ['do not render'] } }
+        )
+      );
+    },
+    true,
+    true
+  );
+  const command = ['invites', 'group-guest'];
+  const verified = await cli([...command, 'verify', 'synthetic-token']);
+  expect(verified.code).toBe(0);
+  expect(JSON.parse(verified.stdout)).toEqual({ state: 'READY', event });
+  expect(paths).toEqual(['/api/v2/invites/synthetic-token/group-event/verify']);
+  const confirmed = await cli([...command, 'accept', 'synthetic-token']);
+  expect(confirmed.code).toBe(0);
+  expect(JSON.parse(confirmed.stdout)).toEqual(accepted);
+  expect(paths).toEqual([
+    '/api/v2/invites/synthetic-token/group-event/verify',
+    '/api/v2/invites/synthetic-token/group-event/accept',
+  ]);
+});
+
+test('keeps unavailable guest invitations neutral and does not fall back to bearer acceptance', async () => {
+  const requests: string[] = [];
+  await endpoint(
+    (request, response) => {
+      requests.push(request.url ?? '');
+      response.end(
+        JSON.stringify({
+          state: 'UNAVAILABLE',
+          event: { title: 'Private Event' },
+        })
+      );
+    },
+    true,
+    true
+  );
+  const result = await cli([
+    'invites',
+    'group-guest',
+    'verify',
+    'synthetic-token',
+  ]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ state: 'UNAVAILABLE' });
+  expect(requests).toEqual([
+    '/api/v2/invites/synthetic-token/group-event/verify',
+  ]);
+
+  let attempted = false;
+  await endpoint((_request, response) => {
+    attempted = true;
+    response.end('{}');
+  });
+  const unsupported = await cli([
+    'invites',
+    'group-guest',
+    'accept',
+    'synthetic-token',
+  ]);
+  expect(unsupported.code).toBe(5);
+  expect(unsupported.stdout + unsupported.stderr).toContain(
+    'UNSUPPORTED_SERVER'
+  );
+  expect(unsupported.stdout + unsupported.stderr).not.toContain(
+    'synthetic-token'
+  );
+  expect(attempted).toBe(false);
+});

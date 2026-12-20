@@ -13,6 +13,14 @@ class TokenProvider(Protocol):
 class ErrorResponse(TypedDict):
     error: Object3f70f6db216f
 
+class GroupGuestPolicyResponse(TypedDict):
+    enabled: bool
+    epoch: int
+
+class GroupGuestPolicyRequest(TypedDict):
+    enabled: bool
+    confirmGuestRemoval: NotRequired[bool]
+
 
 class EventSummary(TypedDict):
     id: str
@@ -37,6 +45,8 @@ class EventCreateResponse(TypedDict):
     membershipId: str
 
 class CreateEventRequest(TypedDict):
+    category: NotRequired[Literal['INDEPENDENT', 'GROUP']]
+    groupId: NotRequired[str]
     title: str
     description: NotRequired[str]
     location: NotRequired[str]
@@ -48,6 +58,10 @@ class CreateEventRequest(TypedDict):
     reminderOffset: NotRequired[Literal['30_MINUTES', '1_HOUR', '2_HOURS', '4_HOURS', '1_DAY', '2_DAYS', '3_DAYS', '1_WEEK', '2_WEEKS', '4_WEEKS']]
 
 class EventDetail(TypedDict):
+    groupGuestPolicy: NotRequired[Object919d2d423820]
+    category: NotRequired[Literal['GROUP']]
+    groupId: NotRequired[str]
+    viewerAuthority: NotRequired[Objectd0afb52d1c08]
     id: str
     title: str
     description: str | None
@@ -103,7 +117,7 @@ class UpdateRsvpRequest(TypedDict):
 class AvailabilityGridResponse(TypedDict):
     eventId: str
     potentialDates: list[AvailabilityGridEntry]
-    userMembershipId: str
+    userMembershipId: str | None
 
 class AvailabilityGridEntry(TypedDict):
     potentialDateTime: PotentialDateTime
@@ -327,6 +341,17 @@ class UpdateCustomThemeRequest(TypedDict):
     mode: NotRequired[Literal['light', 'dark']]
     tokenOverrides: NotRequired[TokenOverrides]
 
+class GroupGuestManagerList(TypedDict):
+    enabled: bool
+    canInvite: bool
+    page: list[Objectcb76ab481031]
+    isDone: bool
+    continueCursor: str
+
+class GroupGuestManagerSend(TypedDict):
+    email: str
+    expiresAt: NotRequired[float]
+
 class InviteSummary(TypedDict):
     id: str
     eventId: str
@@ -352,6 +377,13 @@ class InvitePublic(TypedDict):
     name: str | None
     expired: bool
     maxUsesReached: bool
+
+
+class GroupEventGuestAcceptance(TypedDict):
+    eventId: str
+    membershipId: str
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
 
 class InviteListSendResult(TypedDict):
     eventId: str
@@ -452,6 +484,14 @@ class Object044ce32ee4b4(TypedDict):
     note: NotRequired[str]
     start: str
     end: NotRequired[str]
+
+class Object919d2d423820(TypedDict):
+    enabled: bool
+
+class Objectd0afb52d1c08(TypedDict):
+    effectiveRole: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE', None]
+    derivedFromGroup: bool
+    participation: Objectf986e7b9893b | None
 
 class Objectce98b1903941(TypedDict):
     id: str
@@ -582,6 +622,24 @@ class Object7388a1973d88(TypedDict):
     status: NotRequired[Object8747d622a8ab]
     shadow: NotRequired[Object0c58cdddeef8]
 
+class Objectcb76ab481031(TypedDict):
+    inviteId: str
+    email: str
+    status: str
+    delivery: str | None
+
+class Objecta48e04e60c19(TypedDict):
+    state: Literal['UNAVAILABLE']
+
+class Object164e3c15c12f(TypedDict):
+    state: Literal['READY']
+    event: Object7b725f73d9f0
+
+class Object2b515a5f875d(TypedDict):
+    state: Literal['JOINED']
+    event: Object7b725f73d9f0
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
+
 class Objecta40edc26256c(TypedDict):
     personId: str
     status: Literal['sent']
@@ -705,11 +763,11 @@ class Object6bb7463cee3b(TypedDict):
     imageUrl: str | None
     organizer: Object78716c45d186 | None
 
-class Object1d3bbf168039(TypedDict):
+class Object3db123563dcc(TypedDict):
     membershipId: str
     success: bool
-    role: Literal['ATTENDEE']
-    rsvpStatus: Literal['PENDING']
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['PENDING', 'YES', 'MAYBE', 'NO']
 
 class Objecte5a809dc5829(TypedDict):
     eventId: str
@@ -1945,6 +2003,20 @@ class Objectdbdbd17de31d(TypedDict):
 class Object9e77b95ad3bf(TypedDict):
     themeId: str
 
+class Object7625fe562caf(TypedDict):
+    limit: NotRequired[int]
+    cursor: NotRequired[str]
+
+class Object4be4d8df39e5(TypedDict):
+    inviteId: str
+
+class Objectfdd90527ede3(TypedDict):
+    requested: Literal[True]
+
+class Object51207e03ec04(TypedDict):
+    eventId: str
+    inviteId: str
+
 class Object731c934869a4(TypedDict):
     items: list[InviteSummary]
     nextCursor: str | None
@@ -2005,9 +2077,6 @@ class Objectfa7a7c11cfbb(TypedDict):
 class Object4f3c5a171fbb(TypedDict):
     queuedCount: float
 
-class Object4be4d8df39e5(TypedDict):
-    inviteId: str
-
 class Objected266440fefc(TypedDict):
     name: NotRequired[str]
     maxUses: NotRequired[int | None]
@@ -2039,6 +2108,11 @@ class Objectb3ad4a317683(TypedDict):
 class Object8ecd2a9b43ab(TypedDict):
     storageId: str
 
+class Objectf986e7b9893b(TypedDict):
+    membershipId: str
+    role: Literal['ORGANIZER', 'MODERATOR', 'ATTENDEE']
+    rsvpStatus: Literal['YES', 'MAYBE', 'NO', 'PENDING']
+
 class Objectf6ca76572e97(TypedDict):
     id: str
     name: str
@@ -2068,6 +2142,15 @@ class Objectd3056924d246(TypedDict):
 class Object9f4a98fa38c1(TypedDict):
     notificationType: Literal['EVENT_EDITED', 'NEW_POST', 'NEW_REPLY', 'DATE_CHOSEN', 'DATE_CHANGED', 'DATE_RESET', 'USER_JOINED', 'USER_LEFT', 'USER_PROMOTED', 'USER_DEMOTED', 'USER_RSVP', 'USER_MENTIONED', 'EVENT_REMINDER', 'FRIEND_REQUEST_RECEIVED', 'FRIEND_REQUEST_ACCEPTED', 'GROUP_INVITE_RECEIVED', 'GROUP_INVITE_ACCEPTED', 'GROUP_MEMBER_REMOVED', 'GROUP_MEMBER_BANNED', 'GROUP_APPLICATION_RECEIVED', 'GROUP_APPLICATION_APPROVED', 'GROUP_APPLICATION_DECLINED', 'GROUP_ANNOUNCEMENT', 'GROUP_ONBOARDING_REQUIRED', 'GROUP_DISCORD_SYNC_BLOCKED', 'EVENT_INVITE_RECEIVED', 'EVENT_INVITE_ACCEPTED', 'ADDON_CONFIG_RESET', 'ADDON_AUTOMATION']
     enabled: bool
+
+class Object7b725f73d9f0(TypedDict):
+    eventId: str
+    title: str
+    description: str | None
+    location: str | None
+    chosenDateTime: float | None
+    chosenEndDateTime: float | None
+    timezone: str
 
 class Object65bba3d62a1c(TypedDict):
     id: str
@@ -2460,6 +2543,8 @@ AddonDataListResponse: TypeAlias = list[AddonDataEntry]
 NotificationListResponse: TypeAlias = list[Notification]
 
 CustomThemeListResponse: TypeAlias = list[CustomTheme]
+
+GroupEventGuestPreview: TypeAlias = Objecta48e04e60c19 | Object164e3c15c12f | Object2b515a5f875d
 
 InviteListDetail: TypeAlias = Objectf0baf57f0dd1
 

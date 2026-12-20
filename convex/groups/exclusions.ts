@@ -1,3 +1,4 @@
+import { groupEventAccessForPerson } from '../groupEvents/access';
 import { isScheduledEventComplete } from '@groupi/shared/utils';
 import type { QueryCtx, MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
@@ -27,6 +28,11 @@ export async function isEventExcludedForPerson(
   now = Date.now()
 ) {
   const event = await ctx.db.get(eventId);
+  if (event?.category === 'GROUP') {
+    const access = await groupEventAccessForPerson(ctx, event, personId);
+    if (access?.isManager) return false;
+    if (!access?.eligible) return true;
+  }
   if (!event || isScheduledEventComplete(event, now)) return false;
   return matchesExclusion(ctx, eventId, personId);
 }

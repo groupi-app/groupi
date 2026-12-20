@@ -10,7 +10,8 @@ vi.mock('./community-expulsion-progress', () => ({
 vi.mock('./community-expulsion-action', () => ({
   CommunityExpulsionAction: () => null,
 }));
-import { act, render, screen, waitFor } from '@testing-library/react';
+vi.mock('@/features/group-posts', () => ({ GroupContentFeed: () => null }));
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   ConvexProviderWithAuth,
@@ -83,6 +84,7 @@ const groupId = 'group-one' as Id<'groups'>;
 const detail = {
   _id: groupId,
   name: 'Neighbors',
+  memberCount: 1,
   viewerRole: 'OWNER',
   canManageIdentity: true,
   canManageInvitations: true,
@@ -225,6 +227,13 @@ function fixtureClient(overrides: Record<string, unknown> = {}) {
     },
     localQueryResult: () => {
       const name = getFunctionName(query);
+      if (
+        name === 'groupEvents/discovery:listOwnedGroupEvents' &&
+        !(name in data)
+      )
+        return { page: [], isDone: true, continueCursor: '' };
+      if (name === 'groupEvents/queries:getCreationContext' && !(name in data))
+        return { canCreate: false };
       if (!(name in data)) throw new Error(`Unexpected query ${name}`);
       const value = data[name];
       return typeof value === 'function' ? value(args) : value;
@@ -280,7 +289,7 @@ it.each(['MEMBER', 'MODERATOR'])(
     });
     const mounted = render(
       <AppProvider client={client}>
-        <GroupDetail groupId={groupId} />
+        <GroupMembershipSettings groupId={groupId} />
       </AppProvider>
     );
     const user = userEvent.setup();
@@ -608,7 +617,8 @@ it('does not query private ban or invitation records for an ordinary member', as
       <GroupDetail groupId={groupId} />
     </AppProvider>
   );
-  expect(await screen.findByText('@alex')).toBeInTheDocument();
+  const preview = await screen.findByRole('list', { name: 'Member preview' });
+  expect(within(preview).getByText('Alex')).toBeInTheDocument();
   expect(
     screen.queryByRole('heading', { name: 'Group bans' })
   ).not.toBeInTheDocument();
@@ -625,6 +635,11 @@ it('does not query private ban or invitation records for an ordinary member', as
 });
 it('saves removal and ban preferences independently of invitation and Event preferences', async () => {
   const { client, mutation } = fixtureClient({
+    'notifications/discordDm:getSettings': {
+      status: 'off',
+      accounts: [],
+      types: [],
+    },
     'settings/queries:getNotificationSettings': {
       notificationMethods: [
         {
@@ -747,7 +762,11 @@ it('keeps the owner overview roster read-only while management remains in settin
       <GroupDetail groupId={groupId} />
     </AppProvider>
   );
-  expect(await screen.findByText('@alex')).toBeInTheDocument();
+  const preview = await screen.findByRole('list', { name: 'Member preview' });
+  expect(within(preview).getByText('Alex')).toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: 'View all members' })
+  ).toHaveAttribute('href', '/groups/group-one/members');
   expect(
     screen.queryByRole('button', { name: 'Remove Alex' })
   ).not.toBeInTheDocument();
@@ -757,10 +776,10 @@ it('keeps the owner overview roster read-only while management remains in settin
   expect(
     screen.queryByRole('button', { name: 'Make Alex a moderator' })
   ).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Group settings' })).toHaveAttribute(
-    'href',
-    '/groups/group-one/settings'
-  );
+  await userEvent.click(screen.getByRole('button', { name: 'Group actions' }));
+  expect(
+    screen.getByRole('menuitem', { name: 'Group settings' })
+  ).toHaveAttribute('href', '/groups/group-one/settings');
   expect(mutation).not.toHaveBeenCalled();
   mounted.unmount();
   await client.close();

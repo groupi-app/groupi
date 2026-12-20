@@ -4,6 +4,7 @@ import { requireAuth } from '../auth';
 import { isAdminRole } from '../lib/constants';
 import { publicJwksSchema } from './payloads';
 import { clientType } from './contracts';
+import { rememberedConsent } from './rememberedConsent';
 
 export const registerApp = mutation({
   args: {
@@ -141,6 +142,31 @@ import {
 } from '../authorization/model';
 import type { Doc, Id } from '../_generated/dataModel';
 const resumeResult = v.object({ resumeUrl: v.string() });
+export const resumeConsent = mutation({
+  args: { interactionId: v.string() },
+  returns: v.union(v.null(), resumeResult),
+  handler: async (ctx, { interactionId }) => {
+    const { person } = await requireAuth(ctx);
+    const request = await ctx.db
+      .query('delegatedConsentRequests')
+      .withIndex('by_interactionId', q => q.eq('interactionId', interactionId))
+      .unique();
+    if (!request) return null;
+    const existing = await rememberedConsent(ctx, request, person._id);
+    if (!existing) return null;
+    return issueApproval(ctx, request, person._id, {
+      decision: 'approved',
+      actions: existing.grant.actions.filter(action =>
+        request.requestedScopes.includes(action)
+      ),
+      selector: existing.grant.selector,
+      background:
+        request.requestedScopes.includes('offline_access') &&
+        existing.grant.background,
+      reusedGrantId: existing.grant._id,
+    });
+  },
+});
 export const approveConsent = mutation({
   args: {
     interactionId: v.string(),
@@ -252,10 +278,12 @@ async function issueApproval(
     actions: AuthorizationAction[];
     selector: EventSelector;
     background: boolean;
+    reusedGrantId?: Id<'authorizationGrants'>;
   }
 ) {
   const ticket = randomSecret();
   const fields = {
+    reusedGrantId: decision.reusedGrantId,
     ticketHash: await secretHash(ticket),
     interactionId: request.interactionId,
     appId: request.appId,

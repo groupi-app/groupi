@@ -18,6 +18,7 @@ import {
 
 // Extended notification type with joined event/post/author data
 interface EnrichedNotification extends Doc<'notifications'> {
+  groupEventRemovalNotice?: boolean;
   id: string; // Alias for _id
   createdAt: number; // Alias for _creationTime
   event?: { id: string; title: string };
@@ -89,10 +90,11 @@ export function NotificationSlate({
       return notification.group
         ? `/groups/${notification.group.id}#group-applications`
         : '/events';
-    if (
-      type === 'GROUP_APPLICATION_APPROVED' ||
-      type === 'GROUP_APPLICATION_DECLINED'
-    )
+    if (type === 'GROUP_APPLICATION_APPROVED') {
+      const groupId = notification.group?.id ?? notification.groupId;
+      return groupId ? `/groups/${groupId}` : '/events';
+    }
+    if (type === 'GROUP_APPLICATION_DECLINED')
       return notification.group
         ? `/g/${notification.group.id}#group-applications`
         : '/events';
@@ -165,6 +167,8 @@ export function NotificationSlate({
   };
 
   const getNotificationMessage = () => {
+    if (notification.groupEventRemovalNotice)
+      return 'You were removed from a Group Event';
     const { type, event, post, author, rsvp } = notification;
 
     // Helper to get author name
@@ -550,7 +554,7 @@ export function NotificationSlate({
   const action = getNotificationAction();
 
   const handleNotificationClick = () => {
-    closeMenus();
+    if (!notification.groupEventRemovalNotice) closeMenus();
     // Mark as read when clicking
     if (!read) {
       markAsRead(notification._id);
@@ -575,7 +579,7 @@ export function NotificationSlate({
 
   const notificationContent = (
     <div className='relative group'>
-      {action ? (
+      {action || notification.groupEventRemovalNotice ? (
         // Use a button/div for action-based notifications
         <button
           onClick={handleNotificationClick}

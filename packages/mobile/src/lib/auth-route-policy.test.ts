@@ -8,10 +8,19 @@ import {
 describe('getSafeAuthReturnPath', () => {
   it.each([
     '/invite/invite-token',
+    '/invite/invite-token?kind=group-guest',
     '/event/event-123/post/post-456',
     '/settings/privacy',
     '/profile/person-123',
     '/notifications',
+    '/groups',
+    '/groups?tab=invited',
+    '/groups/group-123/settings',
+    '/groups/group-123/settings/addons',
+    '/groups/group-123/settings/membership',
+    '/groups/group-123/settings/admissions',
+    '/groups/group-123/settings/details',
+    '/groups/group-123/settings/ownership',
     '/groups/group-123/lists',
     '/groups/group-123/lists/create',
     '/groups/group-123/lists/policy',
@@ -32,6 +41,14 @@ describe('getSafeAuthReturnPath', () => {
     'https://evil.test',
     '//evil.test/path',
     '/invite/token?redirect=https://evil.test',
+    '/invite/token?kind=group-guest&redirect=https://evil.test',
+    '/invite/token?kind=group-guest&kind=group-guest',
+    '/invite/token?kind=unknown',
+    '/groups?tab=invited&redirect=https://evil.test',
+    '/groups?tab=unknown',
+    '/groups/group-123/settings/unknown',
+    '/groups/group-123/settings/addons/private',
+    '/groups/group-123/settings/addons?redirect=https://evil.test',
     '/(auth)/sign-in',
     '/onboarding',
     '/unknown',
@@ -60,6 +77,57 @@ describe('getAuthRouteDecision', () => {
         rootSegment: 'event',
       })
     ).toEqual({ kind: 'loading' });
+  });
+
+  it.each([
+    ['g', '/g/group-123'],
+    ['invite', '/invite/invite-token'],
+  ])(
+    'keeps the signed-out public route %s mounted during session refresh',
+    (rootSegment, pathname) => {
+      for (const isLoading of [false, true, false]) {
+        expect(
+          getAuthRouteDecision({
+            isLoading,
+            isAuthenticated: false,
+            needsOnboarding: undefined,
+            rootSegment,
+            pathname,
+          })
+        ).toEqual({ kind: 'allow' });
+      }
+    }
+  );
+
+  it('continues to guard signed-out private Group routes during session refresh', () => {
+    const state = {
+      isAuthenticated: false,
+      needsOnboarding: undefined,
+      rootSegment: 'groups',
+      pathname: '/groups/group-123/settings',
+    };
+    expect(getAuthRouteDecision({ ...state, isLoading: true })).toEqual({
+      kind: 'loading',
+    });
+    expect(getAuthRouteDecision({ ...state, isLoading: false })).toEqual({
+      kind: 'sign-in',
+      returnTo: state.pathname,
+    });
+  });
+
+  it('keeps sign-in mounted when the signed-out session refreshes', () => {
+    for (const isLoading of [false, true, false]) {
+      expect(
+        getAuthRouteDecision({
+          ...authenticated,
+          isLoading,
+          isAuthenticated: false,
+          needsOnboarding: undefined,
+          rootSegment: '(auth)',
+          pathname: '/sign-in',
+        })
+      ).toEqual({ kind: 'allow' });
+    }
   });
 
   it('allows signed-out auth and public invite routes', () => {

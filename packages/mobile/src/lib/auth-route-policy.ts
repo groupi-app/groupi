@@ -17,6 +17,13 @@ interface AuthRouteState {
 
 const SAFE_RETURN_PATH =
   /^\/(?:g\/[^/?#]+|groups\/[^/?#]+(?:\/(?:members|invitations|bans|apply|applications|events|forms(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|history|results))?))?|polls(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|history|results))?))?|lists(?:\/(?:create|policy|[^/?#]+(?:\/(?:manage|own))?))?|questionnaire(?:\/(?:settings|answers|history))?))?|invite\/[^/?#]+|event\/[^/?#]+(?:\/[^?#]*)?|profile\/[^/?#]+|settings(?:\/[^?#]*)?|friends(?:\/[^?#]*)?|invites(?:\/[^?#]*)?|create-event(?:\/[^?#]*)?|discover|notifications|you)?$/;
+const SAFE_GROUP_DESTINATION =
+  /^\/groups(?:\?tab=invited|\/[a-zA-Z0-9_-]+\/settings(?:\/(?:addons|content|membership|admissions|details|ownership))?)?$/;
+const SAFE_GROUP_GUEST_INVITE = /^\/invite\/[a-zA-Z0-9_-]+\?kind=group-guest$/;
+
+export function groupsDirectoryPath(tab?: string | null) {
+  return tab === 'invited' ? '/groups?tab=invited' : '/groups';
+}
 
 export function getSafeAuthReturnPath(value?: string): string | null {
   const rawCandidate = value?.trim();
@@ -32,7 +39,9 @@ export function getSafeAuthReturnPath(value?: string): string | null {
     !candidate ||
     candidate.startsWith('//') ||
     candidate.includes('\\') ||
-    !SAFE_RETURN_PATH.test(candidate)
+    (!SAFE_RETURN_PATH.test(candidate) &&
+      !SAFE_GROUP_GUEST_INVITE.test(candidate) &&
+      SAFE_GROUP_DESTINATION.exec(candidate)?.[0] !== candidate)
   ) {
     return null;
   }
@@ -48,16 +57,24 @@ export function getAuthRouteDecision({
   pathname,
   returnTo,
 }: AuthRouteState): AuthRouteDecision {
-  if (isLoading) return { kind: 'loading' };
-
   const isAuthRoute = rootSegment === '(auth)';
   const isInviteRoute = rootSegment === 'invite' || rootSegment === 'g';
   const isEventPreview =
     rootSegment === 'event' && /^\/event\/[^/?#]+\/preview$/.test(pathname);
 
+  // Keep the current public route mounted when a signed-out session refreshes.
+  // Replacing the navigator would lose the link or the in-progress sign-in.
+  if (
+    !isAuthenticated &&
+    (isInviteRoute || (isAuthRoute && pathname === '/sign-in'))
+  ) {
+    return { kind: 'allow' };
+  }
+
+  if (isLoading) return { kind: 'loading' };
+
   if (!isAuthenticated) {
-    if (isAuthRoute || isInviteRoute || isEventPreview)
-      return { kind: 'allow' };
+    if (isAuthRoute || isEventPreview) return { kind: 'allow' };
     return {
       kind: 'sign-in',
       returnTo: getSafeAuthReturnPath(pathname),

@@ -44,6 +44,25 @@ export function parseDateTime(value) {
 
 /** @param {Record<string, unknown>} body @param {boolean} creating */
 export function validateEventInput(body, creating) {
+  if (!creating && (body.category !== undefined || body.groupId !== undefined))
+    invalid(
+      'Event category and Group association can only be selected during creation.'
+    );
+  if (
+    body.category !== undefined &&
+    body.category !== 'INDEPENDENT' &&
+    body.category !== 'GROUP'
+  )
+    invalid('--category must be independent or group.');
+  if (
+    body.groupId !== undefined &&
+    (typeof body.groupId !== 'string' || !body.groupId.trim())
+  )
+    invalid('--group requires a Group id.');
+  if (body.groupId !== undefined && body.category === undefined)
+    invalid('--group requires an explicit --category.');
+  if (body.category === 'GROUP' && body.groupId === undefined)
+    invalid('--category group requires --group.');
   if (!creating && Object.keys(body).length === 0)
     invalid(
       'Provide at least one edit: --title, --description, --location, or --date-options.'
@@ -123,7 +142,7 @@ export function validateRequestId(value) {
 }
 
 /** Convert command flags to the same input accepted by the shared event service.
- * @param {{title?:string,description?:string,location?:string,start?:string,end?:string,dateOptions?:string}} input
+ * @param {{title?:string,description?:string,location?:string,start?:string,end?:string,dateOptions?:string,category?:string,group?:string}} input
  * @param {boolean} creating */
 export function eventInput(input, creating) {
   let dates;
@@ -137,6 +156,10 @@ export function eventInput(input, creating) {
     }
   }
   const body = {
+    ...(input.category !== undefined
+      ? { category: input.category.toUpperCase() }
+      : {}),
+    ...(input.group !== undefined ? { groupId: input.group } : {}),
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.description !== undefined
       ? { description: input.description }

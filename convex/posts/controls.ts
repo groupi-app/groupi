@@ -1,4 +1,9 @@
 import { ConvexError, v } from 'convex/values';
+import {
+  FEED_PIN_LIMIT,
+  nextPinTime,
+  pinnedTools,
+} from '../contentFeed/toolPins';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import {
@@ -99,14 +104,14 @@ export async function pinnedPosts(
           q.eq('eventId', canonical.eventId).gt('pinnedAt', 0)
         )
         .order('desc')
-        .take(3)
+        .take(FEED_PIN_LIMIT)
     : ctx.db
         .query('posts')
         .withIndex('by_groupId_and_pinnedAt', q =>
           q.eq('groupId', canonical.groupId!).gt('pinnedAt', 0)
         )
         .order('desc')
-        .take(3);
+        .take(FEED_PIN_LIMIT);
 }
 export async function setPinnedForPerson(
   ctx: MutationCtx,
@@ -126,15 +131,11 @@ export async function setPinnedForPerson(
       pinned: args.pinned,
       pinnedAt: post.pinnedAt,
     };
-  const current = await pinnedPosts(ctx, post);
-  if (args.pinned && current.length >= 3)
-    throw new ConvexError({
-      code: 'PIN_LIMIT',
-      message:
-        'Three posts are already pinned. Unpin one before pinning another.',
-    });
   const pinnedAt = args.pinned
-    ? Math.max(Date.now(), ...current.map(row => (row.pinnedAt ?? 0) + 1))
+    ? nextPinTime([
+        ...(await pinnedPosts(ctx, post)),
+        ...(await pinnedTools(ctx, post)),
+      ])
     : undefined;
   const next = (post.pinRevision ?? 0) + 1;
   await ctx.db.patch(post._id, { pinnedAt, pinRevision: next });

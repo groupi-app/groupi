@@ -2,9 +2,9 @@ import React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { createRoot } from 'react-dom/client';
 import {
+  GroupContentFeed,
   GroupPostDetail,
   GroupPostEditor,
-  GroupPosts,
 } from '@/features/group-posts/group-posts';
 import { FullPost } from '@/app/(event)/event/[eventId]/post/[postId]/components/full-post';
 import { PostFeed } from '@/app/(event)/event/[eventId]/components/post-feed';
@@ -20,13 +20,7 @@ function Event() {
         <PostFeed
           data={
             {
-              event: {
-                ...post.event,
-                posts: [
-                  post,
-                  { ...post, _id: 'pinned-1', title: 'Pinned announcement 1' },
-                ],
-              },
+              event: post.event,
               userMembership: { personId: 'viewer', role: 'ORGANIZER' },
             } as never
           }
@@ -58,7 +52,10 @@ createRoot(document.getElementById('root')!).render(
       <Event />
     ) : params.has('feed') ? (
       <div className='mx-auto max-w-3xl p-4'>
-        <GroupPosts groupId={'group-one' as never} />
+        <GroupContentFeed
+          groupId={'group-one' as never}
+          manager={!params.has('normal')}
+        />
       </div>
     ) : editor ? (
       <GroupPostEditor groupId={'group-one' as never} />

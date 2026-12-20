@@ -8,12 +8,14 @@ interface DateTypeSelectionProps {
   onSelectSingle: () => void;
   onSelectMulti: () => void;
   onBack: () => void;
+  onDecideLater?: () => void;
 }
 
 export function DateTypeSelection({
   onSelectSingle,
   onSelectMulti,
   onBack,
+  onDecideLater,
 }: DateTypeSelectionProps) {
   const { formState } = useFormContext();
 
@@ -50,7 +52,7 @@ export function DateTypeSelection({
           <span>Poll Attendees</span>
         </Button>
       </div>
-      <div className='flex justify-start'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
         <Button
           className='flex items-center gap-1'
           variant={'secondary'}
@@ -59,6 +61,11 @@ export function DateTypeSelection({
           <span>Back</span>
           <Icons.back className='text-sm' />
         </Button>
+        {onDecideLater && (
+          <Button type='button' variant='outline' onClick={onDecideLater}>
+            Decide later
+          </Button>
+        )}
       </div>
     </>
   );

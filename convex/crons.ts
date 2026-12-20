@@ -40,4 +40,18 @@ crons.interval(
   {}
 );
 
+crons.interval(
+  'prune Discord interaction receipts',
+  { hours: 1 },
+  internal.discordInteractions.receipts.prune,
+  {}
+);
+
+crons.interval(
+  'recover abandoned E2E fixtures',
+  { minutes: 30 },
+  internal.e2e.mutations.recoverExpiredFixtures,
+  {}
+);
+
 export default crons;

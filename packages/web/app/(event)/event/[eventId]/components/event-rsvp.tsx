@@ -71,6 +71,7 @@ export function EventRSVP({ eventId }: { eventId: Id<'events'> }) {
     );
   }
 
+  if (!eventHeaderData?.userMembership) return null;
   const { event, userMembership } = eventHeaderData;
   const title = event.title;
   const dateTime = event.chosenDateTime ? new Date(event.chosenDateTime) : null;
@@ -99,7 +100,7 @@ export function EventRSVP({ eventId }: { eventId: Id<'events'> }) {
   return (
     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
       {dateTime != null &&
-        userMembership.role !== 'ORGANIZER' &&
+        (event.category === 'GROUP' || userMembership.role !== 'ORGANIZER') &&
         (userMembership.rsvpStatus !== 'PENDING' ? (
           <DialogTrigger asChild>
             <Button

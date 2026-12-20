@@ -1,14 +1,25 @@
 'use client';
+
 import type { Id } from '@/convex/_generated/dataModel';
 import { useGroup } from '@/hooks/convex/use-groups';
-import { GroupSettingsPanel } from './group-settings-panel';
 import { GroupDiscordSettings } from '@/components/organisms/group-discord-settings';
+
 export function GroupDiscordManagement({ groupId }: { groupId: Id<'groups'> }) {
   const group = useGroup(groupId);
-  if (!group) return null;
+  if (!group?.canManageMembers) return null;
+
   return (
-    <GroupSettingsPanel title='Discord'>
-      {group.canManageMembers && <GroupDiscordSettings groupId={groupId} />}
-    </GroupSettingsPanel>
+    <section
+      aria-labelledby='group-discord-heading'
+      className='flex flex-col gap-4'
+    >
+      <h2
+        id='group-discord-heading'
+        className='scroll-mt-24 font-heading text-xl font-semibold'
+      >
+        Discord
+      </h2>
+      <GroupDiscordSettings groupId={groupId} />
+    </section>
   );
 }

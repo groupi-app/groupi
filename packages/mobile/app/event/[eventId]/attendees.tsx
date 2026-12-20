@@ -6,9 +6,10 @@ import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useCSSVariable } from 'uniwind';
-import { useQuery } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
+import { createGroupEventOrganizerHooks } from '@groupi/shared/hooks';
 
 import {
   useUpdateMemberRole,
@@ -35,6 +36,8 @@ const RSVP_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   NO: 'close-circle',
   PENDING: 'time',
 };
+const { useGroupEventOrganizerOfferAction, useGroupEventOrganizerRemoval } =
+  createGroupEventOrganizerHooks(api, { useMutation, useQuery });
 
 export default function AttendeesScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -44,7 +47,7 @@ export default function AttendeesScreen() {
     eventId: typedEventId,
   });
   const canViewMembers = canRoleViewAttendeeList(
-    headerData?.userMembership.role,
+    headerData?.effectiveRole ?? headerData?.userMembership?.role,
     headerData?.permissions.viewAttendeeList
   );
   const membersData = useQuery(
@@ -70,13 +73,21 @@ export default function AttendeesScreen() {
   const removeMember = useRemoveMember();
   const banMember = useBanMember();
   const { showActionMenu } = useActionMenu();
+  const organizerRemoval = useGroupEventOrganizerRemoval({
+    eventId: eventId as Id<'events'>,
+  });
+  const organizerOffer = useGroupEventOrganizerOfferAction({
+    eventId: typedEventId,
+  });
 
   const members = membersData?.event.memberships;
   const isLoading =
     headerData === undefined || (canViewMembers && membersData === undefined);
   const canManage =
-    membersData?.userMembership.role === 'ORGANIZER' ||
-    membersData?.userMembership.role === 'MODERATOR';
+    (membersData?.effectiveRole ?? membersData?.userMembership?.role) ===
+      'ORGANIZER' ||
+    (membersData?.effectiveRole ?? membersData?.userMembership?.role) ===
+      'MODERATOR';
   const sorted = useMemo(() => {
     const roleOrder = { ORGANIZER: 0, MODERATOR: 1, ATTENDEE: 2 } as const;
     const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -103,9 +114,36 @@ export default function AttendeesScreen() {
     const isCurrentUser = personId === currentPerson?._id;
     const isOrganizer = role === 'ORGANIZER';
 
-    if (isCurrentUser || isOrganizer) return;
+    if (isCurrentUser) return;
+    if (isOrganizer) {
+      if (organizerRemoval.context?.isManager)
+        showActionMenu({
+          title: name,
+          options: [
+            {
+              label: 'Remove Organizer role',
+              icon: 'ribbon-outline',
+              onPress: () =>
+                showConfirmDialog({
+                  title: 'Remove Organizer role?',
+                  message:
+                    'Event participation and RSVP will stay unchanged. Group managers keep their management access.',
+                  confirmLabel: 'Remove role',
+                  onConfirm: () => organizerRemoval.remove(personId),
+                }),
+            },
+          ],
+        });
+      return;
+    }
 
     const sheetOptions: ActionMenuOption[] = [];
+    if (organizerOffer.context?.isManager && member.groupMembershipId)
+      sheetOptions.push({
+        label: 'Offer Organizer role',
+        icon: 'ribbon-outline',
+        onPress: () => organizerOffer.createOffer(personId),
+      });
 
     if (role === 'ATTENDEE') {
       sheetOptions.push({
@@ -220,6 +258,20 @@ export default function AttendeesScreen() {
       </View>
 
       <View className='px-4 pb-3'>
+        {organizerRemoval.error ? (
+          <Text accessibilityRole='alert'>{organizerRemoval.error}</Text>
+        ) : null}
+        {organizerRemoval.message ? (
+          <Text accessibilityLiveRegion='polite'>
+            {organizerRemoval.message}
+          </Text>
+        ) : null}
+        {organizerOffer.message ? (
+          <Text accessibilityLiveRegion='polite'>{organizerOffer.message}</Text>
+        ) : null}
+        {organizerOffer.error ? (
+          <Text accessibilityRole='alert'>{organizerOffer.error}</Text>
+        ) : null}
         <Input
           value={searchTerm}
           onChangeText={setSearchTerm}
@@ -250,7 +302,7 @@ export default function AttendeesScreen() {
               accessibilityHint={
                 canManage &&
                 item.personId !== currentPerson?._id &&
-                role !== 'ORGANIZER'
+                (role !== 'ORGANIZER' || organizerRemoval.context?.isManager)
                   ? 'Opens profile. Long press to manage this member.'
                   : 'Opens profile.'
               }
@@ -266,7 +318,9 @@ export default function AttendeesScreen() {
                   role,
                   rsvpStatus,
                   rsvpNote: item.rsvpNote,
-                  viewerRole: membersData?.userMembership.role,
+                  viewerRole:
+                    membersData?.effectiveRole ??
+                    membersData?.userMembership?.role,
                   canManage,
                 }}
               />

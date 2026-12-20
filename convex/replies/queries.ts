@@ -1,5 +1,7 @@
-import { requireNoEventExclusion } from '../groups/exclusions';
-import { requireEventPost } from '../lib/discussionAccess';
+import {
+  requireDiscussionRole,
+  requireEventPost,
+} from '../lib/discussionAccess';
 import { getDiscussionActorWithUser } from '../posts/presentation';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
@@ -28,15 +30,13 @@ export const getRepliesByPost = query({
     }
 
     const eventPost = requireEventPost(post);
-    await requireNoEventExclusion(ctx, eventPost.eventId, currentPerson._id);
-    const eventId = eventPost.eventId;
-    const member = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-    if (!member) throw new Error('Access denied to this post');
+    await requireDiscussionRole(
+      ctx,
+      eventPost.eventId,
+      currentPerson._id,
+      'ATTENDEE',
+      'Access denied to this post'
+    );
 
     // Get all replies for this post
     const replies = await ctx.db

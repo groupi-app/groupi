@@ -1,6 +1,7 @@
 'use node';
 import Provider, {
   errors,
+  interactionPolicy,
   type AdapterPayload,
   type Configuration,
 } from 'oidc-provider';
@@ -133,6 +134,18 @@ function configuration(
   cookieKeys: string[]
 ): Configuration {
   const audience = `${new URL(issuer).origin}/api/v2`;
+  const policy = interactionPolicy.base();
+  // group_id is outside OIDC scope matching: every new selected-Group request
+  // must pass our live, resource-specific grant check, even with an OP session.
+  policy
+    .get('consent')!
+    .checks.add(
+      new interactionPolicy.Check(
+        'selected_group_authority',
+        'selected Group access must be checked',
+        ({ oidc }) => Boolean(oidc.params?.group_id && !oidc.result?.consent)
+      )
+    );
   return {
     adapter: adapter(ctx),
     jwks,
@@ -197,6 +210,7 @@ function configuration(
         ),
     },
     interactions: {
+      policy,
       url: (_ctx, interaction) =>
         `${issuer}/interaction/${encodeURIComponent(interaction.uid)}`,
     },
@@ -362,6 +376,12 @@ export const handle = internalAction({
         requestedScopes: parseScopeString(
           String(interaction.params.scope ?? '')
         ),
+        forceConsent: String(interaction.params.prompt ?? '')
+          .split(' ')
+          .includes('consent'),
+        forceLogin: String(interaction.params.prompt ?? '')
+          .split(' ')
+          .includes('login'),
         selectedGroupId: interaction.params.group_id
           ? (String(interaction.params.group_id) as Id<'groups'>)
           : undefined,
@@ -416,14 +436,23 @@ export const handle = internalAction({
         grant.jti = decision.request.grantKey;
         const grantedScopes = [
           'openid',
-          ...decision.grant.actions,
-          ...(decision.grant.background ? ['offline_access'] : []),
+          ...decision.grant.actions.filter(action =>
+            decision.request.requestedScopes.includes(action)
+          ),
+          ...(decision.grant.background &&
+          decision.request.requestedScopes.includes('offline_access')
+            ? ['offline_access']
+            : []),
         ].join(' ');
         grant.addOIDCScope(grantedScopes);
         grant.addResourceScope(
           audienceFor(issuer),
           decision.grant.actions
-            .filter(action => !action.startsWith('identity.'))
+            .filter(
+              action =>
+                !action.startsWith('identity.') &&
+                decision.request.requestedScopes.includes(action)
+            )
             .join(' ')
         );
         await grant.save();

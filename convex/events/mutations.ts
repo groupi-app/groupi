@@ -1,3 +1,4 @@
+import { groupEventAccessForPerson } from '../groupEvents/access';
 import {
   settingsSnapshot,
   settingsPatch,
@@ -28,10 +29,11 @@ import {
   updatePotentialDateTimesForPerson,
 } from './writes';
 import { mutation } from '../_generated/server';
-import { v } from 'convex/values';
 import { requireAuth, requireEventRole } from '../auth';
 import { getOrComputeMemberCount } from '../lib/memberCount';
 import { dispatchAddonLifecycle } from '../addons/lifecycle';
+import { canShare, share } from '../groupEventAudiences/model';
+import { ConvexError, v } from 'convex/values';
 
 /**
  * Events mutations for the Convex backend
@@ -56,15 +58,43 @@ const permissionLevelValidator = v.union(
  * Create a new event
  */
 export const createEvent = mutation({
-  args: createEventArgs.fields,
+  args: {
+    ...createEventArgs.fields,
+    groupId: v.optional(v.id('groups')),
+    category: v.optional(v.union(v.literal('INDEPENDENT'), v.literal('GROUP'))),
+  },
   returns: v.object({
     eventId: v.id('events'),
     membershipId: v.id('memberships'),
     event: v.union(eventDocumentValidator, v.null()),
   }),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { category, groupId, ...args }) => {
     const { person } = await requireAuth(ctx);
-    return createEventForPerson(ctx, person._id, args);
+    if (category === 'GROUP') {
+      if (!groupId)
+        throw new ConvexError({
+          code: 'VALIDATION_ERROR',
+          message: 'A Group Event requires an owning Group.',
+        });
+      return createEventForPerson(ctx, person._id, args, groupId);
+    }
+    if (!groupId) return createEventForPerson(ctx, person._id, args);
+    if (!(await canShare(ctx, groupId, person._id))) {
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message:
+          'You no longer have permission to share events with this group.',
+      });
+    }
+
+    // Both writes happen in the same transaction. A failed audience grant
+    // cannot leave an unshared event behind.
+    const result = await createEventForPerson(ctx, person._id, {
+      ...args,
+      visibility: 'PRIVATE',
+    });
+    await share(ctx, person._id, result.eventId, groupId);
+    return result;
   },
 });
 
@@ -205,18 +235,30 @@ export const banMember = mutation({
     }
 
     // Require organizer or moderator role in this event (single auth call)
-    const { person: currentPerson, membership: currentMembership } =
-      await requireEventRole(ctx, membership.eventId, 'MODERATOR');
+    const { person: currentPerson, effectiveRole } = await requireEventRole(
+      ctx,
+      membership.eventId,
+      'MODERATOR'
+    );
+
+    const event = await ctx.db.get(membership.eventId);
+    if (
+      event &&
+      (await groupEventAccessForPerson(ctx, event, membership.personId))
+        ?.isManager
+    )
+      throw new ConvexError({
+        code: 'PROTECTED_GROUP_MANAGER',
+        message:
+          'Resolve the Group manager role before banning this participant.',
+      });
 
     // Prevent banning yourself
     if (membership.personId === currentPerson._id) {
       throw new Error('You cannot ban yourself');
     }
 
-    if (
-      membership.role === 'ORGANIZER' &&
-      currentMembership.role !== 'ORGANIZER'
-    ) {
+    if (membership.role === 'ORGANIZER' && effectiveRole !== 'ORGANIZER') {
       throw new Error('Only organizers can ban another organizer');
     }
 

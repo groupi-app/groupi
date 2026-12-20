@@ -110,6 +110,7 @@ export async function saveSettingsAddons(
     await requireDiscordGuildAuthorization(
       ctx,
       personId,
+      eventId,
       change.addonType,
       change.config
     );

@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { act, createElement, type ReactNode } from 'react';
 import { setToastAdapter } from '@groupi/shared/platform';
 import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { beforeEach, expect, it, vi } from 'vitest';
 const require = createRequire(import.meta.url);
 interface NativeNode {
@@ -25,7 +26,9 @@ const network = vi.hoisted(() => ({
   mode: 'SINGLE',
   selections: [] as string[],
   revision: 0,
+  version: 3,
   authenticated: true,
+  setConvexAuthenticated: (_authenticated: boolean) => {},
   visibility: 'MANAGERS' as 'MANAGERS' | 'MEMBERS',
   member: true,
   manager: true,
@@ -48,6 +51,10 @@ const network = vi.hoisted(() => ({
   replace: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
+vi.mock('../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: vi.fn() }),
+}));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
 vi.unmock('react');
 vi.unmock('convex/react');
 vi.unmock('convex/_generated/api');
@@ -58,6 +65,9 @@ vi.unmock('../../context/global-user-context');
 vi.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
   useCSSVariable: () => 'transparent',
+}));
+vi.mock('./group-application-review-screen', () => ({
+  GroupApplicationReviewScreen: 'GroupApplicationReviewScreen',
 }));
 vi.mock('expo-router', () => ({
   router: {
@@ -101,8 +111,10 @@ vi.mock('../../lib/convex', () => ({
       reference: Parameters<typeof getFunctionName>[0],
       args: unknown
     ) => network.mutation(getFunctionName(reference), args),
-    setAuth: (_fetch: unknown, onChange: (authenticated: boolean) => void) =>
-      onChange(true),
+    setAuth: (_fetch: unknown, onChange: (authenticated: boolean) => void) => {
+      network.setConvexAuthenticated = onChange;
+      onChange(true);
+    },
     clearAuth: vi.fn(),
   },
 }));
@@ -112,6 +124,7 @@ function result(name: string, _args: Record<string, unknown>) {
     return {
       _id: 'group-123',
       canManageMembers: network.manager,
+      canManageRoles: network.manager,
       joiningQuestionnaire: {
         canAccessMemberContent: !network.requiredOnboarding,
       },
@@ -130,7 +143,7 @@ function result(name: string, _args: Record<string, unknown>) {
       _id: 'tool-123',
       groupId: 'group-123',
       title: 'Topic choice',
-      version: 3,
+      version: network.version,
       semanticVersion: 1,
       mode: network.mode,
       options: [
@@ -178,6 +191,8 @@ function result(name: string, _args: Record<string, unknown>) {
   if (name === 'users/queries:checkNeedsOnboarding') return false;
   return undefined;
 }
+import { InlineGroupPollVote } from './group-polls';
+import type { Id } from 'convex/_generated/dataModel';
 import { ConvexClientProvider } from '../../providers/convex-provider';
 import { GlobalUserProvider } from '../../context/global-user-context';
 import PollScreen, {
@@ -192,13 +207,12 @@ import ResultsScreen, {
 import CreateScreen, {
   ErrorBoundary as CreateError,
 } from '../../../app/groups/[groupId]/polls/create';
-import HubScreen, {
-  ErrorBoundary as HubError,
-} from '../../../app/groups/[groupId]/polls';
+import ContentScreen, {
+  ErrorBoundary as ContentError,
+} from '../../../app/groups/[groupId]/settings/content';
 import ManageScreen, {
   ErrorBoundary as ManageError,
 } from '../../../app/groups/[groupId]/polls/[toolId]/manage';
-import { ErrorBoundary as PolicyError } from '../../../app/groups/[groupId]/polls/policy';
 function screen(component: () => ReactNode) {
   return createElement(
     ConvexClientProvider,
@@ -229,12 +243,13 @@ beforeEach(() => {
   network.visibility = 'MANAGERS';
   network.selections = [];
   network.revision = 0;
+  network.version = 3;
   network.saved = false;
   network.manager = true;
   network.requiredOnboarding = false;
   network.enabled = true;
   network.mutation.mockReset();
-  network.mutation.mockResolvedValue('tool-created');
+  network.mutation.mockResolvedValue({ revision: 1 });
   network.watches.mockClear();
   setToastAdapter({
     show: vi.fn(),
@@ -248,13 +263,13 @@ it('submits single stable choice through native production radio and actual prov
   expect(control(m, 'Vote Books').props.role).toBe('radio');
   await press(m, 'Vote Books');
   await press(m, 'Vote Films');
-  await press(m, 'Save poll votes');
+  expect(control(m, 'Save poll votes')).toBeUndefined();
   expect(network.mutation).toHaveBeenCalledWith(
     'groupPolls/mutations:submitVote',
     {
       toolId: 'tool-123',
       version: 3,
-      expectedRevision: 0,
+      expectedRevision: 1,
       selections: ['film'],
     }
   );
@@ -265,7 +280,7 @@ it('supports native checkbox multi selection', async () => {
   const m = await mount(PollScreen);
   await press(m, 'Vote Books');
   await press(m, 'Vote Films');
-  await press(m, 'Save poll votes');
+  expect(control(m, 'Save poll votes')).toBeUndefined();
   expect(control(m, 'Vote Books').props.accessibilityRole).toBe('checkbox');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupPolls/mutations:submitVote',
@@ -273,22 +288,359 @@ it('supports native checkbox multi selection', async () => {
   );
   await act(async () => m.unmount());
 });
-it('surfaces stale vote failure and recovers current revision through subscription', async () => {
-  network.mutation.mockRejectedValueOnce(new Error('Vote changed'));
+it.each(['same', 'signed out', 'replaced'])(
+  'drains the latest vote after navigation only for the original session (%s)',
+  async state => {
+    let finish!: (result: { revision: number }) => void;
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const m = await mount(PollScreen);
+    await press(m, 'Vote Books');
+    await press(m, 'Vote Films');
+    expect(network.mutation).toHaveBeenCalledTimes(1);
+    network.authenticated = state !== 'signed out';
+    if (state === 'replaced') session.session.id = 'another-session';
+    await act(async () => m.update(screen(() => null)));
+    await act(async () => finish({ revision: 1 }));
+    await act(async () => m.unmount());
+    network.authenticated = true;
+    session.session.id = 'session-123';
+    expect(network.mutation).toHaveBeenCalledTimes(state === 'same' ? 2 : 1);
+    if (state === 'same') {
+      expect(network.mutation).toHaveBeenLastCalledWith(
+        'groupPolls/mutations:submitVote',
+        {
+          toolId: 'tool-123',
+          version: 3,
+          expectedRevision: 1,
+          selections: ['film'],
+        }
+      );
+    }
+  }
+);
+it('serializes a delayed vote and retries with the original revision before saving the latest choices', async () => {
+  network.mode = 'MULTIPLE';
+  let rejectVote!: (error: Error) => void;
+  network.mutation.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectVote = reject;
+      })
+  );
   const m = await mount(PollScreen);
-  await press(m, 'Save poll votes');
-  expect(
-    m.root.findAll(n => n.type === 'Text').map(n => n.props.children)
-  ).toContain('Vote changed');
+  await press(m, 'Vote Books');
+  await press(m, 'Vote Films');
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+  await act(async () => rejectVote(new Error('Offline')));
+  network.mutation
+    .mockResolvedValueOnce({ revision: 1 })
+    .mockResolvedValueOnce({ revision: 2 });
+  await press(m, 'Retry vote');
+  expect(network.mutation.mock.calls.map(([, args]) => args)).toEqual([
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 0,
+      selections: ['book'],
+    },
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 0,
+      selections: ['book'],
+    },
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 1,
+      selections: ['book', 'film'],
+    },
+  ]);
+  await act(async () => m.unmount());
+});
+it('restores a failed vote after returning to the poll and shares it with an inline card', async () => {
+  let rejectVote!: (error: Error) => void;
+  network.mutation.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectVote = reject;
+      })
+  );
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  await act(async () => m.update(screen(() => null)));
+  await act(async () => rejectVote(new Error('Offline')));
+
+  function BothPollViews() {
+    return [
+      createElement(PollScreen, { key: 'route' }),
+      createElement(InlineGroupPollVote, {
+        key: 'card',
+        groupId: 'group-123' as Id<'groups'>,
+        toolId: 'tool-123' as Id<'groupTools'>,
+      }),
+    ];
+  }
+  await act(async () => m.update(screen(BothPollViews)));
+  const options = (label: string) =>
+    m.root.findAll(
+      n => n.type === 'Pressable' && n.props.accessibilityLabel === label
+    );
+  expect(options('Retry vote')).toHaveLength(2);
+  expect(options('Vote Books').map(n => n.props.accessibilityState)).toEqual([
+    expect.objectContaining({ checked: true }),
+    expect.objectContaining({ checked: true }),
+  ]);
+
+  await act(async () => {
+    (options('Vote Films')[1].props.onPress as () => void)();
+  });
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+  network.mutation
+    .mockResolvedValueOnce({ revision: 1 })
+    .mockResolvedValueOnce({ revision: 2 });
+  await press(m, 'Retry vote');
+  expect(network.mutation.mock.calls.map(([, args]) => args)).toEqual([
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 0,
+      selections: ['book'],
+    },
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 0,
+      selections: ['book'],
+    },
+    {
+      toolId: 'tool-123',
+      version: 3,
+      expectedRevision: 1,
+      selections: ['film'],
+    },
+  ]);
+  await act(async () => m.update(screen(PollScreen)));
+  expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+    checked: true,
+  });
+  expect(control(m, 'Retry vote')).toBeUndefined();
+  await act(async () => m.unmount());
+});
+
+it('starts clean when another authenticated session opens the same poll', async () => {
+  network.mutation.mockRejectedValueOnce(new Error('Offline'));
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  expect(control(m, 'Retry vote')).toBeDefined();
+  try {
+    session.session.id = 'replacement-session';
+    await act(async () => m.update(screen(PollScreen)));
+    expect(control(m, 'Retry vote')).toBeUndefined();
+    expect(control(m, 'Vote Books').props.accessibilityState).toMatchObject({
+      checked: false,
+    });
+    await press(m, 'Vote Films');
+    expect(network.mutation).toHaveBeenLastCalledWith(
+      'groupPolls/mutations:submitVote',
+      {
+        toolId: 'tool-123',
+        version: 3,
+        expectedRevision: 0,
+        selections: ['film'],
+      }
+    );
+  } finally {
+    await act(async () => m.unmount());
+    session.session.id = 'session-123';
+  }
+});
+
+it('serializes confirmed removal of the sole optimistic choice after submission', async () => {
+  network.mode = 'MULTIPLE';
+  let finish!: (value: { revision: number }) => void;
+  network.mutation.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  expect(control(m, 'Vote Books').props.disabled).toBe(false);
+  await press(m, 'Vote Books');
+  const { Alert } = await import('react-native');
+  const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2]!;
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    buttons[1].onPress?.();
+  });
+  expect(control(m, 'Vote Books').props.accessibilityState).toMatchObject({
+    checked: false,
+  });
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+  await act(async () => m.update(screen(() => null)));
+  await act(async () => finish({ revision: 1 }));
+  expect(network.mutation).toHaveBeenLastCalledWith(
+    'groupPolls/mutations:removeVote',
+    { toolId: 'tool-123', expectedRevision: 1 }
+  );
+  await act(async () => m.update(screen(PollScreen)));
+  expect(control(m, 'Vote Books').props.accessibilityState).toMatchObject({
+    checked: false,
+  });
+  await act(async () => m.unmount());
+});
+
+it.each(['another choice', 'confirmed removal'])(
+  'uses the optimistic edit revision when a newer server vote arrives before %s',
+  async action => {
+    network.mode = 'MULTIPLE';
+    let finish!: (value: { revision: number }) => void;
+    network.mutation
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finish = resolve;
+          })
+      )
+      .mockRejectedValueOnce(new ConvexError({ code: 'CONFLICT' }));
+    const m = await mount(PollScreen);
+    await press(m, 'Vote Books');
+    await act(async () => {
+      network.revision = 2;
+      network.selections = ['film'];
+      network.subscribers.forEach(listener => listener());
+    });
+    expect(control(m, 'Vote Books').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+      checked: false,
+    });
+    if (action === 'another choice') {
+      await press(m, 'Vote Films');
+    } else {
+      await press(m, 'Vote Books');
+      const { Alert } = await import('react-native');
+      await act(async () => {
+        vi.mocked(Alert.alert).mock.calls.at(-1)![2]![1].onPress?.();
+      });
+    }
+    await act(async () => finish({ revision: 1 }));
+    expect(network.mutation).toHaveBeenLastCalledWith(
+      action === 'another choice'
+        ? 'groupPolls/mutations:submitVote'
+        : 'groupPolls/mutations:removeVote',
+      expect.objectContaining({ expectedRevision: 1 })
+    );
+    expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    await act(async () => m.unmount());
+  }
+);
+
+it.each(['receipt', 'failure'])(
+  'preserves a queued choice through same-session Convex reconnect after a %s',
+  async result => {
+    let complete!: () => void;
+    network.mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          complete = () =>
+            result === 'receipt'
+              ? resolve({ revision: 1 })
+              : reject(new Error('Offline'));
+        })
+    );
+    const m = await mount(PollScreen);
+    await press(m, 'Vote Books');
+    await press(m, 'Vote Films');
+    await act(async () => network.setConvexAuthenticated(false));
+    expect(control(m, 'Vote Books')).toBeUndefined();
+    await act(async () => complete());
+    expect(network.mutation).toHaveBeenCalledTimes(1);
+    network.mutation
+      .mockResolvedValueOnce({ revision: 1 })
+      .mockResolvedValueOnce({ revision: 2 });
+    await act(async () => network.setConvexAuthenticated(true));
+    if (result === 'failure') {
+      expect(network.mutation).toHaveBeenCalledTimes(1);
+      await press(m, 'Retry vote');
+      expect(network.mutation.mock.calls[1]).toEqual(
+        network.mutation.mock.calls[0]
+      );
+    }
+    expect(network.mutation).toHaveBeenLastCalledWith(
+      'groupPolls/mutations:submitVote',
+      {
+        toolId: 'tool-123',
+        version: 3,
+        expectedRevision: 1,
+        selections: ['film'],
+      }
+    );
+    expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    await act(async () => m.unmount());
+  }
+);
+
+it('drops a queued write when a newer configuration is observed', async () => {
+  let finish!: (value: { revision: number }) => void;
+  network.mutation.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  await press(m, 'Vote Films');
+  await act(async () => {
+    network.version = 4;
+    network.subscribers.forEach(listener => listener());
+  });
+  await act(async () => finish({ revision: 1 }));
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+  expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+    checked: false,
+  });
+  await act(async () => m.unmount());
+});
+
+it('shows refreshed server choices after a vote conflict and requires a new choice', async () => {
+  network.mutation.mockRejectedValueOnce(
+    new ConvexError({
+      code: 'CONFLICT',
+      message: 'Your vote changed. Reload before editing.',
+    })
+  );
+  const m = await mount(PollScreen);
+  await press(m, 'Vote Books');
+  expect(control(m, 'Retry vote')).toBeUndefined();
+
   await act(async () => {
     network.revision = 4;
     network.selections = ['film'];
-    network.subscribers.forEach(f => f());
+    network.subscribers.forEach(listener => listener());
   });
-  await press(m, 'Save poll votes');
+  expect(control(m, 'Vote Films').props.accessibilityState).toMatchObject({
+    checked: true,
+  });
+  expect(network.mutation).toHaveBeenCalledTimes(1);
+
+  await press(m, 'Vote Books');
   expect(network.mutation).toHaveBeenLastCalledWith(
     'groupPolls/mutations:submitVote',
-    expect.objectContaining({ expectedRevision: 4, selections: ['film'] })
+    expect.objectContaining({ expectedRevision: 4, selections: ['book'] })
   );
   await act(async () => m.unmount());
 });
@@ -301,13 +653,20 @@ it('required onboarding hides poll controls and skips protected query for manage
   );
   await act(async () => m.unmount());
 });
-it('disabled hub keeps manager settings separate and hides new poll', async () => {
-  network.enabled = false;
-  const m = await mount(HubScreen);
-  expect(control(m, 'Manage poll Topic choice')).toBeDefined();
-  expect(control(m, 'Create poll')).toBeUndefined();
-  await act(async () => m.unmount());
-});
+it.each([true, false])(
+  'Content shows direct manager access for available and preserved polls (enabled: %s)',
+  async enabled => {
+    network.enabled = enabled;
+    const m = await mount(ContentScreen);
+    expect(Boolean(control(m, 'Open poll Topic choice'))).toBe(enabled);
+    expect(Boolean(control(m, 'Create poll'))).toBe(enabled);
+    await press(m, 'Manage poll Topic choice');
+    expect(network.push).toHaveBeenCalledWith(
+      '/groups/group-123/polls/tool-123/manage'
+    );
+    await act(async () => m.unmount());
+  }
+);
 it('disabled management still configures stable options without visibility changes', async () => {
   network.enabled = false;
   const m = await mount(ManageScreen);
@@ -320,17 +679,15 @@ it('disabled management still configures stable options without visibility chang
   );
   await act(async () => m.unmount());
 });
-it('creates shared reusable poll template through ordinary native controls', async () => {
+it('creates a poll directly from editable choices without templates', async () => {
   const m = await mount(CreateScreen);
-  await press(m, 'Use poll template Topics');
+  expect(control(m, 'Use poll template Topics')).toBeUndefined();
   await press(m, 'Save poll');
   expect(network.mutation).toHaveBeenCalledWith(
     'groupPolls/mutations:createPoll',
     expect.objectContaining({
-      mode: 'MULTIPLE',
-      options: expect.arrayContaining([
-        { id: 'discussion', label: 'Discussion' },
-      ]),
+      mode: 'SINGLE',
+      options: expect.arrayContaining([{ id: 'yes', label: 'Yes' }]),
     })
   );
   await act(async () => m.unmount());
@@ -377,7 +734,7 @@ it('current onboarding revocation reactively removes native voting and protected
     network.subscribers.forEach(f => f());
   });
   expect(control(m, 'Vote Books')).toBeUndefined();
-  expect(control(m, 'My poll vote history')).toBeDefined();
+  expect(control(m, 'My poll vote history')).toBeUndefined();
   await act(async () => m.unmount());
 });
 it('native moderation confirms and sends the exact latest result revision', async () => {
@@ -423,7 +780,7 @@ it('failed removal retains history and retries only after explicit current-revis
 });
 
 it.each(['MANAGERS', 'MEMBERS'] as const)(
-  'discloses %s vote retention before saving without promising departure erasure',
+  'discloses %s vote visibility before saving',
   async visibility => {
     network.visibility = visibility;
     const m = await mount(PollScreen);
@@ -433,15 +790,9 @@ it.each(['MANAGERS', 'MEMBERS'] as const)(
       .filter(value => typeof value === 'string')
       .join(' ');
     expect(text).toContain(
-      'Leaving or being removed from this context retains your saved vote with your author identity and private snapshots.'
-    );
-    expect(text).toContain(
-      'Explicitly removing your vote clears its selections and private history.'
-    );
-    expect(text).toContain(
       visibility === 'MANAGERS'
-        ? 'Account deletion purges your private votes and history.'
-        : 'Account deletion preserves shared latest votes anonymously and purges private history.'
+        ? 'Your vote is visible to you and eligible managers.'
+        : 'Your vote is visible to eligible members.'
     );
     expect(network.mutation).not.toHaveBeenCalled();
     await act(async () => m.unmount());
@@ -449,13 +800,11 @@ it.each(['MANAGERS', 'MEMBERS'] as const)(
 );
 
 it.each([
-  ['hub', HubError],
   ['poll', PollError],
   ['history', HistoryError],
   ['results', ResultsError],
   ['create', CreateError],
   ['manage', ManageError],
-  ['policy', PolicyError],
 ] as const)(
   'native %s route boundary retains current retry, policy and private-history recovery',
   async (_route, Boundary) => {
@@ -490,3 +839,24 @@ it.each([
     await act(async () => m.unmount());
   }
 );
+
+it('Content provides a retry action when a tool query fails', async () => {
+  const retry = vi.fn(async () => {});
+  const m = await mount(() =>
+    createElement(ContentError, {
+      error: new Error('Private query details'),
+      retry,
+    })
+  );
+  expect(
+    m.root
+      .findAll(n => n.type === 'Text' && n.props.accessibilityRole === 'alert')
+      .map(n => n.props.children)
+  ).toContain('Could not load Group content settings.');
+  const button = m.root.findAll(
+    n => n.type === 'Pressable' && n.props.onPress === retry
+  )[0];
+  await act(async () => (button.props.onPress as () => Promise<void>)());
+  expect(retry).toHaveBeenCalledOnce();
+  await act(async () => m.unmount());
+});

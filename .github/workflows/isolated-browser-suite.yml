@@ -1,0 +1,58 @@
+name: Isolated browser suite
+
+on:
+  pull_request:
+    branches: [test, main]
+  push:
+    branches: [test]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: 'Full commit SHA (must include the isolated suite harness)'
+        required: true
+        type: string
+      browsers:
+        description: 'Browser projects to run'
+        type: choice
+        options:
+          [
+            desktop,
+            all,
+            chromium,
+            firefox,
+            webkit,
+            mobile-chrome,
+            mobile-safari,
+          ]
+        default: desktop
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Isolated suite / ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(github.event_name == 'push' && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || inputs.browsers == 'all' && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || (!inputs.browsers || inputs.browsers == 'desktop') && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browsers)) }}
+    uses: ./.github/workflows/isolated-browser-project.yml
+    with:
+      browser: ${{ matrix.browser }}
+      revision: ${{ inputs.revision || github.sha }}
+      diagnostic-only: ${{ github.event_name == 'workflow_dispatch' || startsWith(matrix.browser, 'mobile-') }}
+
+  infrastructure-retry:
+    name: Infrastructure retry / ${{ matrix.browser }}
+    if: ${{ !cancelled() }}
+    needs: browser
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(github.event_name == 'push' && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || inputs.browsers == 'all' && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || (!inputs.browsers || inputs.browsers == 'desktop') && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browsers)) }}
+    uses: ./.github/workflows/isolated-browser-project.yml
+    with:
+      browser: ${{ matrix.browser }}
+      revision: ${{ inputs.revision || github.sha }}
+      diagnostic-only: true
+      infrastructure-retry: true

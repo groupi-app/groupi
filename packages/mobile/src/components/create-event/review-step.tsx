@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Ionicons } from '@expo/vector-icons';
 import { useCSSVariable } from 'uniwind';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { ConvexError } from 'convex/values';
+import type { Id } from 'convex/_generated/dataModel';
 
 import { useCreateEventForm } from '@/context/create-event-context';
 import { useCreateEvent } from '@/hooks/use-events';
@@ -15,6 +17,8 @@ import { FocalImage } from '@/components/events/focal-image';
 
 interface ReviewStepProps {
   onBack: () => void;
+  group?: { id: Id<'groups'>; name: string };
+  category?: 'INDEPENDENT' | 'GROUP';
 }
 
 function formatDate(date: Date): string {
@@ -83,7 +87,7 @@ const REMINDER_OFFSET_MS: Record<string, number> = {
   '4_WEEKS': 28 * 24 * 60 * 60 * 1000,
 };
 
-export function ReviewStep({ onBack }: ReviewStepProps) {
+export function ReviewStep({ onBack, group, category }: ReviewStepProps) {
   const { formState } = useCreateEventForm();
   const {
     title,
@@ -97,17 +101,21 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
     imageUri,
     imageFile,
     imageFocalPoint,
-    addonConfigs,
+    addonConfigs: configuredAddons,
     permissions,
   } = formState;
+  const addonConfigs = { ...configuredAddons };
+  if (category === 'GROUP') delete addonConfigs.discord;
   const createEvent = useCreateEvent();
   const { uploadFile, isUploading } = useFileUpload();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submitting = useRef(false);
   const primaryColor = String(useCSSVariable('--color-primary') ?? '');
   const successColor = String(useCSSVariable('--color-success') ?? '');
 
   async function handleSubmit() {
-    if (!title.trim()) return;
+    if (!title.trim() || submitting.current) return;
 
     const reminderOffset = addonConfigs.reminders?.reminderOffset;
     const reminderDuration =
@@ -117,10 +125,12 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
     const eventStart =
       dateType === 'single'
         ? singleDate.getTime()
-        : dateOptions.reduce(
-            (earliest, option) => Math.min(earliest, option.date.getTime()),
-            Number.POSITIVE_INFINITY
-          );
+        : dateType === 'multi'
+          ? dateOptions.reduce(
+              (earliest, option) => Math.min(earliest, option.date.getTime()),
+              Number.POSITIVE_INFINITY
+            )
+          : Number.POSITIVE_INFINITY;
     if (
       reminderDuration &&
       Number.isFinite(eventStart) &&
@@ -132,9 +142,11 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
       return;
     }
 
+    submitting.current = true;
     setIsSubmitting(true);
+    setSubmitError('');
     try {
-      let imageStorageId: string | undefined;
+      let imageStorageId: Id<'_storage'> | undefined;
 
       if (imageFile) {
         const result = await uploadFile(
@@ -144,7 +156,7 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
           'cover'
         );
         if (result) {
-          imageStorageId = result.storageId;
+          imageStorageId = result.storageId as Id<'_storage'>;
         } else {
           throw new Error(
             'The cover image could not be uploaded. Check your connection and try again.'
@@ -152,7 +164,10 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
         }
       }
 
-      const dateArgs: Record<string, unknown> = {};
+      const dateArgs: Pick<
+        Parameters<typeof createEvent>[0],
+        'chosenDateTime' | 'chosenEndDateTime' | 'potentialDateTimeOptions'
+      > = {};
       if (dateType === 'single') {
         dateArgs.chosenDateTime = singleDate.toISOString();
         if (hasEndTime && singleEndDate) {
@@ -170,16 +185,19 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
         title: title.trim(),
         description: description.trim() || undefined,
         location: location.trim() || undefined,
-        visibility: formState.visibility,
+        visibility: group ? 'PRIVATE' : formState.visibility,
+        ...(group ? { groupId: group.id } : {}),
+        ...(group && category === 'GROUP'
+          ? { category: 'GROUP' as const }
+          : {}),
         imageStorageId,
         imageFocalPoint: imageStorageId
           ? (imageFocalPoint ?? undefined)
           : undefined,
         permissions,
-        addons: Object.entries(addonConfigs).map(([addonType, config]) => ({
-          addonType,
-          config,
-        })),
+        addons: Object.entries(addonConfigs).flatMap(([addonType, config]) =>
+          config === undefined ? [] : [{ addonType, config }]
+        ),
         ...dateArgs,
       });
 
@@ -191,10 +209,26 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
         router.replace('/(tabs)');
       }
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to create event'
-      );
-    } finally {
+      if (group) {
+        const data: unknown = err instanceof ConvexError ? err.data : null;
+        const forbidden =
+          typeof data === 'object' &&
+          data !== null &&
+          'code' in data &&
+          data.code === 'FORBIDDEN';
+        setSubmitError(
+          forbidden
+            ? category === 'GROUP'
+              ? 'You no longer have permission to create Group Events for this group.'
+              : 'You no longer have permission to share events with this group.'
+            : 'Could not create the event. Please try again.'
+        );
+      } else {
+        toast.error(
+          err instanceof Error ? err.message : 'Failed to create event'
+        );
+      }
+      submitting.current = false;
       setIsSubmitting(false);
     }
   }
@@ -256,21 +290,27 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
           <View className='flex-row items-center gap-2'>
             <Ionicons
               name={
-                formState.visibility === 'PUBLIC'
-                  ? 'globe-outline'
-                  : formState.visibility === 'FRIENDS'
-                    ? 'people-outline'
-                    : 'lock-closed-outline'
+                group
+                  ? 'people-outline'
+                  : formState.visibility === 'PUBLIC'
+                    ? 'globe-outline'
+                    : formState.visibility === 'FRIENDS'
+                      ? 'people-outline'
+                      : 'lock-closed-outline'
               }
               size={16}
               color={primaryColor}
             />
             <Text className='text-sm text-foreground'>
-              {formState.visibility === 'PUBLIC'
-                ? 'Public'
-                : formState.visibility === 'FRIENDS'
-                  ? 'Friends can discover'
-                  : 'Private'}
+              {group
+                ? category === 'GROUP'
+                  ? `Private Group Event · ${group.name}`
+                  : `Shared with ${group.name}`
+                : formState.visibility === 'PUBLIC'
+                  ? 'Public'
+                  : formState.visibility === 'FRIENDS'
+                    ? 'Friends can discover'
+                    : 'Private'}
             </Text>
           </View>
 
@@ -295,7 +335,9 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
                 </View>
               ) : (
                 <Text className='text-sm text-foreground'>
-                  {dateOptions.length} date options for voting
+                  {dateType === 'undecided'
+                    ? 'Date to be decided'
+                    : `${dateOptions.length} date options for voting`}
                 </Text>
               )}
             </View>
@@ -371,7 +413,12 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
             optional
             color={successColor}
           />
-          <ReviewCheckItem label='Date & time' checked color={successColor} />
+          <ReviewCheckItem
+            label='Date & time'
+            checked={dateType !== 'undecided'}
+            optional={dateType === 'undecided'}
+            color={successColor}
+          />
           <ReviewCheckItem label='Permissions' checked color={successColor} />
           <ReviewCheckItem
             label='Add-ons'
@@ -381,6 +428,11 @@ export function ReviewStep({ onBack }: ReviewStepProps) {
           />
         </View>
 
+        {submitError !== '' && (
+          <Text accessibilityRole='alert' className='text-sm text-destructive'>
+            {submitError}
+          </Text>
+        )}
         <View className='mt-2 flex-row gap-3'>
           <Button variant='outline' onPress={onBack} className='flex-1'>
             Back

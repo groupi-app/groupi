@@ -1,4 +1,5 @@
 import { submit as submitBugReport } from './bugReports/http';
+import { stagingIdentity } from './staging/identity';
 import { appUpload } from './files/uploads';
 import { httpRouter } from 'convex/server';
 import { httpAction } from './_generated/server';
@@ -7,6 +8,11 @@ import { handler as apiV1Handler } from './api/v1/index';
 import { handler as apiV2Handler } from './api/v2/index';
 import { internal } from './_generated/api';
 import { inbox as appReviewInbox } from './appReview/http';
+import {
+  handler as discordActivityHandler,
+  launchInteraction as discordActivityLaunch,
+} from './discordActivity/http';
+import { interactions as discordInteractions } from './discordInteractions/http';
 
 /**
  * HTTP router for Convex
@@ -22,6 +28,30 @@ http.route({
   path: '/bug-reports/receipt',
   method: 'POST',
   handler: submitBugReport,
+});
+
+http.route({
+  path: '/.well-known/staging-identity',
+  method: 'GET',
+  handler: stagingIdentity,
+});
+
+http.route({
+  path: '/api/discord-activity',
+  method: 'POST',
+  handler: discordActivityHandler,
+});
+
+http.route({
+  path: '/api/discord-activity/interactions',
+  method: 'POST',
+  handler: discordActivityLaunch,
+});
+
+http.route({
+  path: '/discord/interactions',
+  method: 'POST',
+  handler: discordInteractions,
 });
 
 http.route({

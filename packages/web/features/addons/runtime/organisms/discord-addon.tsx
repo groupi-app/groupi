@@ -3,8 +3,8 @@
 import { Save as ActionSave } from 'lucide-react';
 import { BUILTIN_COMPLETION } from '../../model/completion';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useAction, useQuery } from 'convex/react';
+import { useState } from 'react';
+import { useQuery } from 'convex/react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -18,42 +18,13 @@ import {
   type AddonDefinition,
 } from '../../model/types';
 import { useHasLinkedProviders } from '@/hooks/convex/use-accounts';
+import { DiscordServerPicker, type DiscordGuild } from '@/features/discord';
 
 import { api } from '@/convex/_generated/api';
 
 const discordQueries = api.discord.queries;
-const discordActions = api.discord.actions;
 
-// ===== Types =====
-
-interface DiscordGuild {
-  id: string;
-  name: string;
-  icon: string | null;
-}
-
-// ===== Server Picker (shared between create + manage) =====
-
-function GuildIcon({ guild }: { guild: DiscordGuild }) {
-  const iconUrl = guild.icon
-    ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=32`
-    : null;
-
-  if (iconUrl) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={iconUrl} alt='' className='size-8 rounded-full shrink-0' />
-    );
-  }
-
-  return (
-    <div className='size-8 rounded-full bg-bg-interactive flex items-center justify-center shrink-0'>
-      <Icons.discord className='size-4 text-muted-foreground' />
-    </div>
-  );
-}
-
-function DiscordServerPicker({
+function EventDiscordServerPicker({
   selectedGuildId,
   onSelect,
 }: {
@@ -61,193 +32,12 @@ function DiscordServerPicker({
   onSelect: (guild: DiscordGuild) => void;
 }) {
   const providers = useHasLinkedProviders();
-  const fetchGuilds = useAction(discordActions.getAvailableGuilds);
-  const [available, setAvailable] = useState<DiscordGuild[] | null>(null);
-  const [invitable, setInvitable] = useState<DiscordGuild[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadGuilds = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const result = await fetchGuilds({});
-      setAvailable(result.available);
-      setInvitable(result.invitable);
-    } catch {
-      setError('Failed to load Discord servers');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [fetchGuilds]);
-
-  useEffect(() => {
-    if (providers?.discord) {
-      loadGuilds();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [providers?.discord]);
-
-  if (!providers) {
-    return (
-      <p className='text-sm text-muted-foreground'>Loading account info...</p>
-    );
-  }
-
-  if (!providers.discord) {
-    return (
-      <div className='space-y-2'>
-        <p className='text-sm text-muted-foreground'>
-          Link your Discord account to select a server.
-        </p>
-        <Button variant='outline' size='sm' asChild>
-          <a href='/settings/account'>
-            <Icons.discord className='size-4 mr-1.5' />
-            Link Discord
-          </a>
-        </Button>
-      </div>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <div className='flex items-center gap-2 text-sm text-muted-foreground'>
-        <Icons.spinner className='size-4 animate-spin' />
-        Loading servers...
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className='space-y-2'>
-        <p className='text-sm text-error'>{error}</p>
-        <Button variant='outline' size='sm' onClick={loadGuilds}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
-  const clientId = process.env.NEXT_PUBLIC_DISCORD_CLIENT_ID;
-
-  if (!available || (available.length === 0 && invitable.length === 0)) {
-    return (
-      <div className='space-y-2'>
-        <p className='text-sm text-muted-foreground'>
-          No servers found. You need Manage Server permissions in a Discord
-          server to add the bot.
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className='space-y-4'>
-      {available.length > 0 && (
-        <div className='space-y-2'>
-          <label className='text-sm font-medium leading-none'>
-            Select a Discord server
-          </label>
-          <div className='flex flex-col gap-1.5 max-h-60 overflow-y-auto'>
-            {available.map(guild => {
-              const isSelected = guild.id === selectedGuildId;
-
-              return (
-                <button
-                  key={guild.id}
-                  type='button'
-                  onClick={() => onSelect(guild)}
-                  className={cn(
-                    'flex items-center gap-3 p-3 rounded-card text-left transition-colors duration-fast',
-                    isSelected
-                      ? 'bg-primary/10 ring-2 ring-primary/30'
-                      : 'bg-muted hover:bg-muted/80'
-                  )}
-                >
-                  <GuildIcon guild={guild} />
-                  <span className='text-sm font-medium truncate'>
-                    {guild.name}
-                  </span>
-                  {isSelected && (
-                    <Icons.check className='size-4 text-primary ml-auto shrink-0' />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {invitable.length > 0 && (
-        <div className='space-y-2'>
-          <label className='text-sm font-medium leading-none text-muted-foreground'>
-            {available.length > 0
-              ? 'Add bot to more servers'
-              : 'Add bot to a server'}
-          </label>
-          <div className='flex flex-col gap-1.5 max-h-60 overflow-y-auto'>
-            {invitable.map(guild => {
-              const inviteUrl = clientId
-                ? `https://discord.com/api/oauth2/authorize?client_id=${clientId}&permissions=17600775979008&scope=bot&guild_id=${guild.id}&disable_guild_select=true`
-                : null;
-
-              return (
-                <a
-                  key={guild.id}
-                  href={inviteUrl ?? '#'}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  onClick={inviteUrl ? undefined : e => e.preventDefault()}
-                  className={cn(
-                    'flex items-center gap-3 p-3 rounded-card text-left transition-colors duration-fast',
-                    inviteUrl
-                      ? 'bg-muted/50 hover:bg-muted'
-                      : 'bg-muted/30 opacity-60 cursor-not-allowed'
-                  )}
-                >
-                  <GuildIcon guild={guild} />
-                  <span className='text-sm font-medium truncate flex-1'>
-                    {guild.name}
-                  </span>
-                  <span className='text-xs text-muted-foreground shrink-0'>
-                    Add bot
-                  </span>
-                  <Icons.link className='size-3.5 text-muted-foreground shrink-0' />
-                </a>
-              );
-            })}
-          </div>
-          {!clientId && (
-            <p className='text-xs text-warning'>
-              NEXT_PUBLIC_DISCORD_CLIENT_ID is not set. Restart your dev server
-              after adding it to .env.local.
-            </p>
-          )}
-          {clientId && (
-            <p className='text-xs text-muted-foreground'>
-              After adding the bot, click{' '}
-              <button
-                type='button'
-                onClick={loadGuilds}
-                className='underline hover:text-foreground'
-              >
-                refresh
-              </button>{' '}
-              to update the list.
-            </p>
-          )}
-        </div>
-      )}
-
-      {available.length === 0 && invitable.length === 0 && (
-        <p className='text-sm text-muted-foreground'>
-          No servers found. You need Manage Server permissions in a Discord
-          server to add the bot.
-        </p>
-      )}
-    </div>
+    <DiscordServerPicker
+      linked={providers?.discord}
+      selectedGuildId={selectedGuildId}
+      onSelect={onSelect}
+    />
   );
 }
 
@@ -269,7 +59,7 @@ function DiscordCreateConfig({ formState, setFormState }: AddonConfigProps) {
   };
 
   return (
-    <DiscordServerPicker
+    <EventDiscordServerPicker
       selectedGuildId={config?.guildId ?? null}
       onSelect={handleSelect}
     />
@@ -438,7 +228,7 @@ function DiscordManageConfig({
       <Collapsible open={isOn && expanded}>
         <CollapsibleContent>
           <div className='px-4 pb-4 pt-0 space-y-3'>
-            <DiscordServerPicker
+            <EventDiscordServerPicker
               selectedGuildId={selectedGuildId}
               onSelect={handleSelect}
             />

@@ -1,3 +1,8 @@
+import { dashboardMembershipsForPerson } from '../groupEvents/pastDiscovery';
+import {
+  getEffectiveEventMemberships,
+  getOrComputeMemberCount,
+} from '../lib/memberCount';
 import {
   audienceOptionsArgs,
   audienceOptionsPage,
@@ -20,12 +25,13 @@ import {
 import { eventDiscoveryReasons } from '../groupEventAudiences/access';
 import { canAccessGroupMemberContent } from '../groups/contentAccess';
 import { canDiscoverEventForPerson } from './management';
-import { canViewAttendance, privateNote } from './attendance';
+import { eventAuthorityViewer, privateNote } from './attendance';
 import { latestResponses } from '../availability/reads';
 import { query, internalQuery } from '../_generated/server';
 import { v } from 'convex/values';
 import {
   getCurrentPerson,
+  getEventMembershipForPerson,
   requireAuth,
   getPersonWithUser,
   resolveEventPermissions,
@@ -61,17 +67,8 @@ export const getEventHeader = query({
       throw new Error('Event not found');
     }
 
-    // Check if user is a member of the event
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-
-    if (!userMembership) {
-      throw new Error('You are not a member of this event');
-    }
+    const viewer = await eventAuthorityViewer(ctx, eventId, currentPerson._id);
+    const userMembership = viewer.membership;
 
     // Get image URL if event has an image
     const imageUrl = event.imageStorageId
@@ -81,6 +78,7 @@ export const getEventHeader = query({
     return {
       event: {
         ...event,
+        memberCount: await getOrComputeMemberCount(ctx, event._id, event),
         potentialDateTimes: (
           await ctx.db
             .query('potentialDateTimes')
@@ -90,11 +88,11 @@ export const getEventHeader = query({
         imageUrl,
         chosenDateTime: event.chosenDateTime,
       },
-      userMembership: {
-        ...userMembership,
-        // rsvpNote is always visible to the current user for their own membership
-        person: currentPerson,
-      },
+      effectiveRole: viewer.role,
+      viewerPersonId: currentPerson._id,
+      userMembership: userMembership
+        ? { ...userMembership, person: currentPerson }
+        : null,
       permissions: resolveEventPermissions(event),
     };
   },
@@ -122,26 +120,14 @@ export const getEventAttendeesData = query({
       throw new Error('Event not found');
     }
 
-    // Check if user is a member of the event
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
+    const viewer = await eventAuthorityViewer(ctx, eventId, currentPerson._id);
+    const userMembership = viewer.membership;
 
-    if (!userMembership) {
-      throw new Error('You are not a member of this event');
-    }
-
-    if (!canViewAttendance(event, userMembership))
+    if (!viewer.canViewAttendance)
       throw new Error('You do not have permission to view the attendee list');
 
     // Get all event memberships
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_event', q => q.eq('eventId', eventId))
-      .collect();
+    const memberships = await getEffectiveEventMemberships(ctx, event);
 
     // Pre-fetch all potential dates and availabilities to avoid N+1
     const potentialDateTimes = await ctx.db
@@ -204,14 +190,14 @@ export const getEventAttendeesData = query({
         availabilitiesByMembership.get(membership._id as string) || [];
       const availabilitiesWithDates = memberAvailabilities.map(avail => ({
         ...avail,
-        note: privateNote(avail.note, userMembership, membership),
+        note: privateNote(avail.note, viewer, membership),
         potentialDateTime:
           potentialDateTimeMap.get(avail.potentialDateTimeId) ?? null,
       }));
 
       const visibleRsvpNote = privateNote(
         membership.rsvpNote,
-        userMembership,
+        viewer,
         membership
       );
 
@@ -237,13 +223,12 @@ export const getEventAttendeesData = query({
     return {
       event: {
         ...event,
+        memberCount: await getOrComputeMemberCount(ctx, event._id, event),
         memberships: validMemberships,
         chosenDateTime: event.chosenDateTime,
       },
-      userMembership: {
-        ...userMembership,
-        role: userMembership.role,
-      },
+      effectiveRole: viewer.role,
+      userMembership,
       userId: currentPerson._id,
     };
   },
@@ -262,24 +247,34 @@ export const getUserEvents = query({
     const { person: currentPerson } = await requireAuth(ctx);
 
     // Get all memberships for this user
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', currentPerson._id))
-      .collect();
+    const memberships = await dashboardMembershipsForPerson(
+      ctx,
+      currentPerson._id
+    );
 
     // Get event data for each membership
     const eventsWithMemberships = await Promise.all(
       memberships.map(async membership => {
         if (
-          await isEventExcludedForPerson(
+          !membership.historyOnly &&
+          (await isEventExcludedForPerson(
             ctx,
             membership.eventId,
             currentPerson._id
-          )
+          ))
         )
           return null;
         const event = await ctx.db.get(membership.eventId);
-        if (!event) return null;
+        if (
+          !event ||
+          (!membership.historyOnly &&
+            !(await getEventMembershipForPerson(
+              ctx,
+              event._id,
+              currentPerson._id
+            )))
+        )
+          return null;
 
         // Get the organizer (creator) data and image in parallel
         const [organizerData, imageUrl] = await Promise.all([
@@ -290,6 +285,7 @@ export const getUserEvents = query({
         ]);
 
         return {
+          historyOnly: membership.historyOnly,
           event: {
             ...event,
             // Date-option records are authoritative; legacy arrays may lag old clients.
@@ -301,7 +297,7 @@ export const getUserEvents = query({
             ).map(option => option.dateTime),
             imageUrl,
             chosenDateTime: event.chosenDateTime,
-            memberCount: event.memberCount ?? 0,
+            memberCount: await getOrComputeMemberCount(ctx, event._id, event),
           },
           membership: {
             ...membership,
@@ -376,16 +372,7 @@ export const getEventPotentialDates = query({
     if (exclusionActor)
       await requireNoEventExclusion(ctx, eventId, exclusionActor._id);
     const { person: currentPerson } = await requireAuth(ctx);
-    const membership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-
-    if (!membership) {
-      throw new Error('Access denied to this event');
-    }
+    await eventAuthorityViewer(ctx, eventId, currentPerson._id);
 
     // Get all potential date times for this event
     const potentialDates = await ctx.db
@@ -414,22 +401,8 @@ export const getEventAvailabilityData = query({
     // Require authentication and membership
     const { person: currentPerson } = await requireAuth(ctx);
 
-    const userMembership = await ctx.db
-      .query('memberships')
-      .withIndex('by_person_event', q =>
-        q.eq('personId', currentPerson._id).eq('eventId', eventId)
-      )
-      .first();
-
-    if (!userMembership) {
-      throw new Error('You are not a member of this event');
-    }
-
-    // Get event
-    const event = await ctx.db.get(eventId);
-    if (!event) {
-      throw new Error('Event not found');
-    }
+    const viewer = await eventAuthorityViewer(ctx, eventId, currentPerson._id);
+    const { event, membership: userMembership } = viewer;
 
     // Get all potential date times
     const potentialDates = await ctx.db
@@ -439,12 +412,11 @@ export const getEventAvailabilityData = query({
       .collect();
 
     // Get all memberships
-    const memberships = canViewAttendance(event, userMembership)
-      ? await ctx.db
-          .query('memberships')
-          .withIndex('by_event', q => q.eq('eventId', eventId))
-          .collect()
-      : [userMembership];
+    const memberships = viewer.canViewAttendance
+      ? await getEffectiveEventMemberships(ctx, event)
+      : userMembership
+        ? [userMembership]
+        : [];
 
     // Get user data for each member - nest user inside person AND at top level for compatibility
     const membersWithUsers = await Promise.all(
@@ -452,11 +424,7 @@ export const getEventAvailabilityData = query({
         const memberData = await getPersonWithUser(ctx, membership.personId);
         return {
           ...membership,
-          rsvpNote: privateNote(
-            membership.rsvpNote,
-            userMembership,
-            membership
-          ),
+          rsvpNote: privateNote(membership.rsvpNote, viewer, membership),
           person: memberData
             ? {
                 ...memberData.person,
@@ -493,7 +461,7 @@ export const getEventAvailabilityData = query({
               const member = membershipMap.get(avail.membershipId);
               // Availability notes are visible to the author + organizers/moderators
               const visibleNote = member
-                ? privateNote(avail.note, userMembership, member)
+                ? privateNote(avail.note, viewer, member)
                 : undefined;
               return {
                 ...avail,
@@ -509,14 +477,15 @@ export const getEventAvailabilityData = query({
     return {
       event: {
         ...event,
+        memberCount: await getOrComputeMemberCount(ctx, event._id, event),
         chosenDateTime: event.chosenDateTime,
       },
       members: validMembers,
       potentialDates: availabilitiesByDate,
-      userMembership: {
-        ...userMembership,
-        person: currentPerson,
-      },
+      effectiveRole: viewer.role,
+      userMembership: userMembership
+        ? { ...userMembership, person: currentPerson }
+        : null,
     };
   },
 });
@@ -534,23 +503,33 @@ export const getUserEventsAndInvites = query({
     const { person: currentPerson } = await requireAuth(ctx);
 
     // ===== FETCH EVENTS (same as getUserEvents) =====
-    const memberships = await ctx.db
-      .query('memberships')
-      .withIndex('by_person', q => q.eq('personId', currentPerson._id))
-      .collect();
+    const memberships = await dashboardMembershipsForPerson(
+      ctx,
+      currentPerson._id
+    );
 
     const eventsWithMemberships = await Promise.all(
       memberships.map(async membership => {
         if (
-          await isEventExcludedForPerson(
+          !membership.historyOnly &&
+          (await isEventExcludedForPerson(
             ctx,
             membership.eventId,
             currentPerson._id
-          )
+          ))
         )
           return null;
         const event = await ctx.db.get(membership.eventId);
-        if (!event) return null;
+        if (
+          !event ||
+          (!membership.historyOnly &&
+            !(await getEventMembershipForPerson(
+              ctx,
+              event._id,
+              currentPerson._id
+            )))
+        )
+          return null;
 
         const [organizerData, imageUrl] = await Promise.all([
           getPersonWithUser(ctx, event.creatorId),
@@ -560,6 +539,7 @@ export const getUserEventsAndInvites = query({
         ]);
 
         return {
+          historyOnly: membership.historyOnly,
           event: {
             ...event,
             // Date-option records are authoritative; legacy arrays may lag old clients.
@@ -571,7 +551,7 @@ export const getUserEventsAndInvites = query({
             ).map(option => option.dateTime),
             imageUrl,
             chosenDateTime: event.chosenDateTime,
-            memberCount: event.memberCount ?? 0,
+            memberCount: await getOrComputeMemberCount(ctx, event._id, event),
           },
           membership: {
             ...membership,
@@ -610,7 +590,7 @@ export const getUserEventsAndInvites = query({
           ctx.db.get(invite.eventId),
           ctx.db.get(invite.inviterId),
         ]);
-        if (!event || !inviterPerson) return null;
+        if (!event || !inviterPerson || event.category === 'GROUP') return null;
 
         const [inviterData, eventImageUrl] = await Promise.all([
           getPersonWithUser(ctx, inviterPerson._id),
@@ -628,7 +608,7 @@ export const getUserEventsAndInvites = query({
           eventLocation: event.location || null,
           eventDateTime: event.chosenDateTime || null,
           eventVisibility: event.visibility || 'PRIVATE',
-          memberCount: event.memberCount ?? 0,
+          memberCount: await getOrComputeMemberCount(ctx, event._id, event),
           role: invite.role,
           message: invite.message || null,
           createdAt: invite.createdAt,
@@ -727,7 +707,7 @@ export const getEventsForUserInvite = query({
       if (pendingInviteEventIds.has(eventId)) continue;
 
       const event = await ctx.db.get(eventId);
-      if (!event) continue;
+      if (!event || event.category === 'GROUP') continue;
 
       // Skip past events (chosenDateTime is set and in the past)
       if (event.chosenDateTime && event.chosenDateTime < Date.now()) continue;
@@ -743,7 +723,7 @@ export const getEventsForUserInvite = query({
         title: event.title,
         location: event.location || null,
         chosenDateTime: event.chosenDateTime || null,
-        memberCount: event.memberCount ?? 0,
+        memberCount: await getOrComputeMemberCount(ctx, event._id, event),
         eventImageUrl,
         currentUserRole: membership.role,
       });
@@ -867,7 +847,7 @@ export const getDiscoverableEvents = query({
           chosenDateTime: event.chosenDateTime || null,
           chosenEndDateTime: event.chosenEndDateTime || null,
           imageUrl,
-          memberCount: event.memberCount ?? 0,
+          memberCount: await getOrComputeMemberCount(ctx, event._id, event),
           createdAt: event.createdAt,
           admissionPolicy: resolveAdmissionPolicy(event),
           accessReasons: await eventDiscoveryReasons(

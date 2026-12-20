@@ -8,13 +8,16 @@ import { useState, useEffect } from 'react';
  * @returns boolean indicating if device is mobile
  */
 export function useMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(false);
+  return useMobileLayout() ?? false;
+}
+
+export function useMobileLayout(): boolean | undefined {
+  const [isMobile, setIsMobile] = useState<boolean>();
 
   useEffect(() => {
     const checkMobile = () => {
-      // Check if it's a mobile device (touch device or small screen)
+      // Desktop Safari also exposes touch event handlers with zero touch points.
       const isTouchDevice =
-        'ontouchstart' in window ||
         navigator.maxTouchPoints > 0 ||
         // @ts-expect-error - some browsers have this
         navigator.msMaxTouchPoints > 0;

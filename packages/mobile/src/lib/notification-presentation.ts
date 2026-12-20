@@ -5,6 +5,7 @@ export interface NotificationPresentationInput
     Doc<'notifications'>,
     'type' | 'eventId' | 'postId' | 'rsvp' | 'groupId'
   > {
+  groupEventRemovalNotice?: boolean;
   group?: { id: Id<'groups'>; title: string } | null;
   groupAnnouncement?: { title: string; message: string } | null;
   groupInvite?: {
@@ -35,6 +36,8 @@ function getAuthorName(notification: NotificationPresentationInput) {
 export function getNotificationMessage(
   notification: NotificationPresentationInput
 ) {
+  if (notification.groupEventRemovalNotice)
+    return 'You were removed from a Group Event';
   const authorName = getAuthorName(notification);
   const eventTitle =
     notification.group?.title ?? notification.event?.title ?? 'an event';
@@ -120,17 +123,22 @@ export function getNotificationMessage(
 export function getNotificationDestination(
   notification: NotificationPresentationInput
 ): string | null {
+  if (notification.groupEventRemovalNotice) return null;
   if (notification.type === 'GROUP_DISCORD_SYNC_BLOCKED') {
-    const groupId = notification.group?.id ?? notification.groupId;
-    return groupId ? `/groups/${groupId}` : null;
+    if (notification.group)
+      return `/groups/${notification.group.id}/settings/addons`;
+    return notification.groupId ? `/groups/${notification.groupId}` : null;
   }
   if (notification.type === 'GROUP_ONBOARDING_REQUIRED') {
     const groupId = notification.group?.id ?? notification.groupId;
     return groupId ? `/groups/${groupId}/questionnaire` : null;
   }
+  if (notification.type === 'GROUP_APPLICATION_APPROVED') {
+    const groupId = notification.group?.id ?? notification.groupId;
+    return groupId ? `/groups/${groupId}` : null;
+  }
   if (
     notification.type === 'GROUP_APPLICATION_RECEIVED' ||
-    notification.type === 'GROUP_APPLICATION_APPROVED' ||
     notification.type === 'GROUP_APPLICATION_DECLINED'
   ) {
     const groupId = notification.group?.id ?? notification.groupId;

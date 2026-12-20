@@ -110,6 +110,32 @@ describe('PostCard', () => {
     expect(mocks.showActionMenu).not.toHaveBeenCalled();
   });
 
+  it('makes feed post pinning discoverable and announces bounded reply counts', () => {
+    const onPress = vi.fn();
+    const card = PostCard({
+      post: {
+        ...post,
+        replyCount: 20,
+        replyCountIsLowerBound: true,
+        unreadCount: 3,
+        unreadCountIsLowerBound: true,
+      },
+      groupId: 'group-123',
+      currentPersonId: 'person-current',
+      pinAction: { label: 'Pin', onPress },
+    });
+    const [body, menu] = card.props.children;
+
+    expect(body.props.accessibilityLabel).toContain('20+ replies');
+    expect(body.props.accessibilityLabel).toContain('3+ unread notifications');
+    expect(menu.props.title).toBe(post.title);
+    menu.props.onPress();
+    const [pin] = menuOptions();
+    expect(pin.label).toBe('Pin');
+    pin.onPress();
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it('keeps paragraph and list boundaries in the preview without exposing HTML entities', () => {
     const card = PostCard({
       post: {

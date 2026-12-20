@@ -10,9 +10,24 @@ Use this policy to choose safe validation commands. Exact script definitions liv
 
 ## Runtime boundaries
 
-Under repository policy, agents must not run `pnpm dev*`, `pnpm build*`, `pnpm start`, `pnpm preview`, `pnpm convex:dev`, or `pnpm convex:deploy`. This covers equivalent underlying server/build/deployment commands. The user manages local runtimes; use `pnpm check` and one-shot tests for ordinary validation. Explicit user instructions take precedence, and existing authorization need not be requested again.
+The [command policy](command-policy.json) and [classifier](../../scripts/workflow/policy.mjs) govern repository scripts. The tooling owner and security reviewer maintain both. Use the stricter rule if guidance conflicts. Stop the affected action for review.
 
-A server's availability is evidence to establish, not an assumption. Follow [runtime readiness](../../docs/agents/workflow.md#runtime-readiness) at feature kickoff and before browser/native verification. A hosted preview authorization does not by itself authorize a production deployment, local verification build, or provisioning accounts/credentials outside the agreed scope. Other documents' server-start examples do not override this policy.
+Local servers, builds, starts and previews remain blocked until reviewed isolation, ownership and shutdown controls land. Use existing verified endpoints within scope. Convex dev and deploy remain blocked. Other remote changes, provisioning, publication and merge require explicit authorization for that effect and target. Confirm trust and scope before dependency setup, hook installation or formatting. Cleanup needs separate approval and revalidation.
+
+Use native enforcement whenever sandbox, hooks or approval apply. Never reroute through Rex or another terminal to evade a decision. Inspect scripts, nested commands, aliases and workspace paths first. A checkout cannot establish its own trust.
+
+Run `node scripts/workflow/policy.mjs --json` from the trusted root for parity, or append `--command 'pnpm check'` to classify a literal command. Only allow means ordinary validation. Other outcomes stop execution. The classifier follows simple pnpm and Turbo calls into manifests and recognizes reviewed leaf commands. Unsupported shell syntax, overrides and unresolved effects need review. Inspect underlying code and tools independently.
+
+- `pnpm check` → **allow**
+- `pnpm test:run` → **allow**
+- `pnpm run preview` → **runtime**
+- `pnpm run convex:deploy` → **remote**
+- `pnpm run unknown` → **review**
+- `yarn` → **prohibited**
+
+The Codex PreToolUse Bash matcher is configured only. The fixture suite exercises the Python guard directly. Native interception on individual clients, including other tool names and terminals, remains unverified. Record observed, configured only or unavailable per client. Shell matching is defense in depth and cannot resolve arbitrary shell programs. Roll back the policy, docs and hook together.
+
+A server's availability is evidence to establish, not an assumption. Follow [runtime readiness](../../docs/agents/workflow.md#runtime-readiness) at feature kickoff and before browser/native verification. Local runtime or hosted preview authorization does not authorize a production deployment or provisioning accounts/credentials outside the agreed scope. Other documents' server-start examples do not override this policy.
 
 ## Validation commands
 

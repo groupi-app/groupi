@@ -186,6 +186,10 @@ export function EventList({
                     userRole={membershipData.membership.role || 'ATTENDEE'}
                     eventId={membershipData.event._id}
                     organizer={membershipData.organizer}
+                    historyOnly={
+                      'historyOnly' in membershipData &&
+                      membershipData.historyOnly === true
+                    }
                   />
                 </motion.div>
               );
@@ -230,6 +234,10 @@ export function EventList({
                             }
                             eventId={membershipData.event._id}
                             organizer={membershipData.organizer}
+                            historyOnly={
+                              'historyOnly' in membershipData &&
+                              membershipData.historyOnly === true
+                            }
                           />
                         </motion.div>
                       );

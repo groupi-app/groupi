@@ -1,21 +1,21 @@
-import { Button } from '@/components/ui/button';
-import { Text } from '@/components/ui/text';
 import { View } from 'react-native';
+import { useGlobalUser } from '@/context/global-user-context';
+import { GroupEventHistoryBoundary } from '@/components/events/group-event-history-boundary';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 
-import { usePaginatedEventPosts } from '@/hooks/use-paginated-event-posts';
 import { useEventAddons } from '@/hooks/use-addons';
 import { canRoleViewAttendeeList } from '@/lib/event-access-policy';
 import { canInviteMembers } from '@groupi/shared/utils';
 
 import { EventOwnershipTransfer } from '@/components/events/event-ownership-transfer';
+import { GroupEventOrganizerInvitation } from '@/components/events/group-event-organizer-invitation';
 import { EventHeader } from '@/components/events/event-header';
 import { MemberList } from '@/components/events/member-list';
-import { PostFeed } from '@/components/posts/post-feed';
+import { EventContentFeed } from '@/components/events/event-content-feed';
 import { EventDetailSkeleton } from '@/components/events/event-detail-skeleton';
 import {
   EventPlanningFeatures,
@@ -24,28 +24,36 @@ import {
 import { BackButton } from '@/components/ui/back-button';
 import { EmptyState } from '@/components/ui/empty-state';
 
-export default function EventDetailScreen() {
+export default function EventDetailRoute() {
+  const { eventId } = useLocalSearchParams<{ eventId: string }>();
+  const { session } = useGlobalUser();
+  return (
+    <GroupEventHistoryBoundary
+      key={`${eventId}:${session?.user.id ?? ''}`}
+      eventId={eventId}
+    >
+      <EventDetailScreen />
+    </GroupEventHistoryBoundary>
+  );
+}
+
+export function EventDetailScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const typedEventId = eventId as Id<'events'>;
 
   const headerData = useQuery(api.events.queries.getEventHeader, {
     eventId: typedEventId,
   });
+  const role = headerData?.effectiveRole ?? headerData?.userMembership?.role;
   const canViewMembers = canRoleViewAttendeeList(
-    headerData?.userMembership.role,
+    role,
     headerData?.permissions.viewAttendeeList
   );
   const membersData = useQuery(
     api.events.queries.getEventAttendeesData,
     canViewMembers ? { eventId: typedEventId } : 'skip'
   );
-  const {
-    results: posts,
-    status: postFeedStatus,
-    loadMore,
-  } = usePaginatedEventPosts(typedEventId);
   const addons = useEventAddons(eventId);
-  const role = headerData?.userMembership.role;
   const permissions = {
     canManage: role === 'ORGANIZER' || role === 'MODERATOR',
     canDelete: role === 'ORGANIZER',
@@ -83,14 +91,11 @@ export default function EventDetailScreen() {
 
   return (
     <SafeAreaView className='flex-1 bg-background'>
-      <PostFeed
-        eventId={eventId}
-        currentPersonId={headerData.userMembership.person._id}
-        userRole={headerData.userMembership.role}
+      <EventContentFeed
+        eventId={typedEventId}
+        currentPersonId={headerData.viewerPersonId}
+        userRole={headerData.effectiveRole}
         eventPermissions={headerData.permissions}
-        posts={posts}
-        status={postFeedStatus}
-        loadMore={loadMore}
         header={
           <View>
             <EventHeader
@@ -98,8 +103,15 @@ export default function EventDetailScreen() {
               permissions={permissions}
               eventId={eventId}
             />
+            {headerData.event.category === 'GROUP' &&
+            headerData.userMembership ? (
+              <GroupEventOrganizerInvitation
+                eventId={typedEventId}
+                personId={headerData.viewerPersonId}
+              />
+            ) : null}
 
-            {addons ? (
+            {headerData.userMembership && addons ? (
               <EventPlanningFeatures addons={addons} eventId={eventId} />
             ) : null}
 
@@ -109,44 +121,22 @@ export default function EventDetailScreen() {
                 eventId={eventId}
                 canManage={permissions?.canManage ?? false}
                 canInvite={canInviteMembers(
-                  headerData.userMembership.role,
+                  headerData.effectiveRole,
                   headerData.permissions
                 )}
               />
             ) : null}
 
-            <View className='gap-2 p-4'>
-              <Text
-                accessibilityRole='header'
-                className='text-lg font-semibold text-foreground'
-              >
-                Event content
-              </Text>
-              <View className='flex-row flex-wrap gap-2'>
-                {(['forms', 'lists', 'polls'] as const).map(kind => (
-                  <Button
-                    key={kind}
-                    variant='outline'
-                    accessibilityLabel={`Event ${kind}`}
-                    onPress={() => router.push(`/event/${eventId}/${kind}`)}
-                  >
-                    {kind === 'forms'
-                      ? 'Forms'
-                      : kind === 'lists'
-                        ? 'Lists'
-                        : 'Polls'}
-                  </Button>
-                ))}
-              </View>
-            </View>
+            {headerData.userMembership &&
+            headerData.event.category !== 'GROUP' ? (
+              <EventOwnershipTransfer
+                eventId={typedEventId}
+                personId={headerData.viewerPersonId}
+                members={membersData?.event.memberships ?? []}
+              />
+            ) : null}
 
-            <EventOwnershipTransfer
-              eventId={typedEventId}
-              personId={headerData.userMembership.person._id}
-              members={membersData?.event.memberships ?? []}
-            />
-
-            {addons && addons.length > 0 ? (
+            {headerData.userMembership && addons && addons.length > 0 ? (
               <EventParticipationFeatures addons={addons} eventId={eventId} />
             ) : null}
           </View>

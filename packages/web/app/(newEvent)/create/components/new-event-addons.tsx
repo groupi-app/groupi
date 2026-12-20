@@ -1,9 +1,11 @@
 'use client';
 
 import { Plus as ActionPlus } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ConvexError } from 'convex/values';
 import { toast } from 'sonner';
+import type { Id } from '@/convex/_generated/dataModel';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { useCreateEvent } from '@/hooks/mutations/use-create-event';
@@ -20,14 +22,21 @@ import {
 
 interface NewEventAddonsProps {
   onBack: () => void;
+  groupId?: Id<'groups'>;
+  category?: 'INDEPENDENT' | 'GROUP';
 }
 
-export function NewEventAddons({ onBack }: NewEventAddonsProps) {
+export function NewEventAddons({
+  onBack,
+  groupId,
+  category,
+}: NewEventAddonsProps) {
   const { formState, setFormState } = useFormContext();
   const router = useRouter();
   const createEvent = useCreateEvent();
   const { uploadFile } = useFileUpload();
   const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
 
   const addonState: AddonCreationState = {
     addonConfigs: formState.addonConfigs,
@@ -37,7 +46,9 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
   };
   const updateAddonState = (state: AddonCreationState) =>
     setFormState({ ...formState, addonConfigs: state.addonConfigs });
-  const addons = getCreationAddons(addonState);
+  const addons = getCreationAddons(addonState).filter(
+    addon => category !== 'GROUP' || addon.id !== 'discord'
+  );
 
   const handleToggle = (addonId: string, enabled: boolean) => {
     const addon = addons.find(a => a.id === addonId);
@@ -49,10 +60,12 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
   };
 
   const onSubmit = useCallback(async () => {
+    if (saving.current) return;
     const {
       title,
       description,
       location,
+      locationPlace,
       visibility,
       imageFile,
       imageFocalPoint,
@@ -86,7 +99,7 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
     // Collect enabled add-ons and their configs from the registry
     const enabledAddons = serializeAddonConfigs({
       addonConfigs: formState.addonConfigs,
-    });
+    }).filter(addon => category !== 'GROUP' || addon.addonType !== 'discord');
 
     // Validate reminder offset isn't in the past (addon-specific validation)
     const reminderAddon = enabledAddons.find(a => a.addonType === 'reminders');
@@ -113,13 +126,16 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
       }
     }
 
+    saving.current = true;
     setIsSaving(true);
     try {
       let imageStorageId: string | undefined;
       if (imageFile) {
-        const uploadResult = await uploadFile(imageFile, 'cover');
+        const uploadResult = await uploadFile(imageFile, 'cover', message =>
+          toast.error(message)
+        );
         if (!uploadResult) {
-          toast.error('Failed to upload image.');
+          saving.current = false;
           setIsSaving(false);
           return;
         }
@@ -128,9 +144,11 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
 
       const eventData: Parameters<typeof createEvent>[0] = {
         title,
+        ...(groupId ? { groupId, visibility: 'PRIVATE' } : { visibility }),
+        ...(category === 'GROUP' ? { category } : {}),
         description,
         location,
-        visibility,
+        locationPlace,
         imageStorageId,
         imageFocalPoint,
         addons: enabledAddons,
@@ -146,12 +164,27 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
 
       const result = await createEvent(eventData);
       toast.success('The event was created successfully.');
-      router.push(`/event/${result.eventId}`);
-    } catch {
-      toast.error('The event was unable to be created.');
+      if (groupId) router.replace(`/event/${result.eventId}`);
+      else router.push(`/event/${result.eventId}`);
+    } catch (cause) {
+      const error: unknown = cause instanceof ConvexError ? cause.data : null;
+      const groupPermissionLost =
+        groupId &&
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'FORBIDDEN';
+      toast.error(
+        groupPermissionLost
+          ? category === 'GROUP'
+            ? 'You no longer have permission to create Group Events for this group.'
+            : 'You no longer have permission to share events with this group.'
+          : 'The event was unable to be created.'
+      );
+      saving.current = false;
       setIsSaving(false);
     }
-  }, [formState, createEvent, uploadFile, router]);
+  }, [formState, groupId, category, createEvent, uploadFile, router]);
 
   if (!formState.title) {
     return null;
