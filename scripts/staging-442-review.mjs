@@ -24,7 +24,7 @@ export const target = Object.freeze({
   deployment: 'zany-rooster-824',
 });
 
-function api(path) {
+export function api(path) {
   return JSON.parse(
     execFileSync(
       'gh',
@@ -37,7 +37,7 @@ function api(path) {
   );
 }
 
-function requireCandidate(pr) {
+export function requireCandidate(pr) {
   if (
     pr.number !== 442 ||
     pr.state !== 'open' ||
@@ -52,7 +52,7 @@ function requireCandidate(pr) {
     throw new Error('Candidate or TEST changed');
 }
 
-export async function inspectCandidate(read = api, fetcher = fetch) {
+export function inspectSource(read = api) {
   requireCandidate(read('pulls/442'));
   const commit = read('git/commits/' + target.head);
   if (commit.sha !== target.head || commit.tree?.sha !== target.tree)
@@ -88,7 +88,11 @@ export async function inspectCandidate(read = api, fetcher = fetch) {
       throw new Error('Missing or unsuccessful candidate checks');
     expected.delete(run.workflow_id);
   }
+  return runs.workflow_runs;
+}
 
+export async function inspectCandidate(read = api, fetcher = globalThis.fetch) {
+  inspectSource(read);
   await checkStagingBackend(
     {
       deploymentId: target.deployment,
@@ -134,9 +138,9 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    console.log(JSON.stringify(await inspectCandidate()));
+    globalThis.console.log(JSON.stringify(await inspectCandidate()));
   } catch {
-    console.error(
+    globalThis.console.error(
       'TEST candidate preflight failed. Review source, CI and backend identity.'
     );
     process.exitCode = 1;

@@ -1,0 +1,83 @@
+{
+  "228119859": {
+    "jobs": {
+      "Quality Checks": "success",
+      "Shadow selection": "success",
+      "Test Browser History": "success",
+      "Test Builds": "success",
+      "Test Convex Backend (22)": "success",
+      "Test Convex Backend (24)": "success",
+      "Test Developer Portal (22)": "success",
+      "Test Developer Portal (24)": "success",
+      "Test Mobile Package (22)": "success",
+      "Test Mobile Package (24)": "success",
+      "Test SDKs (22, 3.11)": "success",
+      "Test SDKs (24, 3.13)": "success",
+      "Test Shared Package (22)": "success",
+      "Test Shared Package (24)": "success",
+      "Test Summary": "success",
+      "Test Web Package (22)": "success",
+      "Test Web Package (24)": "success"
+    },
+    "run": 50589680855
+  },
+  "230550524": {
+    "jobs": {
+      "Check for changeset": "success"
+    },
+    "run": 50589680840
+  },
+  "370495402": {
+    "jobs": {
+      "CLI (macos-latest, Node 22)": "success",
+      "CLI (macos-latest, Node 24)": "success",
+      "CLI (ubuntu-latest, Node 22)": "success",
+      "CLI (ubuntu-latest, Node 24)": "success",
+      "CLI (windows-latest, Node 22)": "success",
+      "CLI (windows-latest, Node 24)": "success"
+    },
+    "run": 50589680804
+  },
+  "456020176": {
+    "jobs": {
+      "chromium_series": "skipped",
+      "desktop_1": "skipped",
+      "desktop_2": "skipped",
+      "desktop_3": "skipped",
+      "failure_drills": "skipped",
+      "proof (chromium) / smoke / chromium / normal": "success",
+      "series_authority": "skipped",
+      "series_opt_in": "skipped"
+    },
+    "run": 50589680900
+  },
+  "456025100": {
+    "jobs": {
+      "Infrastructure retry / chromium / desktop": "skipped",
+      "Infrastructure retry / chromium / events": "skipped",
+      "Infrastructure retry / chromium / narrow": "skipped",
+      "Infrastructure retry / chromium / verify": "success",
+      "Infrastructure retry / firefox / desktop": "skipped",
+      "Infrastructure retry / firefox / events": "skipped",
+      "Infrastructure retry / firefox / narrow": "skipped",
+      "Infrastructure retry / firefox / verify": "success",
+      "Infrastructure retry / webkit / desktop": "skipped",
+      "Infrastructure retry / webkit / events": "skipped",
+      "Infrastructure retry / webkit / narrow": "skipped",
+      "Infrastructure retry / webkit / verify": "success",
+      "Isolated suite / chromium / desktop / partition": "success",
+      "Isolated suite / chromium / events / partition": "success",
+      "Isolated suite / chromium / narrow / partition": "success",
+      "Isolated suite / chromium / verify": "success",
+      "Isolated suite / firefox / desktop / partition": "success",
+      "Isolated suite / firefox / events / partition": "success",
+      "Isolated suite / firefox / narrow / partition": "success",
+      "Isolated suite / firefox / verify": "success",
+      "Isolated suite / webkit / desktop / partition": "success",
+      "Isolated suite / webkit / events / partition": "success",
+      "Isolated suite / webkit / narrow / partition": "success",
+      "Isolated suite / webkit / verify": "success"
+    },
+    "run": 50589680879
+  }
+}

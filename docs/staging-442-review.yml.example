@@ -24,11 +24,11 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Exercise offline rejection paths
-        run: node --test scripts/staging-442-review.test.mjs scripts/staging-backend-recovery.test.mjs
+        run: node --test scripts/staging-442-*.test.mjs scripts/staging-backend-recovery.test.mjs
       - name: Inspect candidate and current TEST backend without deploying
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/staging-442-review.mjs
+        run: node scripts/staging-442-provider.mjs
 
   protected-rollout:
     if: ${{ false }}
@@ -39,5 +39,5 @@ jobs:
       group: staging-rollout
       cancel-in-progress: false
     steps:
-      # A separate review must supply the trusted provider and durable lease.
+      # No worker, protected socket or ledger is mounted here.
       - run: exit 1
