@@ -16,6 +16,8 @@ import {
   fixtureAuthConfig,
 } from '../../helpers/fixture-auth';
 
+const formQuestion = 'What would you like us to know?';
+
 // Run only against the explicitly configured isolated fixture deployment.
 // Example selection: --project=chromium content/shared-content.spec.ts
 // Both responsive layouts are exercised here; this is browser, not device QA.
@@ -249,8 +251,7 @@ async function createContent(
   await page.waitForURL(url => url.pathname === `${base}/forms/new`);
   await page.getByLabel('Form title', { exact: true }).fill(title('Form'));
   await page.getByRole('button', { name: 'Add question', exact: true }).click();
-  const question = 'What would you like us to know?';
-  await page.getByLabel('Question text', { exact: true }).fill(question);
+  await page.getByLabel('Question text', { exact: true }).fill(formQuestion);
   await page.getByRole('button', { name: 'Create form', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/forms/(?!new$)[^/]+$`));
   routes.push(new URL(page.url()).pathname);
@@ -260,7 +261,7 @@ async function createContent(
   ).toBeVisible();
   if (verifyPersistence) {
     await page
-      .getByLabel('What would you like us to know?', { exact: true })
+      .getByLabel(formQuestion, { exact: true })
       .fill(`Feedback ${suffix}`);
     await page
       .getByRole('button', { name: 'Submit response', exact: true })
@@ -269,9 +270,9 @@ async function createContent(
       page.getByText('Response saved.', { exact: true })
     ).toBeVisible();
     await page.reload();
-    await expect(
-      page.getByLabel('What would you like us to know?', { exact: true })
-    ).toHaveValue(`Feedback ${suffix}`);
+    await expect(page.getByLabel(formQuestion, { exact: true })).toHaveValue(
+      `Feedback ${suffix}`
+    );
   }
 
   await returnFromTool();
@@ -335,7 +336,7 @@ async function createContent(
     // The embedded form starts a separate subscription only after expansion.
     // Distinguish a panel that never mounts from an incorrect saved answer.
     phase('shared-reopen-form-loading');
-    const answer = formCard.getByLabel(question, { exact: true });
+    const answer = formCard.getByLabel(formQuestion, { exact: true });
     await expect(answer).toBeVisible({ timeout: 30_000 });
     phase('shared-reopen-form-value');
     await expect(answer).toHaveValue(`Feedback ${suffix}`);
@@ -493,12 +494,21 @@ async function verifyMemberGroupLinks(
             exact: true,
           })
           .click();
-        await card
-          .getByRole('link', {
-            name: `View full ${kind.toLowerCase()}`,
-            exact: true,
-          })
-          .click();
+        // The link mounts below the loading panel and moves when data arrives.
+        // This journey creates an empty list and a form with one question.
+        const panelContent =
+          kind === 'Form'
+            ? card.getByLabel(formQuestion, { exact: true })
+            : card
+                .getByRole('region', { name: 'List entries', exact: true })
+                .getByText('No entries on this page.', { exact: true });
+        await expect(panelContent).toBeVisible({ timeout: 30_000 });
+        const detailLink = card.getByRole('link', {
+          name: `View full ${kind.toLowerCase()}`,
+          exact: true,
+        });
+        await expect(detailLink).toHaveAttribute('href', content[kind]);
+        await detailLink.click();
         // The URL can change while the feed still shows the same card title.
         await expect(feed).toBeHidden();
         await expectDetail(member);
