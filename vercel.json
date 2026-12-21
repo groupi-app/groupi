@@ -5,6 +5,7 @@
   "framework": "nextjs",
   "git": {
     "deploymentEnabled": {
+      "codex/shared-feed-readiness": false,
       "codex/shared-content-creation": false,
       "codex/content-pages-refinement": false,
       "codex/management-ui-refinement": false,
