@@ -45,6 +45,9 @@ importers:
       next:
         specifier: 16.1.7
         version: 16.1.7(@babel/core@7.28.5)(@opentelemetry/api@1.9.0)(@playwright/test@1.58.0)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      sharp:
+        specifier: ^0.35.5
+        version: 0.35.5(@types/node@24.9.2)
     devDependencies:
       '@changesets/cli':
         specifier: ^2.27.1
@@ -112,9 +115,6 @@ importers:
       prettier:
         specifier: ^3.6.2
         version: 3.6.2
-      sharp:
-        specifier: ^0.35.5
-        version: 0.35.5(@types/node@24.9.2)
       tsconfig-paths:
         specifier: ^4.2.0
         version: 4.2.0
@@ -185,6 +185,9 @@ importers:
       '@edge-runtime/vm':
         specifier: ^5.0.0
         version: 5.0.0
+      '@types/node':
+        specifier: ^24.9.2
+        version: 24.9.2
       '@types/oidc-provider':
         specifier: 9.12.1
         version: 9.12.1

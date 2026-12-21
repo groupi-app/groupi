@@ -88,6 +88,7 @@ export { createGroupPostHooks } from './useGroupPosts';
 export { useLifecycleClock } from './useLifecycleClock';
 export { createEventSettingsHooks } from './useEventSettings';
 export { createPostControlHooks } from './usePostControls';
+export { createBugReportHooks } from './useBugReports';
 export {
   createEventHistoryHooks,
   isEventHistoryAccessError,

@@ -34,6 +34,13 @@ crons.interval(
 );
 
 crons.interval(
+  'prune bug report receipts',
+  { minutes: 5 },
+  internal.bugReports.receipts.prune,
+  {}
+);
+
+crons.interval(
   'prune Discord interaction receipts',
   { hours: 1 },
   internal.discordInteractions.receipts.prune,

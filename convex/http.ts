@@ -1,3 +1,4 @@
+import { submit as submitBugReport } from './bugReports/http';
 import { stagingIdentity } from './staging/identity';
 import { appUpload } from './files/uploads';
 import { httpRouter } from 'convex/server';
@@ -22,6 +23,12 @@ import { interactions as discordInteractions } from './discordInteractions/http'
  */
 
 const http = httpRouter();
+http.route({ path: '/bug-reports', method: 'POST', handler: submitBugReport });
+http.route({
+  path: '/bug-reports/receipt',
+  method: 'POST',
+  handler: submitBugReport,
+});
 
 http.route({
   path: '/.well-known/staging-identity',
