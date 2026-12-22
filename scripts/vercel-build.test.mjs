@@ -214,6 +214,24 @@ test('shared test builds only the frontend without backend or credential writes'
   ]);
 });
 
+test('preview branch names that normalize to test cannot target shared TEST', t => {
+  const preview = harness(t, existing, { VERCEL_GIT_COMMIT_REF: 'Test' });
+  const result = preview.run();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /reserved for shared TEST/);
+  assert.deepEqual(preview.calls(), []);
+});
+
+test('the cron policy review branch cannot deploy via the build command', t => {
+  const preview = harness(t, existing, {
+    VERCEL_GIT_COMMIT_REF: 'codex/preview-cron-policy',
+  });
+  const result = preview.run();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /deployments are held/);
+  assert.deepEqual(preview.calls(), []);
+});
+
 for (const overrides of [
   { VERCEL_ENV: 'production' },
   { NEXT_PUBLIC_CONVEX_URL: 'https://wrong.convex.cloud' },
