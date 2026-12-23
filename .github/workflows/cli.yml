@@ -16,6 +16,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  macos:
+    name: CLI (macos-latest, Node 22 and 24)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        id: pnpm
+
+      - name: Verify CLI on Node 22
+        uses: ./.github/actions/cli-check
+        timeout-minutes: 20
+        with:
+          node-version: '22'
+
+      # Start fresh even after a failing Node 22 check. Its failure still fails the job.
+      - name: Clean checkout for Node 24
+        id: checkout24
+        if: ${{ !cancelled() && steps.pnpm.outcome == 'success' }}
+        uses: actions/checkout@v6
+        with:
+          clean: true
+          persist-credentials: false
+      - name: Verify CLI on Node 24
+        if: ${{ !cancelled() && steps.checkout24.outcome == 'success' }}
+        uses: ./.github/actions/cli-check
+        timeout-minutes: 20
+        with:
+          node-version: '24'
+
   cli:
     name: CLI (${{ matrix.os }}, Node ${{ matrix.node-version }})
     runs-on: ${{ matrix.os }}
@@ -24,8 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Create the slowest pairs first. Runner availability still controls start times.
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
         node-version: [22, 24]
 
     steps:
@@ -35,51 +66,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
 
-      - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+      - name: Verify CLI
+        uses: ./.github/actions/cli-check
         with:
           node-version: ${{ matrix.node-version }}
-          cache: 'pnpm'
-          # Separate the filtered store from full-workspace cache entries.
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            packages/cli/package.json
-
-      # Root tooling, CLI, and the installed binary's Convex REST tests.
-      - name: Install dependencies
-        run: pnpm --filter groupi --filter @groupi/cli... --filter @groupi/convex... install --frozen-lockfile
-
-      - name: Type check CLI
-        run: pnpm --filter @groupi/cli type-check
-
-      - name: Lint CLI
-        run: pnpm --filter @groupi/cli lint
-
-      - name: Install Linux credential store
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y dbus-x11 gnome-keyring
-
-      - name: Verify unavailable Linux credential store
-        if: runner.os == 'Linux'
-        env:
-          DBUS_SESSION_BUS_ADDRESS: unix:path=/nonexistent-groupi-test-bus
-        run: node packages/cli/scripts/test-credential-store.js --unavailable
-
-      - name: Verify Linux Secret Service storage
-        if: runner.os == 'Linux'
-        run: |
-          dbus-run-session -- bash -euc '
-            export GNOME_KEYRING_CONTROL
-            eval "$(node -e "process.stdout.write(require(\"node:crypto\").randomUUID())" | gnome-keyring-daemon --unlock --components=secrets)"
-            node packages/cli/scripts/test-credential-store.js
-          '
-
-      - name: Verify native credential storage
-        if: runner.os != 'Linux'
-        run: node packages/cli/scripts/test-credential-store.js
-
-      - name: Test CLI commands
-        run: pnpm --filter @groupi/cli test:run
-
-      - name: Verify installed package
-        run: pnpm --filter @groupi/cli test:package

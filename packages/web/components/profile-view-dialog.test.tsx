@@ -12,7 +12,14 @@ vi.mock('convex/react', () => ({
   useQuery: (_query: unknown, args: { userId?: string }) =>
     args?.userId
       ? boundary.loaded
-        ? { user: { name: 'Sam', email: 'sam@example.com' } }
+        ? {
+            user: {
+              name: 'Sam',
+              email: 'sam@example.com',
+              lastSeen: Date.now(),
+              status: 'DO_NOT_DISTURB',
+            },
+          }
         : undefined
       : [],
   useMutation: () => vi.fn(),
@@ -28,6 +35,7 @@ it('opens another person’s profile on an available mutual friends tab', () => 
   );
   boundary.loaded = true;
   rerender(<ProfileViewDialog userId='sam' open onOpenChange={() => {}} />);
+  expect(screen.getByText('Do Not Disturb')).toBeVisible();
   expect(screen.getByRole('tab', { name: /Mutual Friends/ })).toHaveAttribute(
     'aria-selected',
     'true'

@@ -1,5 +1,7 @@
 'use client';
 
+import { StatusIndicator } from '@/components/atoms/status-indicator';
+import { useDisplayPresence } from '@/hooks/convex/use-display-presence';
 import { useState } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -8,7 +10,7 @@ import {
   ProfileViewDialog,
   ProfileTab,
 } from '@/components/profile-view-dialog';
-import { getInitialsFromName, formatLastSeen, cn } from '@/lib/utils';
+import { getInitialsFromName, cn } from '@/lib/utils';
 import { Id } from '@/convex/_generated/dataModel';
 import type {
   Friend,
@@ -79,7 +81,6 @@ export function FriendListItem({
     suggestion?.username;
   const image =
     friend?.image || request?.image || searchResult?.image || suggestion?.image;
-  const lastSeen = friend?.lastSeen ?? null;
   const userId =
     friend?.userId ||
     request?.userId ||
@@ -87,7 +88,8 @@ export function FriendListItem({
     suggestion?.userId;
 
   const initials = getInitialsFromName(name, username || '');
-  const presence = lastSeen !== null ? formatLastSeen(lastSeen) : null;
+  const display = useDisplayPresence(friend);
+  const presence = friend ? display : null;
 
   // Get friendship status from search result or suggestion
   const friendshipStatus =
@@ -123,11 +125,9 @@ export function FriendListItem({
             <AvatarFallback>{initials}</AvatarFallback>
           </Avatar>
           {presence && (
-            <span
-              className={cn(
-                'absolute bottom-0 right-0 size-2.5 sm:size-3 rounded-full border-2 border-card',
-                presence.isOnline ? 'bg-success' : 'bg-muted-foreground/50'
-              )}
+            <StatusIndicator
+              status={presence.displayStatus}
+              className='absolute bottom-0 right-0 size-2.5 sm:size-3'
             />
           )}
         </div>
