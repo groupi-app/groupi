@@ -19,7 +19,7 @@ export function GlobalPresenceTracker() {
 
   // This hook handles:
   // 1. Sending heartbeats to the presence system
-  // 2. Updating lastSeen timestamp every 5 minutes
+  // 2. Updating lastSeen timestamp while active
   useAppPresence(personId);
 
   // This component doesn't render anything

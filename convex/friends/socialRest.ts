@@ -1,3 +1,4 @@
+import { visiblePresence } from '../lib/privacy';
 import { internalMutation, internalQuery } from '../_generated/server';
 import { v, ConvexError } from 'convex/values';
 import { authComponent, type AuthUserId } from '../auth';
@@ -116,7 +117,10 @@ export const listPage = internalQuery({
             ...summary,
             friendshipId: row._id,
             ...(args.kind === 'friends'
-              ? { lastSeen: person.lastSeen ?? null }
+              ? {
+                  lastSeen: (await visiblePresence(ctx, person, args.personId))
+                    .lastSeen,
+                }
               : { createdAt: row.createdAt }),
           };
         })

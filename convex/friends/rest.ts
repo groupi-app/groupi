@@ -6,7 +6,7 @@ import {
 import { v } from 'convex/values';
 import { Id } from '../_generated/dataModel';
 import { authComponent, AuthUserId } from '../auth';
-import { checkIsBlocked } from '../lib/privacy';
+import { checkIsBlocked, visiblePresence } from '../lib/privacy';
 import { ConvexError } from 'convex/values';
 import {
   sendFriendRequestForPerson,
@@ -88,7 +88,7 @@ export const listFriends = internalQuery({
           name: data.user.name ?? null,
           username: data.user.username ?? null,
           image: data.user.image ?? null,
-          lastSeen: data.person.lastSeen ?? null,
+          lastSeen: (await visiblePresence(ctx, data.person, pid)).lastSeen,
         };
       })
     );

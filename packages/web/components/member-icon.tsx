@@ -1,10 +1,10 @@
+import { usePersonStatus } from '@/hooks/convex/use-presence';
+import { useDisplayPresence } from '@/hooks/convex/use-display-presence';
 import {
   cn,
   formatRoleBadge,
   formatRoleName,
   getInitialsFromName,
-  formatLastSeen,
-  UserStatusType,
 } from '@/lib/utils';
 import { Doc } from '@/convex/_generated/dataModel';
 import { User } from '@/convex/types';
@@ -63,6 +63,7 @@ const item = {
 };
 
 type ActionMenuProps = {
+  presence: ReturnType<typeof useDisplayPresence>;
   children: React.ReactNode;
   isMobile: boolean;
   handleContextMenu: (e: React.MouseEvent | React.TouchEvent) => void;
@@ -94,6 +95,7 @@ type ActionMenuProps = {
 };
 
 function ActionMenu({
+  presence,
   children,
   isMobile,
   handleContextMenu,
@@ -166,31 +168,22 @@ function ActionMenu({
                     {user?.username ? `@${user.username}` : user?.email}
                   </DrawerDescription>
                   {/* Last seen status */}
-                  {(() => {
-                    const presence = formatLastSeen(
-                      member.person?.lastSeen,
-                      member.person?.status as UserStatusType | undefined,
-                      member.person?.statusExpiresAt
-                    );
-                    return (
-                      <div className='flex items-center gap-1.5 text-sm mt-1'>
-                        <StatusIndicator
-                          status={presence.displayStatus}
-                          size='sm'
-                          showBorder={false}
-                        />
-                        <span
-                          className={
-                            presence.isOnline
-                              ? 'text-success'
-                              : 'text-muted-foreground'
-                          }
-                        >
-                          {presence.text}
-                        </span>
-                      </div>
-                    );
-                  })()}
+                  <div className='flex items-center gap-1.5 text-sm mt-1'>
+                    <StatusIndicator
+                      status={presence.displayStatus}
+                      size='sm'
+                      showBorder={false}
+                    />
+                    <span
+                      className={
+                        presence.isOnline
+                          ? 'text-success'
+                          : 'text-muted-foreground'
+                      }
+                    >
+                      {presence.text}
+                    </span>
+                  </div>
                 </div>
               </div>
               <div className='flex items-center gap-2 mb-2'>
@@ -395,31 +388,20 @@ function ActionMenu({
                 {user?.username ? `@${user.username}` : user?.email}
               </span>
               {/* Last seen status */}
-              {(() => {
-                const presence = formatLastSeen(
-                  member.person?.lastSeen,
-                  member.person?.status as UserStatusType | undefined,
-                  member.person?.statusExpiresAt
-                );
-                return (
-                  <div className='flex items-center gap-1.5 text-sm mt-1'>
-                    <StatusIndicator
-                      status={presence.displayStatus}
-                      size='sm'
-                      showBorder={false}
-                    />
-                    <span
-                      className={
-                        presence.isOnline
-                          ? 'text-success'
-                          : 'text-muted-foreground'
-                      }
-                    >
-                      {presence.text}
-                    </span>
-                  </div>
-                );
-              })()}
+              <div className='flex items-center gap-1.5 text-sm mt-1'>
+                <StatusIndicator
+                  status={presence.displayStatus}
+                  size='sm'
+                  showBorder={false}
+                />
+                <span
+                  className={
+                    presence.isOnline ? 'text-success' : 'text-muted-foreground'
+                  }
+                >
+                  {presence.text}
+                </span>
+              </div>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
@@ -721,12 +703,8 @@ export default function MemberIcon({
     [isMobile]
   );
 
-  // Get online status for avatar indicator
-  const presence = formatLastSeen(
-    member.person?.lastSeen,
-    member.person?.status as UserStatusType | undefined,
-    member.person?.statusExpiresAt
-  );
+  const activity = usePersonStatus(personId);
+  const presence = useDisplayPresence(activity);
 
   const avatarElement = (
     <div className='relative'>
@@ -755,6 +733,7 @@ export default function MemberIcon({
     >
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <ActionMenu
+          presence={presence}
           isMobile={isMobile}
           handleContextMenu={handleContextMenu}
           handleClick={handleClick}

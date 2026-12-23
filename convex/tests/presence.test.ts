@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 import { Id } from '../_generated/dataModel';
 import {
   createTestInstance,
@@ -23,6 +24,102 @@ const api: any = require('../_generated/api').api;
  */
 
 describe('Presence System', () => {
+  it.each([undefined, Date.now() - 180 * 86400000])(
+    'shows current activity on profiles with legacy lastSeen %s',
+    async lastSeen => {
+      const t = createTestInstance();
+      registerBetterAuth(t);
+      const target = await createAuthAccount(t, 'active');
+      const viewer = await createAuthAccount(t, 'viewer');
+      await t.run(ctx => ctx.db.patch(target.personId, { lastSeen }));
+      const start = Date.now();
+      await target.auth.mutation(api.presence.updateLastSeen, {});
+      const status = await viewer.auth.query(api.presence.getPersonStatus, {
+        personId: target.personId,
+      });
+      expect(status.lastSeen).toBeGreaterThanOrEqual(start);
+      const profile = await viewer.auth.query(
+        api.users.queries.getUserProfileByUserId,
+        {
+          userId: target.user._id,
+        }
+      );
+      expect(profile.user.lastSeen).toBe(status.lastSeen);
+    }
+  );
+
+  it('uses legacy activity until the first update and respects status expiration', async () => {
+    const t = createTestInstance();
+    registerBetterAuth(t);
+    const target = await createAuthAccount(t, 'returning');
+    const viewer = await createAuthAccount(t, 'viewer');
+    const lastSeen = Date.now() - 600_000;
+    await t.run(ctx =>
+      ctx.db.patch(target.personId, {
+        lastSeen,
+        status: 'INVISIBLE',
+        statusExpiresAt: Date.now() - 1,
+      })
+    );
+    const byUsername = () =>
+      viewer.auth.query(api.users.queries.getUserByUsername, {
+        username: 'returning',
+      });
+    expect((await byUsername()).user).toMatchObject({
+      lastSeen,
+      status: 'ONLINE',
+    });
+    await target.auth.mutation(api.presence.updateLastSeen, {});
+    const profile = await target.auth.query(
+      api.users.queries.getCurrentUserProfile,
+      {}
+    );
+    expect(profile.user.lastSeen).toBeGreaterThan(lastSeen);
+    expect(profile.person.lastSeen).toBe(profile.user.lastSeen);
+    expect((await byUsername()).user.lastSeen).toBe(profile.user.lastSeen);
+  });
+
+  it('shares activity only with accepted friends and hides invisible activity', async () => {
+    const t = createTestInstance();
+    registerBetterAuth(t);
+    const target = await createAuthAccount(t, 'private');
+    const viewer = await createAuthAccount(t, 'viewer');
+    await t.run(ctx =>
+      ctx.db.patch(target.personId, {
+        statusVisibility: 'FRIENDS',
+        lastSeen: 123,
+      })
+    );
+    await target.auth.mutation(api.presence.updateLastSeen, {});
+    const readProfile = () =>
+      viewer.auth.query(api.users.queries.getUserProfile, {
+        personId: target.personId,
+      });
+    expect((await readProfile()).user.lastSeen).toBeNull();
+    expect(
+      (
+        await t.query(api.presence.getPersonStatus, {
+          personId: target.personId,
+        })
+      ).lastSeen
+    ).toBeNull();
+    await t.run(ctx =>
+      ctx.db.insert('friendships', {
+        requesterId: target.personId,
+        addresseeId: viewer.personId,
+        status: 'ACCEPTED',
+        createdAt: Date.now(),
+      })
+    );
+    const own = await target.auth.query(api.presence.getMyStatus, {});
+    expect((await readProfile()).user.lastSeen).toBe(own.lastSeen);
+    const friends = () => viewer.auth.query(api.friends.queries.getFriends, {});
+    expect((await friends())[0].lastSeen).toBe(own.lastSeen);
+    await t.run(ctx => ctx.db.patch(target.personId, { status: 'INVISIBLE' }));
+    expect((await readProfile()).user.lastSeen).toBeNull();
+    expect((await friends())[0].lastSeen).toBeNull();
+  });
+
   describe('getPersonStatus', () => {
     describe('basic functionality', () => {
       it('should return null for non-existent person', async () => {
