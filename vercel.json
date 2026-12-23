@@ -11,6 +11,7 @@
       "codex/content-pages-refinement": false,
       "codex/management-ui-refinement": false,
       "codex/report-bug-test": false,
+      "codex/deps-hono-41326": false,
       "codex/release-lock-resolution": false,
       "codex/portal-learning-spec": false,
       "codex/red-room-status-return": false,
