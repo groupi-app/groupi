@@ -19,15 +19,15 @@ runs:
 
     # Root tooling, CLI, and the installed binary's Convex REST tests.
     - name: Install dependencies
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: pnpm --filter groupi --filter @groupi/cli... --filter @groupi/convex... install --frozen-lockfile
 
     - name: Type check CLI
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: pnpm --filter @groupi/cli type-check
 
     - name: Lint CLI
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: pnpm --filter @groupi/cli lint
 
     - name: Install Linux credential store
@@ -54,13 +54,13 @@ runs:
 
     - name: Verify native credential storage
       if: runner.os != 'Linux'
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node packages/cli/scripts/test-credential-store.js
 
     - name: Test CLI commands
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: pnpm --filter @groupi/cli test:run
 
     - name: Verify installed package
-      shell: bash
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: pnpm --filter @groupi/cli test:package

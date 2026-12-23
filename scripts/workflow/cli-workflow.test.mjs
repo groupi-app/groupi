@@ -37,6 +37,20 @@ test('Linux and Windows retain independent jobs for each Node version', () => {
   assert.ok(workflow.includes('node-version: ${{ matrix.node-version }}'));
 });
 
+test('Windows retains PowerShell for CLI checks including terminal rendering', () => {
+  const steps = action.split('    - name: ').slice(1);
+  const shared = steps.filter(
+    step => step.includes('run: ') && !step.includes("if: runner.os == 'Linux'")
+  );
+  assert.ok(shared.some(step => step.includes('test:run')));
+  for (const step of shared) {
+    assert.ok(
+      step.includes("shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}"),
+      step.split('\n')[0]
+    );
+  }
+});
+
 test('all platforms use the same CLI checks', () => {
   assert.ok(action.includes('node-version: ${{ inputs.node-version }}'));
   for (const step of [
