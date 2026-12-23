@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect, waitForEventsLayout } from '../../fixtures/base.fixture';
 import { ConvexHttpClient } from 'convex/browser';
 import { anyApi } from 'convex/server';
@@ -11,6 +11,7 @@ import { observeHydrationRegion } from '../../helpers/hydration-breakpoint';
 import { observeHydrationShell } from '../../helpers/hydration-shell';
 import { observeHydrationCallSite } from '../../helpers/hydration-error-source';
 import { ConvexSeeder } from '../../helpers/convex-seeder';
+import { waitForFeed } from '../../helpers/feed-readiness';
 import {
   authenticateFixture,
   fixtureAuthConfig,
@@ -238,12 +239,10 @@ async function createContent(
     // The fresh document can show the feed shell before its subscriptions
     // resolve. Every return follows creation of this owner's saved form.
     const feed = page.getByRole('region', { name: 'Feed', exact: true });
+    await waitForFeed(page, base, feed);
     await expect(
       feed.getByRole('heading', { name: title('Form'), exact: true })
     ).toBeVisible({ timeout: 30_000 });
-    await expect(
-      feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
-    ).toBeHidden({ timeout: 30_000 });
   }
 
   phase('shared-form');
@@ -426,15 +425,6 @@ async function verifyManagerGroupLinks(
   }
 }
 
-async function waitForGroupFeed(feed: Locator) {
-  await expect(feed).toBeVisible();
-  // Cards can appear while either the first page or pinned posts are pending.
-  // Give only that initial subscription window time to reconnect.
-  await expect(
-    feed.getByRole('status').filter({ hasText: /^Loading feed…$/ })
-  ).toBeHidden({ timeout: 45_000 });
-}
-
 async function verifyMemberGroupLinks(
   memberContext: BrowserContext,
   prepareMemberPage: (member: Page) => Promise<void>,
@@ -454,7 +444,7 @@ async function verifyMemberGroupLinks(
       await member.waitForURL(url => url.pathname === base && !url.hash);
       const feed = member.getByRole('region', { name: 'Feed', exact: true });
       try {
-        await waitForGroupFeed(feed);
+        await waitForFeed(member, base, feed);
         await expect(
           feed.getByRole('heading', { name: title, exact: true })
         ).toBeVisible({ timeout: 30_000 });
@@ -904,7 +894,7 @@ for (const { narrow, journey } of [
           url => url.pathname === `/groups/${groupId}`
         );
         const feed = page.getByRole('region', { name: 'Feed', exact: true });
-        await waitForGroupFeed(feed);
+        await waitForFeed(page, `/groups/${groupId}`, feed);
         await expect(
           feed.getByRole('link', {
             name: `Acceptance group Post ${suffix}`,
