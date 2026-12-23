@@ -1,3 +1,4 @@
+import { visiblePresence } from '../lib/privacy';
 import type { Doc as AuthDoc } from '../betterAuth/_generated/dataModel';
 import { query, QueryCtx } from '../_generated/server';
 import { v } from 'convex/values';
@@ -116,7 +117,7 @@ export const getFriends = query({
           name: userData.name,
           username: userData.username,
           image: userData.image,
-          lastSeen: person.lastSeen || null,
+          ...(await visiblePresence(ctx, person, currentPerson._id)),
         };
       })
     );

@@ -13,6 +13,8 @@ import {
 } from '../auth';
 import { components } from '../_generated/api';
 import {
+  readLastSeen,
+  visiblePresence,
   checkCanSendFriendRequest,
   checkCanSendEventInvite,
   sharedEvents,
@@ -88,6 +90,7 @@ export const getCurrentUserProfile = query({
       return null;
     }
 
+    const lastSeen = (await readLastSeen(ctx, currentPerson)) ?? null;
     return {
       user: {
         id: user._id,
@@ -97,13 +100,13 @@ export const getCurrentUserProfile = query({
         username: (user as ExtendedAuthUser).username || null,
         bio: currentPerson.bio || null,
         pronouns: currentPerson.pronouns || null,
-        lastSeen: currentPerson.lastSeen || null,
+        lastSeen,
       },
       person: {
         id: currentPerson._id,
         bio: currentPerson.bio || null,
         pronouns: currentPerson.pronouns || null,
-        lastSeen: currentPerson.lastSeen || null,
+        lastSeen,
       },
     };
   },
@@ -154,7 +157,11 @@ export const getUserByUsername = query({
         username: (user.username as string) || null,
         bio: person.bio || null,
         pronouns: person.pronouns || null,
-        lastSeen: person.lastSeen || null,
+        ...(await visiblePresence(
+          ctx,
+          person,
+          (await getCurrentPerson(ctx))?._id
+        )),
       },
     };
   },
@@ -229,7 +236,7 @@ export const getUserProfile = query({
         username: (user as ExtendedAuthUser).username || null,
         bio: person.bio || null,
         pronouns: person.pronouns || null,
-        lastSeen: person.lastSeen || null,
+        ...(await visiblePresence(ctx, person, currentPerson?._id)),
       },
       canSendFriendRequest,
       canSendEventInvite,
@@ -306,7 +313,7 @@ export const getUserProfileByUserId = query({
         username: (user as ExtendedAuthUser).username || null,
         bio: person.bio || null,
         pronouns: person.pronouns || null,
-        lastSeen: person.lastSeen || null,
+        ...(await visiblePresence(ctx, person, currentPerson?._id)),
       },
       personId: person._id,
       canSendFriendRequest,

@@ -1,5 +1,5 @@
 import { QueryCtx, MutationCtx } from '../_generated/server';
-import { Id } from '../_generated/dataModel';
+import { Doc, Id } from '../_generated/dataModel';
 import { hasCurrentGroupEventParticipation } from '../groupEvents/access';
 
 /**
@@ -219,4 +219,43 @@ export async function checkCanSendEventInvite(
     default:
       return { allowed: true };
   }
+}
+
+/** Activity writes are isolated from persons so unrelated queries stay cached. */
+export async function readLastSeen(ctx: QueryCtx, person: Doc<'persons'>) {
+  const activity = await ctx.db
+    .query('personPresence')
+    .withIndex('by_person', q => q.eq('personId', person._id))
+    .first();
+  return activity?.lastSeen ?? person.lastSeen;
+}
+
+/** Resolve privacy before subscribing to another person's activity. */
+export async function visiblePresence(
+  ctx: QueryCtx,
+  person: Doc<'persons'>,
+  viewerId: Id<'persons'> | undefined
+) {
+  const expired =
+    person.statusExpiresAt !== undefined &&
+    person.statusExpiresAt <= Date.now();
+  const status = expired ? 'ONLINE' : (person.status ?? 'ONLINE');
+  if (
+    viewerId !== person._id &&
+    (status === 'INVISIBLE' ||
+      person.statusVisibility === 'NONE' ||
+      (person.statusVisibility === 'FRIENDS' &&
+        (!viewerId || !(await checkIfFriends(ctx, viewerId, person._id)))))
+  ) {
+    return {
+      status: 'OFFLINE' as const,
+      lastSeen: null,
+      statusExpiresAt: undefined,
+    };
+  }
+  return {
+    status,
+    statusExpiresAt: expired ? undefined : person.statusExpiresAt,
+    lastSeen: (await readLastSeen(ctx, person)) ?? null,
+  } as const;
 }

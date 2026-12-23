@@ -72,6 +72,31 @@ describe('Authenticated social workflows', () => {
       400
     );
   });
+  it('returns the same visible activity in both friends response formats', async () => {
+    const viewer = await setup();
+    const friend = await actor(viewer.t, 'active-friend');
+    await viewer.t.run(ctx =>
+      ctx.db.insert('friendships', {
+        requesterId: viewer.personId,
+        addresseeId: friend.personId,
+        status: 'ACCEPTED',
+        createdAt: Date.now(),
+      })
+    );
+    await friend.auth.mutation(api.presence.updateLastSeen, {});
+    async function timestamps() {
+      const list = await body(await viewer.request('/friends', 'GET'));
+      const page = await body(
+        await viewer.request('/friends?pagination=cursor&limit=1', 'GET')
+      );
+      return [list[0].lastSeen, page.items[0].lastSeen];
+    }
+    expect(await timestamps()).toEqual([Date.now(), Date.now()]);
+    await viewer.t.run(ctx =>
+      ctx.db.patch(friend.personId, { statusVisibility: 'NONE' })
+    );
+    expect(await timestamps()).toEqual([null, null]);
+  });
   it('blocks requests and removes friendships through the authenticated API', async () => {
     const a = await setup();
     const b = await actor(a.t, 'social-b');
