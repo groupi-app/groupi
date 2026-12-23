@@ -4,6 +4,7 @@ import { useQuery, useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { useCallback, useMemo } from 'react';
 import { useToast } from '@/components/ui/use-toast';
+import type { UserStatusType } from '@/lib/utils';
 import { Id } from '@/convex/_generated/dataModel';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,6 +31,8 @@ export type Friend = {
   username: string | null;
   image: string | null;
   lastSeen: number | null;
+  status?: UserStatusType | 'OFFLINE';
+  statusExpiresAt?: number;
 };
 
 export type FriendRequest = {

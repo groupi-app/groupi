@@ -1,3 +1,4 @@
+import { readLastSeen } from '../lib/privacy';
 import { query, QueryCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import {
@@ -449,7 +450,7 @@ async function executeUsersQuery(ctx: QueryCtx, params: QueryParams) {
         image: user.image,
         role: user.role || 'user',
         bio: person.bio || null,
-        lastSeen: person.lastSeen || null,
+        lastSeen: (await readLastSeen(ctx, person)) ?? null,
         createdAt: person._creationTime,
         membershipCount,
         // Relationship fields - arrays of IDs that match each relationship
