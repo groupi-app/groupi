@@ -1,5 +1,7 @@
 'use client';
 
+import { StatusIndicator } from '@/components/atoms/status-indicator';
+import { useDisplayPresence } from '@/hooks/convex/use-display-presence';
 import Link from 'next/link';
 import { Card, CardAction } from '@/components/ui/card';
 import {
@@ -13,7 +15,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { getInitialsFromName, formatLastSeen } from '@/lib/utils';
+import { getInitialsFromName } from '@/lib/utils';
 import { Icons } from '@/components/icons';
 import { useSession } from '@/lib/auth-client';
 import { useUserProfile } from '@/hooks/convex/use-users';
@@ -103,6 +105,7 @@ export function ProfileViewDialog({
 
   // Extract data
   const userProfile = profileData?.user;
+  const presence = useDisplayPresence(userProfile, isOwnProfile);
   interface MutualEvent {
     id: Id<'events'>;
     title: string;
@@ -163,25 +166,22 @@ export function ProfileViewDialog({
                     )}
                   </div>
                   {/* Last seen status */}
-                  {(() => {
-                    const presence = formatLastSeen(userProfile.lastSeen);
-                    return (
-                      <div className='flex items-center gap-1.5 text-sm'>
-                        <span
-                          className={`size-2 rounded-full ${presence.isOnline ? 'bg-success' : 'bg-muted-foreground/50'}`}
-                        />
-                        <span
-                          className={
-                            presence.isOnline
-                              ? 'text-success'
-                              : 'text-muted-foreground'
-                          }
-                        >
-                          {presence.text}
-                        </span>
-                      </div>
-                    );
-                  })()}
+                  <div className='flex items-center gap-1.5 text-sm'>
+                    <StatusIndicator
+                      status={presence.displayStatus}
+                      size='sm'
+                      showBorder={false}
+                    />
+                    <span
+                      className={
+                        presence.isOnline
+                          ? 'text-success'
+                          : 'text-muted-foreground'
+                      }
+                    >
+                      {presence.text}
+                    </span>
+                  </div>
                 </div>
               </div>
 

@@ -41,6 +41,13 @@ function getApi() {
   return _api;
 }
 
+export function usePersonStatus(personId: Id<'persons'> | undefined) {
+  return useQuery(
+    getPresenceApi().getPersonStatus,
+    personId ? { personId } : 'skip'
+  );
+}
+
 // ===== TYPES =====
 
 export interface PresenceUser {
@@ -473,36 +480,27 @@ export function useAppPresence(personId: Id<'persons'> | undefined) {
 
   // Track if we've already called updateLastSeen in this active session
   // This prevents duplicate calls when multiple dependencies change simultaneously
-  const hasUpdatedInSessionRef = useRef(false);
-  const lastActiveStateRef = useRef(isActive);
+  const activePerson = useRef<Id<'persons'> | undefined>(undefined);
 
   // Combined effect for updating lastSeen in person record
   // Handles: initial mount, becoming active, and periodic updates
   useEffect(() => {
     if (!personId || !isActive) {
-      // Reset session tracking when becoming inactive
-      if (!isActive && lastActiveStateRef.current) {
-        hasUpdatedInSessionRef.current = false;
-      }
-      lastActiveStateRef.current = isActive;
+      activePerson.current = undefined;
       return;
     }
 
-    // Only call updateLastSeen once per active session
-    // This prevents duplicate calls from mount + visibility change happening together
-    if (!hasUpdatedInSessionRef.current) {
-      hasUpdatedInSessionRef.current = true;
+    if (activePerson.current !== personId) {
+      activePerson.current = personId;
       updateLastSeen();
     }
 
-    lastActiveStateRef.current = isActive;
-
-    // Update every 5 minutes while active and visible
+    // Refresh before the five-minute offline threshold, even if one update fails
     const interval = setInterval(
       () => {
         updateLastSeen();
       },
-      5 * 60 * 1000
+      2 * 60 * 1000
     );
 
     return () => clearInterval(interval);

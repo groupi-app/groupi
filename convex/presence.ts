@@ -1,3 +1,4 @@
+import { readLastSeen, visiblePresence } from './lib/privacy';
 import { requireDiscussionParent } from './lib/discussionAccess';
 import {
   mutation,
@@ -441,18 +442,13 @@ export const getMyStatus = query({
       expiresAt = undefined;
     }
 
-    const presenceRecord = await ctx.db
-      .query('personPresence')
-      .withIndex('by_person', q => q.eq('personId', person._id))
-      .first();
-
     return {
       status: effectiveStatus,
       statusExpiresAt: expiresAt,
       statusSetAt: person.statusSetAt,
       autoIdleEnabled: person.autoIdleEnabled ?? true,
       statusVisibility: person.statusVisibility ?? 'EVERYONE',
-      lastSeen: presenceRecord?.lastSeen ?? person.lastSeen,
+      lastSeen: await readLastSeen(ctx, person),
     };
   },
 });
@@ -485,89 +481,19 @@ export const getPersonStatus = query({
     // Get the requesting person (works in both production and tests)
     const requestingPerson = await getCurrentPerson(ctx);
 
-    // Check visibility settings
-    const visibility = targetPerson.statusVisibility ?? 'EVERYONE';
-
-    // NONE visibility: always show as offline
-    if (visibility === 'NONE') {
-      return {
-        status: 'OFFLINE' as const,
-        isOnline: false,
-        lastSeen: null,
-      };
+    const presence = await visiblePresence(
+      ctx,
+      targetPerson,
+      requestingPerson?._id
+    );
+    if (presence.status === 'OFFLINE' || presence.status === 'INVISIBLE') {
+      return { status: 'OFFLINE' as const, isOnline: false, lastSeen: null };
     }
-
-    // FRIENDS visibility: check if they are friends
-    if (visibility === 'FRIENDS' && requestingPerson) {
-      // Check if there's an accepted friendship between them
-      const friendship = await ctx.db
-        .query('friendships')
-        .withIndex('by_requester_addressee', q =>
-          q.eq('requesterId', requestingPerson._id).eq('addresseeId', personId)
-        )
-        .first();
-
-      const reverseFriendship = await ctx.db
-        .query('friendships')
-        .withIndex('by_requester_addressee', q =>
-          q.eq('requesterId', personId).eq('addresseeId', requestingPerson._id)
-        )
-        .first();
-
-      const areFriends =
-        (friendship && friendship.status === 'ACCEPTED') ||
-        (reverseFriendship && reverseFriendship.status === 'ACCEPTED');
-
-      if (!areFriends) {
-        return {
-          status: 'OFFLINE' as const,
-          isOnline: false,
-          lastSeen: null,
-        };
-      }
+    const lastSeen = presence.lastSeen ?? undefined;
+    if (lastSeen === undefined || Date.now() - lastSeen >= 5 * 60 * 1000) {
+      return { status: 'OFFLINE' as const, isOnline: false, lastSeen };
     }
-
-    // Get effective status (checking expiration)
-    const now = Date.now();
-    let effectiveStatus = targetPerson.status ?? 'ONLINE';
-
-    if (targetPerson.statusExpiresAt && now >= targetPerson.statusExpiresAt) {
-      effectiveStatus = 'ONLINE';
-    }
-
-    // INVISIBLE status: show as offline to others
-    if (effectiveStatus === 'INVISIBLE') {
-      return {
-        status: 'OFFLINE' as const,
-        isOnline: false,
-        lastSeen: null,
-      };
-    }
-
-    // Read lastSeen from isolated personPresence table (falls back to persons field)
-    const presenceRecord = await ctx.db
-      .query('personPresence')
-      .withIndex('by_person', q => q.eq('personId', personId))
-      .first();
-    const lastSeen = presenceRecord?.lastSeen ?? targetPerson.lastSeen;
-
-    // Check if online based on lastSeen (within 5 minutes)
-    const fiveMinutes = 5 * 60 * 1000;
-    const hasRecentActivity = lastSeen ? now - lastSeen < fiveMinutes : false;
-
-    if (!hasRecentActivity) {
-      return {
-        status: 'OFFLINE' as const,
-        isOnline: false,
-        lastSeen,
-      };
-    }
-
-    return {
-      status: effectiveStatus,
-      isOnline: effectiveStatus === 'ONLINE',
-      lastSeen,
-    };
+    return { ...presence, isOnline: presence.status === 'ONLINE' };
   },
 });
 
