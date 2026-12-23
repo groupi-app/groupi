@@ -2,6 +2,12 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Google One Tap candidate (2026-12-23)
+
+GROUPI-3Q skips automatic One Tap prompts for WebDriver and HeadlessChrome.
+All three component tests passed against the test branch. Manual Google sign-in
+is unchanged. Hosted CI and a live browser check remain unverified.
+
 ## Group Events #401 candidate (2026-12-12)
 
 The candidate targets `test` at `58e2b329`. On Android 16, the app and
