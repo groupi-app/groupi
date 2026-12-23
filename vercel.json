@@ -5,6 +5,7 @@
   "framework": "nextjs",
   "git": {
     "deploymentEnabled": {
+      "codex/cli-single-macos": false,
       "codex/shared-feed-readiness": false,
       "codex/shared-content-creation": false,
       "codex/content-pages-refinement": false,

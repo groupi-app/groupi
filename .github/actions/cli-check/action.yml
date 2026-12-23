@@ -1,0 +1,66 @@
+name: Verify Groupi CLI
+description: Check the CLI, native credentials and installed package on one Node version
+inputs:
+  node-version:
+    description: Node.js major version
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js ${{ inputs.node-version }}
+      uses: actions/setup-node@v6
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: 'pnpm'
+        # Separate the filtered store from full-workspace cache entries.
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          packages/cli/package.json
+
+    # Root tooling, CLI, and the installed binary's Convex REST tests.
+    - name: Install dependencies
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: pnpm --filter groupi --filter @groupi/cli... --filter @groupi/convex... install --frozen-lockfile
+
+    - name: Type check CLI
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: pnpm --filter @groupi/cli type-check
+
+    - name: Lint CLI
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: pnpm --filter @groupi/cli lint
+
+    - name: Install Linux credential store
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y dbus-x11 gnome-keyring
+
+    - name: Verify unavailable Linux credential store
+      if: runner.os == 'Linux'
+      env:
+        DBUS_SESSION_BUS_ADDRESS: unix:path=/nonexistent-groupi-test-bus
+      shell: bash
+      run: node packages/cli/scripts/test-credential-store.js --unavailable
+
+    - name: Verify Linux Secret Service storage
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        dbus-run-session -- bash -euc '
+          export GNOME_KEYRING_CONTROL
+          eval "$(node -e "process.stdout.write(require(\"node:crypto\").randomUUID())" | gnome-keyring-daemon --unlock --components=secrets)"
+          node packages/cli/scripts/test-credential-store.js
+        '
+
+    - name: Verify native credential storage
+      if: runner.os != 'Linux'
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: node packages/cli/scripts/test-credential-store.js
+
+    - name: Test CLI commands
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: pnpm --filter @groupi/cli test:run
+
+    - name: Verify installed package
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: pnpm --filter @groupi/cli test:package
