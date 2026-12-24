@@ -11,6 +11,50 @@ const list = api.delegatedApps.queries.listOwnedApps;
 
 afterEach(() => vi.unstubAllEnvs());
 
+test('delegated artifacts expire before the sweep and pruning preserves live artifacts and revocations', async () => {
+  const t = createTestInstance();
+  const now = Date.now();
+  const { expired, active, revocation } = await t.run(async ctx => ({
+    expired: await ctx.db.insert('delegatedArtifacts', {
+      model: 'ReplayDetection',
+      key: 'expired',
+      payload: JSON.stringify({ iss: 'test-issuer' }),
+      expiresAt: now - 1,
+    }),
+    active: await ctx.db.insert('delegatedArtifacts', {
+      model: 'ReplayDetection',
+      key: 'active',
+      payload: JSON.stringify({ iss: 'test-issuer' }),
+      expiresAt: now + 60 * 60 * 1000,
+    }),
+    revocation: await ctx.db.insert('delegatedRevocations', {
+      grantKey: 'revoked',
+      revokedAt: now - 60 * 60 * 1000,
+    }),
+  }));
+
+  expect(
+    await t.query(internal.delegatedApps.storage.find, {
+      model: 'ReplayDetection',
+      keyHash: 'expired',
+      now,
+    })
+  ).toBeNull();
+  expect(await t.run(ctx => ctx.db.get(expired))).toMatchObject({
+    key: 'expired',
+  });
+
+  await t.mutation(internal.delegatedApps.storage.pruneExpired, {});
+
+  expect(await t.run(ctx => ctx.db.get(expired))).toBeNull();
+  expect(await t.run(ctx => ctx.db.get(active))).toMatchObject({
+    key: 'active',
+  });
+  expect(await t.run(ctx => ctx.db.get(revocation))).toMatchObject({
+    grantKey: 'revoked',
+  });
+});
+
 test('registration keeps testing apps private to their owner and rejects wildcard callbacks', async () => {
   const t = createTestInstance();
   const owner = await createTestUser(t);
