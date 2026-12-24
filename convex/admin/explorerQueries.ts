@@ -1,3 +1,4 @@
+import { readLastSeen } from '../lib/privacy';
 import { query, QueryCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import {
@@ -105,7 +106,7 @@ export const getUserWithRelations = query({
       role: user.role || 'user',
       bio: person.bio || null,
       pronouns: person.pronouns || null,
-      lastSeen: person.lastSeen || null,
+      lastSeen: (await readLastSeen(ctx, person)) ?? null,
       createdAt: person._creationTime,
       _count: {
         memberships: memberships.length,
