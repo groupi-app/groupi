@@ -237,7 +237,16 @@ export type AddonConfig = {
   enabled: boolean;
   config:
     | { reminderOffset: string }
-    | { guildId: string; guildName: string }
+    | {
+        guildId: string;
+        guildName: string;
+        guildIcon?: string | null;
+        roleIds?: Array<string>;
+        admissionMode?: 'direct' | 'approval';
+        publicationMode?: 'limited' | 'full';
+        admissionEnabled?: boolean;
+        confirmExpansion?: boolean;
+      }
     | { items: Array<{ id: string; name: string; quantity: number }> }
     | {
         questions: Array<{
@@ -487,7 +496,16 @@ export type AddonConfig = {
 export type EnableAddonRequest = {
   config:
     | { reminderOffset: string }
-    | { guildId: string; guildName: string }
+    | {
+        guildId: string;
+        guildName: string;
+        guildIcon?: string | null;
+        roleIds?: Array<string>;
+        admissionMode?: 'direct' | 'approval';
+        publicationMode?: 'limited' | 'full';
+        admissionEnabled?: boolean;
+        confirmExpansion?: boolean;
+      }
     | { items: Array<{ id: string; name: string; quantity: number }> }
     | {
         questions: Array<{
@@ -735,7 +753,16 @@ export type EnableAddonRequest = {
 export type UpdateAddonConfigRequest = {
   config:
     | { reminderOffset: string }
-    | { guildId: string; guildName: string }
+    | {
+        guildId: string;
+        guildName: string;
+        guildIcon?: string | null;
+        roleIds?: Array<string>;
+        admissionMode?: 'direct' | 'approval';
+        publicationMode?: 'limited' | 'full';
+        admissionEnabled?: boolean;
+        confirmExpansion?: boolean;
+      }
     | { items: Array<{ id: string; name: string; quantity: number }> }
     | {
         questions: Array<{
