@@ -231,3 +231,52 @@ it('removes an announcement accepted by Discord while its organizer disabled pub
   expect(await f.info()).toBeNull();
   expect(f.remoteEvents.size).toBe(0);
 });
+
+it('retries a same-server privacy change without leaking earlier details or posting twice', async () => {
+  const f = await setup();
+  const config = {
+    ...f.config,
+    publicationMode: 'full' as const,
+    admissionEnabled: true,
+  };
+  await f.auth.mutation(api.addons.mutations.enableAddon, {
+    ...f.addon,
+    config,
+  });
+  await f.chooseDate();
+  await f.drain();
+  expect(f.remoteEvents.get('scheduled-event')).toMatchObject({
+    description: expect.stringContaining('Door code\n\nJoin on Groupi: '),
+    entity_metadata: { location: 'Private address' },
+  });
+  let attempts = 0;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init?.method === 'PATCH' && ++attempts === 1)
+      return new Response(null, { status: 503 });
+    return f.provider(url, init);
+  });
+  await f.auth.mutation(api.addons.mutations.updateAddonConfig, {
+    ...f.addon,
+    config: {
+      ...config,
+      publicationMode: 'limited',
+      admissionMode: 'approval',
+    },
+  });
+  await f.drain();
+  expect(attempts).toBe(2);
+  const announcement = f.remoteEvents.get('scheduled-event');
+  expect(announcement).toMatchObject({
+    description: expect.stringMatching(
+      /^Request to join on Groupi: https?:\/\/[^/]+\/event\/[^?]+$/
+    ),
+    entity_metadata: { location: 'See Groupi' },
+  });
+  expect(JSON.stringify(announcement)).not.toMatch(/Door code|Private address/);
+  expect(
+    f.effects.filter(
+      e => e.method === 'POST' && e.path.endsWith('/scheduled-events')
+    )
+  ).toHaveLength(1);
+  expect(await f.info()).toMatchObject({ status: 'synced', error: null });
+});
