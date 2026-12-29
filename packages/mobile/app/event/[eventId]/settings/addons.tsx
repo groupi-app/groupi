@@ -45,6 +45,10 @@ export function ManageAddonsForm({
   >;
 }) {
   const { formState } = useCreateEventForm();
+  const header = useEventHeader(eventId);
+  const discord = existing.find(row => row.addonType === 'discord');
+  const saved =
+    discord?.config && 'guildId' in discord.config ? discord.config : undefined;
   const replaceBuiltInAddonConfigs = useReplaceBuiltInAddonConfigs();
   const [isSaving, setIsSaving] = useState(false);
   const [confirmPending, setConfirmPending] = useState(false);
@@ -112,6 +116,16 @@ export function ManageAddonsForm({
   return (
     <AddonsStep
       onBack={() => router.back()}
+      discordEdit={{
+        eventId,
+        event: {
+          ...header?.event,
+          title: header?.event?.title ?? '',
+          eventUrl: getPublicBaseUrl() + '/event/' + eventId,
+        },
+        previous: discord?.enabled ? saved : undefined,
+        saved,
+      }}
       onNext={handleSave}
       submitLabel={isSaving ? 'Saving…' : 'Save changes'}
       isSubmitting={isSaving || confirmPending}

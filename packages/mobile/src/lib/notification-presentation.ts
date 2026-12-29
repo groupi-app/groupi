@@ -5,6 +5,7 @@ export interface NotificationPresentationInput
     Doc<'notifications'>,
     'type' | 'eventId' | 'postId' | 'rsvp' | 'groupId'
   > {
+  discordSyncError?: string;
   group?: { id: Id<'groups'>; title: string } | null;
   groupAnnouncement?: { title: string; message: string } | null;
   groupInvite?: {
@@ -113,6 +114,10 @@ export function getNotificationMessage(
     case 'ADDON_CONFIG_RESET':
       return `An add-on in ${eventTitle} changed. Please review your responses.`;
     case 'ADDON_AUTOMATION':
+      if (notification.discordSyncError && !notification.eventId)
+        return notification.discordSyncError;
+      if (notification.discordSyncError)
+        return `Discord needs attention in ${eventTitle}. ${notification.discordSyncError} Open Event features to review.`;
       return `An add-on in ${eventTitle} has an update for you`;
   }
 }
@@ -162,6 +167,8 @@ export function getNotificationDestination(
   if (notification.groupId && notification.postId && notification.post)
     return `/groups/${notification.groupId}/posts/${notification.postId}`;
   if (!notification.eventId) return null;
+  if (notification.type === 'ADDON_AUTOMATION' && notification.discordSyncError)
+    return `/event/${notification.eventId}/settings/addons`;
   if (notification.type === 'EVENT_APPLICATION_RECEIVED')
     return `/event/${notification.eventId}/applications`;
   if (
