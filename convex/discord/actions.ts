@@ -123,6 +123,18 @@ export const getAvailableGuilds = action({
   },
 });
 
+async function withDiscordTimeout<T>(
+  request: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Discord has no create idempotency key. After an ambiguous response,
 // reconcile only the bot's own announcement, never a copied Groupi URL.
 async function findAnnouncement(
@@ -130,15 +142,16 @@ async function findAnnouncement(
   eventId: Id<'events'>,
   token: string
 ): Promise<string | undefined> {
-  const get = async (url: string) => {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Authorization: `Bot ${token}` },
-      signal: AbortSignal.timeout(15000),
+  const get = (url: string) =>
+    withDiscordTimeout(async signal => {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bot ${token}` },
+        signal,
+      });
+      if (!response.ok) throw new Error();
+      return response.json();
     });
-    if (!response.ok) throw new Error();
-    return response.json();
-  };
   const [bot, events] = await Promise.all([
     get(`${DISCORD_API_BASE}/users/@me`),
     get(endpoint),
@@ -209,31 +222,33 @@ async function synchronize(
       uncertain = false;
     } else {
       uncertain = method === 'POST';
-      const response = await fetch(endpoint, {
-        method,
-        headers: {
-          Authorization: `Bot ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15000),
+      await withDiscordTimeout(async signal => {
+        const response = await fetch(endpoint, {
+          method,
+          headers: {
+            Authorization: `Bot ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+          signal,
+        });
+        if (
+          target &&
+          response.status === 404 &&
+          (await response.json()).code === 10070
+        ) {
+          discordEventId = undefined;
+        } else if (!response.ok) {
+          uncertain = uncertain && response.status >= 500;
+          throw new Error();
+        } else if (remove) discordEventId = undefined;
+        else if (!target) {
+          const result = await response.json();
+          if (typeof result.id !== 'string') throw new Error();
+          discordEventId = result.id;
+          uncertain = false;
+        }
       });
-      if (
-        target &&
-        response.status === 404 &&
-        (await response.json()).code === 10070
-      ) {
-        discordEventId = undefined;
-      } else if (!response.ok) {
-        uncertain = uncertain && response.status >= 500;
-        throw new Error();
-      } else if (remove) discordEventId = undefined;
-      else if (!target) {
-        const result = await response.json();
-        if (typeof result.id !== 'string') throw new Error();
-        discordEventId = result.id;
-        uncertain = false;
-      }
     }
   } catch {
     error = `Discord could not ${remove ? 'delete' : target ? 'update' : 'create'} the announcement. Check the bot’s event permissions and retry.`;
