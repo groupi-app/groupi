@@ -352,6 +352,18 @@ const createAuthOptionsInternal = (
           google: {
             clientId: process.env.GOOGLE_CLIENT_ID!,
             clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+            async mapProfileToUser(profile) {
+              // Google may have verified an external mailbox only at registration.
+              // A signed-in user can still explicitly link that Google identity.
+              const domain = profile.email?.split('@')[1]?.toLowerCase();
+              return {
+                emailVerified:
+                  profile.email_verified === true &&
+                  (domain === 'gmail.com' ||
+                    (!!domain && profile.hd?.toLowerCase() === domain) ||
+                    !!(await getOAuthState())?.link),
+              };
+            },
           },
         },
 
@@ -532,9 +544,8 @@ const createAuthOptionsInternal = (
     account: {
       accountLinking: {
         enabled: true,
-        trustedProviders: ['discord', 'google'],
-        // A verified email alone must not attach a new social identity.
-        disableImplicitLinking: true,
+        // A trustedProviders entry would bypass the provider verification check.
+        requireLocalEmailVerified: true,
         allowDifferentEmails: true,
       },
     },

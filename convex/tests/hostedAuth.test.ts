@@ -9,9 +9,8 @@ vi.mock('resend', () => ({
     emails = { send: delivery.send };
   },
 }));
-import { betterAuth } from 'better-auth/minimal';
 import { api, components } from '../_generated/api';
-import { createAuth, createAuthOptions } from '../auth';
+import { createAuth } from '../auth';
 import { createTestInstance } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 afterAll(() => vi.unstubAllEnvs());
@@ -152,134 +151,191 @@ test('an expired email link returns to recovery without creating a session', asy
   expect(expired.headers.get('set-cookie')).toBeNull();
 });
 
-test('social identity linking requires an explicit action from the existing account', async () => {
-  const t = createTestInstance();
-  registerBetterAuth(t);
-  await createAuthAccount(t, 'existing-visitor');
-  const request = async (input: Request) =>
-    t.run(async ctx => {
-      const options = createAuthOptions(ctx);
-      const auth = betterAuth({
-        ...options,
-        socialProviders: {
-          google: {
-            clientId: 'isolated-client',
-            clientSecret: 'isolated-secret',
-            getUserInfo: async () => ({
-              user: {
-                id: 'other-provider-subject',
-                name: 'Other identity',
-                email: 'existing-visitor@example.com',
-                emailVerified: true,
-              },
-              data: {},
-            }),
-          },
-        },
-      });
-      const response = await auth.handler(input);
-      return {
-        status: response.status,
-        location: response.headers.get('location'),
-        cookie: response.headers.get('set-cookie'),
-        body: await response.text(),
-      };
+test.each([
+  ['google', 'gmail.com', true, undefined, true, 'automatic'],
+  ['google', 'example.com', true, 'EXAMPLE.COM', true, 'automatic'],
+  ['google', 'example.com', true, undefined, true, 'explicit'],
+  ['google', 'example.com', true, 'other.com', true, 'blocked'],
+  ['google', 'gmail.com', false, undefined, true, 'blocked'],
+  ['google', 'notgmail.com', true, undefined, true, 'blocked'],
+  ['discord', 'example.com', true, undefined, true, 'automatic'],
+  ['discord', 'example.com', false, undefined, true, 'blocked'],
+  ['discord', 'example.com', true, undefined, false, 'blocked'],
+] as const)(
+  '%s @%s verified=%s hd=%s localVerified=%s linking=%s',
+  async (provider, domain, verified, hd, localVerified, linking) => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'isolated-client');
+    vi.stubEnv('GOOGLE_CLIENT_SECRET', 'isolated-secret');
+    vi.stubEnv('DISCORD_CLIENT_ID', 'isolated-client');
+    vi.stubEnv('DISCORD_CLIENT_SECRET', 'isolated-secret');
+    const t = createTestInstance();
+    registerBetterAuth(t);
+    const { user } = await createAuthAccount(t, 'existing-visitor');
+    const email = 'existing-visitor@' + domain;
+    await t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: 'user',
+        where: [{ field: '_id', operator: 'eq', value: user._id }],
+        update: { email, emailVerified: localVerified },
+      },
     });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn().mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            access_token: 'isolated-access',
-            token_type: 'Bearer',
-            expires_in: 3600,
-          }),
-          { headers: { 'content-type': 'application/json' } }
-        )
+    const request = async (input: Request) =>
+      t.run(async ctx => {
+        const response = await createAuth(ctx).handler(input);
+        return {
+          status: response.status,
+          location: response.headers.get('location'),
+          cookie: response.headers
+            .getSetCookie()
+            .map(value => value.split(';')[0])
+            .join('; '),
+          body: await response.text(),
+        };
+      });
+    // Mock the provider responses, leaving Better Auth's profile mapping intact.
+    const subject = '123456789012345678';
+    const payload = btoa(
+      JSON.stringify({
+        sub: subject,
+        name: 'Visitor',
+        email,
+        email_verified: verified,
+        hd,
+      })
     )
-  );
-  try {
-    const start = await request(
-      new Request('https://ui.example/api/auth/sign-in/social', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          origin: 'https://ui.example',
-        },
-        body: JSON.stringify({
-          provider: 'google',
-          callbackURL: '/oauth/consent?interactionId=trusted',
-        }),
+      .replaceAll('=', '')
+      .replaceAll('+', '-')
+      .replaceAll('/', '_');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request) => {
+        const endpoint = url instanceof Request ? url.url : String(url);
+        if (endpoint.includes('/api/users/')) {
+          return Response.json({
+            id: subject,
+            username: 'visitor',
+            avatar: null,
+            discriminator: '0',
+            email,
+            verified,
+          });
+        }
+        return Response.json({
+          access_token: 'isolated-access',
+          token_type: 'Bearer',
+          expires_in: 3600,
+          id_token: 'e30.' + payload + '.test',
+        });
       })
     );
-    const url = new URL(JSON.parse(start.body).url);
-    const callback = new URL('https://ui.example/api/auth/callback/google');
-    callback.searchParams.set('code', 'isolated-code');
-    callback.searchParams.set('state', url.searchParams.get('state')!);
-    const result = await request(
-      new Request(callback, { headers: { cookie: start.cookie ?? '' } })
-    );
-    expect(result.location).toContain('error=account_not_linked');
-    // Linking is a separate action from a verified existing session.
-    await request(
-      new Request('https://ui.example/api/auth/sign-in/magic-link', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          origin: 'https://ui.example',
-        },
-        body: JSON.stringify({
-          email: 'existing-visitor@example.com',
-          callbackURL: '/settings/account',
-        }),
-      })
-    );
-    const loginLink = delivery.send.mock.calls
-      .at(-1)![0]
-      .html.match(/href="([^"]+)"/)[1]
-      .replaceAll('&amp;', '&');
-    const signedIn = await request(new Request(loginLink));
-    const explicit = await request(
-      new Request('https://ui.example/api/auth/link-social', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          origin: 'https://ui.example',
-          cookie: signedIn.cookie ?? '',
-        },
-        body: JSON.stringify({
-          provider: 'google',
-          callbackURL: '/settings/account',
-        }),
-      })
-    );
-    expect(explicit.status).toBe(200);
-    const explicitUrl = new URL(JSON.parse(explicit.body).url);
-    callback.searchParams.set('state', explicitUrl.searchParams.get('state')!);
-    const linked = await request(
-      new Request(callback, {
-        headers: { cookie: `${signedIn.cookie}; ${explicit.cookie}` },
-      })
-    );
-    expect(linked.location).toBe('/settings/account');
-    const accounts = await request(
-      new Request('https://ui.example/api/auth/list-accounts', {
-        headers: { cookie: signedIn.cookie ?? '' },
-      })
-    );
-    expect(JSON.parse(accounts.body)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          providerId: 'google',
-          accountId: 'other-provider-subject',
-        }),
-      ])
-    );
-  } finally {
-    vi.unstubAllGlobals();
+    try {
+      const start = await request(
+        new Request('https://ui.example/api/auth/sign-in/social', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: 'https://ui.example',
+          },
+          body: JSON.stringify({
+            provider,
+            callbackURL: '/oauth/consent?interactionId=trusted',
+          }),
+        })
+      );
+      const url = new URL(JSON.parse(start.body).url);
+      const callback = new URL(
+        'https://ui.example/api/auth/callback/' + provider
+      );
+      callback.searchParams.set('code', 'isolated-code');
+      callback.searchParams.set('state', url.searchParams.get('state')!);
+      const result = await request(
+        new Request(callback, { headers: { cookie: start.cookie ?? '' } })
+      );
+      if (linking === 'automatic') {
+        expect(result.location).toBe('/oauth/consent?interactionId=trusted');
+        const session = await request(
+          new Request('https://ui.example/api/auth/get-session', {
+            headers: { cookie: result.cookie ?? '' },
+          })
+        );
+        expect(JSON.parse(session.body).user.id).toBe(user._id);
+      } else {
+        expect(result.location).toContain('error=account_not_linked');
+        const accounts = await t.query(components.betterAuth.adapter.findMany, {
+          model: 'account',
+          where: [{ field: 'userId', value: user._id }],
+          paginationOpts: { cursor: null, numItems: 10 },
+        });
+        expect(accounts.page).toHaveLength(0);
+        if (linking === 'blocked') return;
+      }
+      let cookie = result.cookie;
+      if (linking === 'explicit') {
+        // Linking is a separate action from a verified existing session.
+        await request(
+          new Request('https://ui.example/api/auth/sign-in/magic-link', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              origin: 'https://ui.example',
+            },
+            body: JSON.stringify({
+              email,
+              callbackURL: '/settings/account',
+            }),
+          })
+        );
+        const loginLink = delivery.send.mock.calls
+          .at(-1)![0]
+          .html.match(/href="([^"]+)"/)[1]
+          .replaceAll('&amp;', '&');
+        const signedIn = await request(new Request(loginLink));
+        const explicit = await request(
+          new Request('https://ui.example/api/auth/link-social', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              origin: 'https://ui.example',
+              cookie: signedIn.cookie ?? '',
+            },
+            body: JSON.stringify({
+              provider,
+              callbackURL: '/settings/account',
+            }),
+          })
+        );
+        expect(explicit.status).toBe(200);
+        const explicitUrl = new URL(JSON.parse(explicit.body).url);
+        callback.searchParams.set(
+          'state',
+          explicitUrl.searchParams.get('state')!
+        );
+        const linked = await request(
+          new Request(callback, {
+            headers: { cookie: `${signedIn.cookie}; ${explicit.cookie}` },
+          })
+        );
+        expect(linked.location).toBe('/settings/account');
+        cookie = signedIn.cookie;
+      }
+      const accounts = await request(
+        new Request('https://ui.example/api/auth/list-accounts', {
+          headers: { cookie: cookie ?? '' },
+        })
+      );
+      expect(JSON.parse(accounts.body)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            providerId: provider,
+            accountId: subject,
+          }),
+        ])
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   }
-});
+);
 
 test('an expired email link cannot create a session and returns to the exact hosted recovery', async () => {
   const t = createTestInstance();

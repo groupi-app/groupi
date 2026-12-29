@@ -63,6 +63,14 @@ it('hosted email sign-in keeps the consent interaction in the verification callb
   });
   expect(await screen.findByText('Check your email')).toBeInTheDocument();
 });
+it('explains how to sign in and link an unlinked social account', () => {
+  mocks.params.set('error', 'account_not_linked');
+  render(<SignInPage />);
+  expect(
+    screen.getByText(/same email address.*Continue with email.*Linked Accounts/)
+  ).toBeInTheDocument();
+});
+
 it('expired or used magic links explain recovery in the initiating browser', () => {
   mocks.params.set('error', 'INVALID_TOKEN');
   render(<SignInPage />);
