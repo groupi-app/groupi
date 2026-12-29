@@ -57,6 +57,8 @@ export const discordHandler = defineAddonHandler({
           eventId: ctx.eventId,
         }
       );
+    } else {
+      await reconcileFailedCreate(ctx);
     }
   },
 
@@ -141,6 +143,8 @@ export const discordHandler = defineAddonHandler({
           eventId: ctx.eventId,
         }
       );
+    } else {
+      await reconcileFailedCreate(ctx);
     }
   },
 
@@ -177,6 +181,7 @@ export const discordHandler = defineAddonHandler({
           guildId: data.guildId,
           discordEventId: data.discordEventId,
           eventId: ctx.eventId,
+          organizerId: (await ctx.rawCtx.db.get(ctx.eventId))?.creatorId,
         }
       );
     }
@@ -184,3 +189,20 @@ export const discordHandler = defineAddonHandler({
     await ctx.deleteAllAddonData();
   },
 });
+
+// A create may have reached Discord even if Groupi never received its ID.
+async function reconcileFailedCreate(
+  ctx: import('../context').TrustedAddonContext
+) {
+  const failure = await ctx.getAddonDataByKey('discord-error');
+  if (!failure) return;
+  const { guildId } = failure.data as { guildId?: string };
+  await ctx.rawCtx.scheduler.runAfter(
+    0,
+    internalApi.discord.actions.createDiscordEvent,
+    {
+      eventId: ctx.eventId,
+      guildId: guildId ?? '',
+    }
+  );
+}
