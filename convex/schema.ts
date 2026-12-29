@@ -1122,6 +1122,7 @@ export default defineSchema({
     ),
     groupId: v.optional(v.id('groups')),
     groupAnnouncementId: v.optional(v.id('groupAnnouncements')),
+    discordSyncError: v.optional(v.string()),
     announcementDispatched: v.optional(v.boolean()),
     groupInviteId: v.optional(v.id('groupInvites')),
     groupApplicationId: v.optional(v.id('groupApplications')),
