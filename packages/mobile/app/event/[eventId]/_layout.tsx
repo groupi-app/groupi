@@ -17,7 +17,10 @@ export default function EventLayout() {
   const completionStatus = useAddonCompletionStatus(
     isGateExempt ? undefined : eventId
   );
-  const redirectTarget = getRequiredEventRedirect(eventId, completionStatus);
+  const redirectTarget =
+    completionStatus === null && pathname === `/event/${eventId}`
+      ? (`/event/${eventId}/preview` as const)
+      : getRequiredEventRedirect(eventId, completionStatus);
 
   useEffect(() => {
     if (!isGateExempt && redirectTarget) {
