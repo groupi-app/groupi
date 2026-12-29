@@ -68,6 +68,7 @@ export async function eventAdmissionAccess(
   );
   return {
     membership,
+    admissionBlocked: Boolean(ban || blocked || excluded),
     hasApplicationAudience,
     canRead: Boolean(
       !excluded &&

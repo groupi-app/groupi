@@ -1,3 +1,4 @@
+import { removeAdmissionSource } from '../eventApplications/cleanup';
 import { purgePost } from '../posts/writes';
 import { purgeReply } from '../replies/writes';
 import { retireDiscordIdentity } from '../groupDiscord/identity';
@@ -501,6 +502,7 @@ export async function deleteResolvedAccount(
   }
 
   for (let i = 0; i < membershipsToRemove.length; i++) {
+    await removeAdmissionSource(ctx, membershipsToRemove[i]._id);
     await ctx.db.delete(membershipsToRemove[i]._id);
     const event = eventDocs[i];
     if (event) {

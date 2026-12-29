@@ -182,6 +182,7 @@ import type * as delegatedApps_provider from "../delegatedApps/provider.js";
 import type * as delegatedApps_queries from "../delegatedApps/queries.js";
 import type * as delegatedApps_storage from "../delegatedApps/storage.js";
 import type * as discord_actions from "../discord/actions.js";
+import type * as discord_admission from "../discord/admission.js";
 import type * as discord_authorization from "../discord/authorization.js";
 import type * as discord_cli from "../discord/cli.js";
 import type * as discord_mutations from "../discord/mutations.js";
@@ -630,6 +631,7 @@ declare const fullApi: ApiFromModules<{
   "delegatedApps/queries": typeof delegatedApps_queries;
   "delegatedApps/storage": typeof delegatedApps_storage;
   "discord/actions": typeof discord_actions;
+  "discord/admission": typeof discord_admission;
   "discord/authorization": typeof discord_authorization;
   "discord/cli": typeof discord_cli;
   "discord/mutations": typeof discord_mutations;

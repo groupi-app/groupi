@@ -209,7 +209,20 @@ export const templateRecord = v.object({
 
 export const addonConfig = v.union(
   v.object({ reminderOffset: v.string() }),
-  v.object({ guildId: v.string(), guildName: v.string() }),
+  v.object({
+    guildId: v.string(),
+    guildName: v.string(),
+    guildIcon: v.optional(v.union(v.string(), v.null())),
+    roleIds: v.optional(v.array(v.string())),
+    admissionMode: v.optional(
+      v.union(v.literal('direct'), v.literal('approval'))
+    ),
+    publicationMode: v.optional(
+      v.union(v.literal('limited'), v.literal('full'))
+    ),
+    admissionEnabled: v.optional(v.boolean()),
+    confirmExpansion: v.optional(v.boolean()),
+  }),
   v.object({ items: v.array(item) }),
   v.object({
     questions: v.array(
