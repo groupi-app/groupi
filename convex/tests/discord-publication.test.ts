@@ -66,10 +66,20 @@ it('times out stalled announcement bodies and releases settled request timers', 
   });
   await f.drain();
   expect(deadlines).toEqual([false, true]);
-  expect(settled).toHaveLength(3);
+  expect(settled).toHaveLength(6); // Three lookups, each checking bot and guild.
   vi.advanceTimersByTime(15000);
   expect(settled.every(signal => !signal.aborted)).toBe(true);
-  expect(await f.info()).toMatchObject({ status: 'synced' });
+  expect(await f.info()).toMatchObject({ status: 'failed' });
+  const { notifications } = await f.auth.query(
+    api.notifications.queries.fetchNotificationsForPerson,
+    {}
+  );
+  expect(notifications).toContainEqual(
+    expect.objectContaining({
+      eventId: f.eventId,
+      discordSyncError: expect.stringContaining('server 100'),
+    })
+  );
 });
 
 it('waits for a date and automatically retries a rejected create', async () => {
@@ -91,7 +101,7 @@ it('waits for a date and automatically retries a rejected create', async () => {
       ++attempts === 1
     ) {
       rejectedSignal = init.signal;
-      return new Response(null, { status: 503 });
+      return new Response(null, { status: 429 });
     }
     return f.provider(url, init);
   });
@@ -151,43 +161,64 @@ it('retains a failed deletion after disable, alerts the organizer and lets them 
   expect(await f.info()).toBeNull();
 });
 
-it('recovers a lost create response without duplicating the announcement or editing another author’s event', async () => {
-  const f = await setup();
-  await f.chooseDate();
-  let lost = true;
-  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (
-      url.endsWith('/scheduled-events') &&
-      (!init?.method || init.method === 'GET')
-    ) {
-      const body = f.remoteEvents.get('scheduled-event');
-      return Response.json([
-        { ...body, id: 'copy', creator_id: 'visitor' },
-        { ...body, id: 'scheduled-event', creator_id: 'bot' },
-      ]);
+it.each([
+  { disabled: false, responseLost: true },
+  { disabled: true, responseLost: true },
+  { disabled: true, responseLost: false },
+])(
+  'reconciles a delayed bot announcement (disabled=$disabled, responseLost=$responseLost)',
+  async ({ disabled, responseLost }) => {
+    let lookups = 0;
+    const f = await setup();
+    await f.chooseDate();
+    let lost = true;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (
+        url.endsWith('/scheduled-events') &&
+        (!init?.method || init.method === 'GET')
+      ) {
+        if (++lookups === 1) return Response.json([]);
+        const body = f.remoteEvents.get('scheduled-event');
+        return Response.json([
+          { ...body, id: 'copy', creator_id: 'visitor' },
+          { ...body, id: 'scheduled-event', creator_id: 'bot' },
+        ]);
+      }
+      const response = await f.provider(url, init);
+      if (
+        init?.method === 'POST' &&
+        url.endsWith('/scheduled-events') &&
+        lost
+      ) {
+        lost = false;
+        if (disabled)
+          await f.auth.mutation(api.addons.mutations.disableAddon, f.addon);
+        if (responseLost) throw new TypeError('Connection closed');
+        return new Response(null, { status: 503 });
+      }
+      return response;
+    });
+    await f.auth.mutation(api.addons.mutations.enableAddon, {
+      ...f.addon,
+      config: f.config,
+    });
+    await f.drain();
+    expect(
+      f.effects.filter(
+        e => e.method === 'POST' && e.path.endsWith('/scheduled-events')
+      )
+    ).toHaveLength(1);
+    expect(lookups).toBe(2);
+    if (disabled) {
+      expect(f.remoteEvents.size).toBe(0);
+      return;
     }
-    const response = await f.provider(url, init);
-    if (init?.method === 'POST' && url.endsWith('/scheduled-events') && lost) {
-      lost = false;
-      throw new TypeError('Connection closed');
-    }
-    return response;
-  });
-  await f.auth.mutation(api.addons.mutations.enableAddon, {
-    ...f.addon,
-    config: f.config,
-  });
-  await f.drain();
-  expect(
-    f.effects.filter(
-      e => e.method === 'POST' && e.path.endsWith('/scheduled-events')
-    )
-  ).toHaveLength(1);
-  expect(await f.info()).toMatchObject({
-    status: 'synced',
-    discordEventId: 'scheduled-event',
-  });
-});
+    expect(await f.info()).toMatchObject({
+      status: 'synced',
+      discordEventId: 'scheduled-event',
+    });
+  }
+);
 
 it('recreates a missing Discord event with the latest details after a failed update', async () => {
   const f = await published();
@@ -235,7 +266,7 @@ it('bounds retries when Discord keeps rejecting creates and clears the failure o
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('/scheduled-events')) {
       if (init?.method === 'GET') return Response.json([]);
-      if (++attempts <= 5) return new Response(null, { status: 503 });
+      if (++attempts <= 5) return new Response(null, { status: 429 });
     }
     return f.provider(url, init);
   });

@@ -279,6 +279,9 @@ export const finishSync = internalMutation({
     const desired = publication(state);
     const changed =
       JSON.stringify(desired, Object.keys(desired ?? {}).sort()) !== snapshot;
+    // An empty listing after a lost POST is inconclusive, even after disable.
+    if (uncertain)
+      error = `Discord could not confirm the announcement. Check Scheduled Events in server ${guildId} and retry sync.`;
     if (error) {
       const retrying = attempt < 3;
       const id = await ctx.db.insert('addonData', {
@@ -316,12 +319,7 @@ export const finishSync = internalMutation({
       (state.failure?.uncertainGuildId && discordEventId) ||
       (!discordEventId && desired)
     )
-      await enqueue(
-        ctx,
-        eventId,
-        desired?.guildId ?? guildId,
-        state.failure?.uncertainGuildId && !discordEventId ? attempt : 0
-      );
+      await enqueue(ctx, eventId, desired?.guildId ?? guildId);
   },
 });
 
