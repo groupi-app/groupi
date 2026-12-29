@@ -34,6 +34,44 @@ async function setup() {
   return { ...f, auth, eventId, addon, config, chooseDate, drain, info };
 }
 
+it('times out stalled announcement bodies and releases settled request timers', async () => {
+  const f = await setup();
+  await f.chooseDate();
+  const deadlines: boolean[] = [];
+  const settled: AbortSignal[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (
+      init.method === 'POST' &&
+      url.endsWith('/scheduled-events') &&
+      !deadlines.length
+    ) {
+      const response = Response.json({});
+      vi.spyOn(response, 'json').mockImplementation(async () => {
+        vi.advanceTimersByTime(14999);
+        deadlines.push(Boolean(init.signal?.aborted));
+        vi.advanceTimersByTime(1);
+        deadlines.push(Boolean(init.signal?.aborted));
+        throw new Error('Body interrupted');
+      });
+      return response;
+    }
+    if (init.signal) settled.push(init.signal);
+    if (url.endsWith('/scheduled-events') && init.method === 'GET')
+      return Response.json([]);
+    return f.provider(url, init);
+  });
+  await f.auth.mutation(api.addons.mutations.enableAddon, {
+    ...f.addon,
+    config: f.config,
+  });
+  await f.drain();
+  expect(deadlines).toEqual([false, true]);
+  expect(settled).toHaveLength(3);
+  vi.advanceTimersByTime(15000);
+  expect(settled.every(signal => !signal.aborted)).toBe(true);
+  expect(await f.info()).toMatchObject({ status: 'synced' });
+});
+
 it('waits for a date and automatically retries a rejected create', async () => {
   const f = await setup();
   await f.auth.mutation(api.addons.mutations.enableAddon, {
@@ -43,6 +81,7 @@ it('waits for a date and automatically retries a rejected create', async () => {
   await f.drain();
   expect(f.remoteEvents.size).toBe(0);
   let attempts = 0;
+  let rejectedSignal: AbortSignal | null | undefined;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('/scheduled-events') && init?.method === 'GET')
       return Response.json([]);
@@ -50,13 +89,17 @@ it('waits for a date and automatically retries a rejected create', async () => {
       init?.method === 'POST' &&
       url.endsWith('/scheduled-events') &&
       ++attempts === 1
-    )
+    ) {
+      rejectedSignal = init.signal;
       return new Response(null, { status: 503 });
+    }
     return f.provider(url, init);
   });
   await f.chooseDate();
   await f.drain();
   expect(attempts).toBe(2);
+  vi.advanceTimersByTime(15000);
+  expect(rejectedSignal?.aborted).toBe(false);
   expect(await f.info()).toMatchObject({ status: 'synced', error: null });
 });
 
