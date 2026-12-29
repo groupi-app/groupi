@@ -68,6 +68,7 @@ export function GoogleOneTap() {
     // - Already prompted this session
     // - Google Client ID not configured
     // - Already waiting for redirect
+    // - Automated browser (One Tap requires an interactive session)
     // - Running in PWA standalone mode (FedCM/popups unreliable)
     if (
       isPending ||
@@ -75,6 +76,8 @@ export function GoogleOneTap() {
       hasPrompted.current ||
       pendingRedirectRef.current ||
       !process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+      navigator.webdriver ||
+      navigator.userAgent.includes('HeadlessChrome/') ||
       isStandaloneMode()
     ) {
       return;

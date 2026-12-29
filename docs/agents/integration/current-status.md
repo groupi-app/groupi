@@ -2,10 +2,10 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
-## Convex branch preview schedules (2026-12-22)
+## Convex branch preview schedules (2026-12-29)
 
-The local `codex/preview-cron-policy` candidate starts from GitHub TEST
-`11cfdd75`. Public deployment metadata identified shared TEST as
+The `codex/preview-cron-policy` candidate includes GitHub TEST
+`c790f5e8`. Public deployment metadata identified shared TEST as
 `zany-rooster-824` and production as `trustworthy-warthog-524` at `e7c866ca`.
 Convex supplies the backend origin during deployment analysis. Those two
 origins retain every existing cadence. Other deployments omit recurring
@@ -39,6 +39,13 @@ Local validation passed 1,756 Convex tests, 41 deployment and contract
 checks, and `pnpm check`. The cron tests load the actual registration module
 for production, shared TEST and branch previews. Live candidate registration,
 Discord acceptance and measured usage savings await authorized rollout.
+
+## Google One Tap candidate (2026-12-23)
+
+GROUPI-3Q skips automatic One Tap prompts for WebDriver and HeadlessChrome.
+All three component tests passed against the test branch. Manual Google sign-in
+is unchanged. Hosted CI passed before #578 merged at `c974cfaa`. A live
+browser check remains unverified.
 
 ## Group Events #401 candidate (2026-12-12)
 
