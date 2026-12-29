@@ -3,17 +3,21 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { discordAddon } from './discord-addon';
 import type { Id } from '@/convex/_generated/dataModel';
-const actions = vi.hoisted(() => ({ retry: vi.fn(), reconnect: vi.fn() }));
+const actions = vi.hoisted(() => ({
+  roles: vi.fn(async () => [{ id: 'r', name: 'Guests' }]),
+  retry: vi.fn(),
+  reconnect: vi.fn(),
+}));
 vi.mock('@/hooks/convex/use-accounts', () => ({
   useHasLinkedProviders: () => ({ discord: true }),
 }));
 vi.mock('convex/react', async () => {
   const { getFunctionName } = await import('convex/server');
-  const roles = async () => [{ id: 'r', name: 'Guests' }];
+
   return {
     useAction: (ref: Parameters<typeof getFunctionName>[0]) => {
       const name = getFunctionName(ref);
-      if (name.endsWith('listRoles')) return roles;
+      if (name.endsWith('listRoles')) return actions.roles;
       if (name.endsWith('reconnect')) return actions.reconnect;
       return async () => ({
         available: [{ id: 'b', name: 'Book club', icon: 'hash' }],
@@ -147,4 +151,30 @@ it('keeps legacy admission off when editing only the announcement', async () => 
     admissionMode: 'direct',
     publicationMode: 'limited',
   });
+});
+
+it('shows loading on retry and keeps missing selected roles visible', async () => {
+  const pending = Promise.withResolvers<{ id: string; name: string }[]>();
+  actions.roles
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(pending.promise);
+  render(
+    <discordAddon.ManageConfigComponent
+      eventId={'event' as Id<'events'>}
+      config={{
+        guildId: 'a',
+        guildName: 'Old',
+        admissionEnabled: true,
+        roleIds: ['missing'],
+      }}
+      onSave={vi.fn()}
+      onDisable={vi.fn()}
+      isSaving={false}
+    />
+  );
+  fireEvent.click(screen.getByLabelText('Expand settings'));
+  fireEvent.click(await screen.findByText(/Couldn’t load roles/));
+  expect(screen.getByText('Loading roles…')).toBeInTheDocument();
+  pending.resolve([]);
+  expect(await screen.findByLabelText('Unavailable role')).toBeChecked();
 });

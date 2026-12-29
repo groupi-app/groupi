@@ -323,3 +323,143 @@ it('retries a same-server privacy change without leaking earlier details or post
   ).toHaveLength(1);
   expect(await f.info()).toMatchObject({ status: 'synced', error: null });
 });
+
+it.each(['before', 'during'])(
+  'removes only the bot announcement when a lost POST response occurs %s Event deletion',
+  async timing => {
+    const f = await setup();
+    await f.chooseDate();
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (init.method === 'GET' && url.endsWith('/scheduled-events')) {
+        const body = f.remoteEvents.get('scheduled-event');
+        return Response.json([
+          { ...body, id: 'copy', creator_id: 'visitor' },
+          { ...body, id: 'scheduled-event', creator_id: 'bot' },
+        ]);
+      }
+      const response = await f.provider(url, init);
+      if (init.method === 'POST' && url.endsWith('/scheduled-events')) {
+        if (timing === 'during')
+          await f.auth.mutation(api.events.mutations.deleteEvent, {
+            eventId: f.eventId,
+          });
+        throw new TypeError('Lost response');
+      }
+      return response;
+    });
+    await f.auth.mutation(api.addons.mutations.enableAddon, {
+      ...f.addon,
+      config: f.config,
+    });
+    if (timing === 'before') {
+      await vi.advanceTimersByTimeAsync(0);
+      await f.t.finishInProgressScheduledFunctions();
+      expect(f.remoteEvents.size).toBe(1);
+      await f.auth.mutation(api.events.mutations.deleteEvent, {
+        eventId: f.eventId,
+      });
+    }
+    await f.drain();
+    expect(f.remoteEvents.size).toBe(0);
+    expect(
+      f.effects.filter(e => e.method === 'DELETE').map(e => e.path)
+    ).toEqual(['/guilds/100/scheduled-events/scheduled-event']);
+  }
+);
+
+it('retains the remote target and organizer when deletion follows a failed disable', async () => {
+  const f = await published();
+  const attempts: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'DELETE') {
+      attempts.push(url);
+      return new Response(null, { status: 403 });
+    }
+    return f.provider(url, init);
+  });
+  await f.auth.mutation(api.addons.mutations.disableAddon, f.addon);
+  await vi.advanceTimersByTimeAsync(0);
+  await f.t.finishInProgressScheduledFunctions();
+  expect(attempts).toHaveLength(1);
+  await f.auth.mutation(api.events.mutations.deleteEvent, {
+    eventId: f.eventId,
+  });
+  await f.drain();
+  expect(attempts.length).toBeGreaterThan(1);
+  const { notifications } = await f.auth.query(
+    api.notifications.queries.fetchNotificationsForPerson,
+    {}
+  );
+  expect(notifications).toContainEqual(
+    expect.objectContaining({
+      discordSyncError: expect.stringContaining(
+        'https://discord.com/events/100/scheduled-event'
+      ),
+    })
+  );
+});
+
+it('warns the organizer if the bot cannot identify its announcement after deletion', async () => {
+  const f = await setup();
+  await f.chooseDate();
+  let lookups = 0;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'GET' && url.endsWith('/scheduled-events')) {
+      lookups++;
+      return Response.json([
+        {
+          ...f.remoteEvents.get('scheduled-event'),
+          id: 'copy',
+          creator_id: 'visitor',
+        },
+      ]);
+    }
+    const response = await f.provider(url, init);
+    if (init.method === 'POST' && url.endsWith('/scheduled-events')) {
+      await f.auth.mutation(api.events.mutations.deleteEvent, {
+        eventId: f.eventId,
+      });
+      throw new TypeError('Lost response');
+    }
+    return response;
+  });
+  await f.auth.mutation(api.addons.mutations.enableAddon, {
+    ...f.addon,
+    config: f.config,
+  });
+  await f.drain();
+  expect(lookups).toBe(3);
+  expect(f.effects.some(e => e.method === 'DELETE')).toBe(false);
+  const { notifications } = await f.auth.query(
+    api.notifications.queries.fetchNotificationsForPerson,
+    {}
+  );
+  expect(notifications).toContainEqual(
+    expect.objectContaining({
+      discordSyncError: expect.stringContaining('server 100'),
+    })
+  );
+});
+
+it('ignores a failed disable retry after publication resumes with limited details', async () => {
+  const f = await published();
+  let deletes = 0;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'DELETE' && ++deletes === 1)
+      return new Response(null, { status: 503 });
+    return f.provider(url, init);
+  });
+  await f.auth.mutation(api.addons.mutations.disableAddon, f.addon);
+  await vi.advanceTimersByTimeAsync(0);
+  await f.t.finishInProgressScheduledFunctions();
+  expect(deletes).toBe(1);
+  await f.auth.mutation(api.addons.mutations.enableAddon, {
+    ...f.addon,
+    config: { ...f.config, publicationMode: 'limited' },
+  });
+  await f.drain();
+  expect(deletes).toBe(1);
+  expect(f.remoteEvents.get('scheduled-event')).toMatchObject({
+    entity_metadata: { location: 'See Groupi' },
+  });
+});

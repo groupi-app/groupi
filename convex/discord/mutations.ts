@@ -100,7 +100,7 @@ const syncArgs = {
   deletion: v.optional(
     v.object({
       guildId: v.string(),
-      discordEventId: v.string(),
+      discordEventId: v.optional(v.string()),
       organizerId: v.optional(v.id('persons')),
     })
   ),
@@ -127,6 +127,34 @@ async function enqueue(
 // permission to publish the config or date captured by an older edit.
 export const beginSync = internalMutation({
   args: syncArgs,
+  returns: v.union(
+    v.null(),
+    v.object({
+      leaseId: v.union(v.id('addonData'), v.null()),
+      desired: v.union(
+        v.null(),
+        v.object({
+          guildId: v.string(),
+          name: v.string(),
+          description: v.string(),
+          location: v.string(),
+          publicationMode: v.union(v.literal('full'), v.literal('limited')),
+          chosenDateTime: v.union(v.number(), v.null()),
+          chosenEndDateTime: v.union(v.number(), v.null()),
+        })
+      ),
+      target: v.union(
+        v.null(),
+        v.object({
+          guildId: v.string(),
+          discordEventId: v.string(),
+          syncedAt: v.optional(v.number()),
+        })
+      ),
+      organizerId: v.optional(v.id('persons')),
+      uncertainGuildId: v.optional(v.string()),
+    })
+  ),
   handler: async (ctx, { eventId, retryId, deletion }) => {
     const state = await readSync(ctx, eventId);
     if (!state.event)
@@ -134,9 +162,16 @@ export const beginSync = internalMutation({
         ? {
             leaseId: null,
             desired: null,
-            target: deletion,
+            target: deletion.discordEventId
+              ? {
+                  guildId: deletion.guildId,
+                  discordEventId: deletion.discordEventId,
+                }
+              : null,
             organizerId: deletion.organizerId,
-            uncertainGuildId: undefined,
+            uncertainGuildId: deletion.discordEventId
+              ? undefined
+              : deletion.guildId,
           }
         : null;
     if (retryId && state.error?._id !== retryId) return null;
@@ -172,6 +207,7 @@ export const beginSync = internalMutation({
 });
 
 export const finishSync = internalMutation({
+  returns: v.null(),
   args: {
     eventId: v.id('events'),
     leaseId: v.union(v.id('addonData'), v.null()),
@@ -201,17 +237,19 @@ export const finishSync = internalMutation({
     // Event teardown removes add-on data. The scheduled deletion carries
     // the last known remote ID until Discord acknowledges removal.
     if (!state.event) {
-      if (!discordEventId) return;
-      if (attempt < 3) {
+      if (!discordEventId && !uncertain) return;
+      // A successful lookup or late POST starts a fresh deletion budget.
+      const nextAttempt = error || uncertain ? attempt + 1 : 0;
+      if (nextAttempt <= 3) {
         await ctx.scheduler.runAfter(
-          5000 * 4 ** attempt,
+          nextAttempt ? 5000 * 4 ** attempt : 0,
           internal.discord.actions.deleteDiscordEvent,
           {
             eventId,
             guildId,
             discordEventId,
             organizerId,
-            attempt: attempt + 1,
+            attempt: nextAttempt,
           }
         );
       } else if (organizerId && (await ctx.db.get(organizerId))) {
@@ -220,7 +258,9 @@ export const finishSync = internalMutation({
           read: false,
           updatedAt: Date.now(),
           type: 'ADDON_AUTOMATION',
-          discordSyncError: `A deleted Event may still be visible on Discord. Remove it manually at https://discord.com/events/${guildId}/${discordEventId}`,
+          discordSyncError: !discordEventId
+            ? `A deleted Event may still be visible on Discord. Check Scheduled Events in server ${guildId} and remove the announcement manually.`
+            : `A deleted Event may still be visible on Discord. Remove it manually at https://discord.com/events/${guildId}/${discordEventId}`,
         });
       }
       return;

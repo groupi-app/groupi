@@ -13,12 +13,13 @@ import { useCSSVariable } from 'uniwind';
 import * as WebBrowser from 'expo-web-browser';
 import { getPublicBaseUrl } from '@/lib/public-urls';
 import {
-  createDiscordEventDraft,
+  createDiscordEventSettingsHooks,
+  type DiscordSettingsConfig as SettingsConfig,
+} from '@groupi/shared/hooks';
+import {
   updateDiscordEventDraft,
-  validateDiscordEventDraft,
   buildDiscordPublication,
   type DiscordEventDraft,
-  type DiscordEventConfig,
 } from '@groupi/shared/utils';
 export interface DiscordEdit {
   eventId: Id<'events'>;
@@ -192,6 +193,12 @@ function DiscordServerPicker({
     </View>
   );
 }
+const { useDiscordRoles, useDiscordSettings } = createDiscordEventSettingsHooks(
+  function useListRoles() {
+    return useAction(api.discord.admission.listRoles);
+  }
+);
+
 function DiscordRoles({
   draft,
   change,
@@ -199,28 +206,12 @@ function DiscordRoles({
   draft: DiscordEventDraft;
   change: (patch: Parameters<typeof updateDiscordEventDraft>[1]) => void;
 }) {
-  const listRoles = useAction(api.discord.admission.listRoles);
-  const [roles, setRoles] = useState<{ id: string; name: string }[] | null>();
-  const [attempt, retry] = useState(0);
-  const { guildId, guildName, roleIds } = draft;
-  useEffect(() => {
-    let active = true;
-    void listRoles({ guildId, guildName }).then(
-      result => {
-        if (active) setRoles(result);
-      },
-      () => {
-        if (active) setRoles(null);
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [guildId, guildName, listRoles, attempt]);
+  const { roles, options, retry } = useDiscordRoles(draft);
+  const { roleIds } = draft;
   if (roles === undefined) return <Text>Loading roles…</Text>;
   if (!roles)
     return (
-      <Button variant='outline' onPress={() => retry(attempt + 1)}>
+      <Button variant='outline' onPress={retry}>
         Couldn’t load roles. Retry
       </Button>
     );
@@ -231,12 +222,7 @@ function DiscordRoles({
       {!roles.length && (
         <Text>No roles available. Add a role in Discord first.</Text>
       )}
-      {[
-        ...roles,
-        ...roleIds
-          .filter(id => !roles.some(r => r.id === id))
-          .map(id => ({ id, name: 'Unavailable role' })),
-      ].map(role => {
+      {options.map(role => {
         const checked = roleIds.includes(role.id);
         return (
           <Pressable
@@ -263,10 +249,6 @@ function DiscordRoles({
     </View>
   );
 }
-type SettingsConfig = DiscordEventConfig & {
-  guildIcon?: string | null;
-  confirmExpansion?: boolean;
-};
 type PreviewEvent = Parameters<typeof buildDiscordPublication>[0];
 
 export function DiscordConfig({
@@ -280,34 +262,11 @@ export function DiscordConfig({
   event: PreviewEvent;
   onChange: (config: SettingsConfig) => void;
 }) {
-  const [draft, setDraft] = useState(() =>
-    createDiscordEventDraft(initial?.guildId ? initial : undefined)
+  const { draft, result, commit, change } = useDiscordSettings(
+    initial,
+    previous,
+    onChange
   );
-  const [icon, setIcon] = useState(initial?.guildIcon);
-  const [confirmed, setConfirmed] = useState(
-    initial?.confirmExpansion
-      ? validateDiscordEventDraft(draft, previous).confirmation?.key
-      : undefined
-  );
-  const result = validateDiscordEventDraft(draft, previous, confirmed);
-  function commit(next: DiscordEventDraft, key?: string, guildIcon = icon) {
-    setDraft(next);
-    setConfirmed(key);
-    setIcon(guildIcon);
-    const checked = validateDiscordEventDraft(next, previous, key);
-    onChange(
-      checked.config
-        ? {
-            ...checked.config,
-            ...(guildIcon !== undefined ? { guildIcon } : {}),
-            ...(key ? { confirmExpansion: true } : {}),
-          }
-        : { guildId: '', guildName: '' }
-    );
-  }
-  function change(patch: Parameters<typeof updateDiscordEventDraft>[1]) {
-    commit(updateDiscordEventDraft(draft, patch));
-  }
   const preview = buildDiscordPublication(event, draft);
   function choice(label: string, selected: boolean, select: () => void) {
     return (

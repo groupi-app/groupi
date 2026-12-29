@@ -1,12 +1,13 @@
 'use client';
 
 import {
-  createDiscordEventDraft,
+  createDiscordEventSettingsHooks,
+  type DiscordSettingsConfig as SettingsConfig,
+} from '@groupi/shared/hooks';
+import {
   updateDiscordEventDraft,
-  validateDiscordEventDraft,
   buildDiscordPublication,
   type DiscordEventDraft,
-  type DiscordEventConfig,
 } from '@groupi/shared/utils';
 
 import { BUILTIN_COMPLETION } from '../../model/completion';
@@ -264,6 +265,12 @@ function DiscordServerPicker({
 
 // ===== Create Wizard Config =====
 
+const { useDiscordRoles, useDiscordSettings } = createDiscordEventSettingsHooks(
+  function useListRoles() {
+    return useAction(api.discord.admission.listRoles);
+  }
+);
+
 function DiscordRoles({
   draft,
   change,
@@ -271,32 +278,12 @@ function DiscordRoles({
   draft: DiscordEventDraft;
   change: (patch: Parameters<typeof updateDiscordEventDraft>[1]) => void;
 }) {
-  const listRoles = useAction(api.discord.admission.listRoles);
-  const [roles, setRoles] = useState<{ id: string; name: string }[] | null>();
-  const [attempt, retry] = useState(0);
-  const { guildId, guildName, roleIds } = draft;
-  useEffect(() => {
-    let active = true;
-    void listRoles({ guildId, guildName }).then(
-      result => {
-        if (active) setRoles(result);
-      },
-      () => {
-        if (active) setRoles(null);
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [guildId, guildName, listRoles, attempt]);
+  const { roles, options, retry } = useDiscordRoles(draft);
+  const { roleIds } = draft;
   if (roles === undefined) return <p>Loading roles…</p>;
   if (!roles)
     return (
-      <Button
-        type='button'
-        variant='outline'
-        onClick={() => retry(attempt + 1)}
-      >
+      <Button type='button' variant='outline' onClick={retry}>
         Couldn’t load roles. Retry
       </Button>
     );
@@ -304,12 +291,7 @@ function DiscordRoles({
     <div className='space-y-2 max-h-60 overflow-y-auto'>
       <p>Members need any one selected role.</p>
       {!roles.length && <p>No roles available. Add a role in Discord first.</p>}
-      {[
-        ...roles,
-        ...roleIds
-          .filter(id => !roles.some(r => r.id === id))
-          .map(id => ({ id, name: 'Unavailable role' })),
-      ].map(role => (
+      {options.map(role => (
         <label key={role.id} className='flex items-center gap-2'>
           <input
             type='checkbox'
@@ -329,10 +311,6 @@ function DiscordRoles({
   );
 }
 
-type SettingsConfig = DiscordEventConfig & {
-  guildIcon?: string | null;
-  confirmExpansion?: boolean;
-};
 type PreviewEvent = Parameters<typeof buildDiscordPublication>[0];
 
 function DiscordSettings({
@@ -350,34 +328,11 @@ function DiscordSettings({
   onSave?: (config: SettingsConfig) => void;
   isSaving?: boolean;
 }) {
-  const [draft, setDraft] = useState(() =>
-    createDiscordEventDraft(initial?.guildId ? initial : undefined)
+  const { draft, result, commit, change } = useDiscordSettings(
+    initial,
+    previous,
+    onChange
   );
-  const [icon, setIcon] = useState(initial?.guildIcon);
-  const [confirmed, setConfirmed] = useState(
-    initial?.confirmExpansion
-      ? validateDiscordEventDraft(draft, previous).confirmation?.key
-      : undefined
-  );
-  const result = validateDiscordEventDraft(draft, previous, confirmed);
-  function commit(next: DiscordEventDraft, key?: string, guildIcon = icon) {
-    setDraft(next);
-    setConfirmed(key);
-    setIcon(guildIcon);
-    const checked = validateDiscordEventDraft(next, previous, key);
-    onChange?.(
-      checked.config
-        ? {
-            ...checked.config,
-            ...(guildIcon !== undefined ? { guildIcon } : {}),
-            ...(key ? { confirmExpansion: true } : {}),
-          }
-        : { guildId: '', guildName: '' }
-    );
-  }
-  function change(patch: Parameters<typeof updateDiscordEventDraft>[1]) {
-    commit(updateDiscordEventDraft(draft, patch));
-  }
   const preview = buildDiscordPublication(event, draft);
   function choice(label: string, selected: boolean, select: () => void) {
     return (
@@ -509,14 +464,7 @@ function DiscordSettings({
             <Button
               type='button'
               disabled={!result.config || isSaving}
-              onClick={() =>
-                result.config &&
-                onSave({
-                  ...result.config,
-                  ...(icon !== undefined ? { guildIcon: icon } : {}),
-                  ...(confirmed ? { confirmExpansion: true } : {}),
-                })
-              }
+              onClick={() => result.config && onSave(result.config)}
             >
               Save Changes
             </Button>

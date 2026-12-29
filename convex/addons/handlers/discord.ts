@@ -214,18 +214,22 @@ export const discordHandler = defineAddonHandler({
   },
 
   onEventDeleted: async ctx => {
-    const discordData = await ctx.getAddonDataByKey('discord-event');
-    if (discordData) {
-      const data = discordData.data as {
-        discordEventId: string;
-        guildId: string;
-      };
+    const entry = await ctx.getAddonDataByKey('discord-event');
+    const failure = await ctx.getAddonDataByKey('discord-error');
+    const target = entry?.data as
+      | { guildId: string; discordEventId: string }
+      | undefined;
+    const uncertain = failure?.data as
+      | { uncertainGuildId?: string }
+      | undefined;
+    const guildId = target?.guildId ?? uncertain?.uncertainGuildId;
+    if (guildId) {
       await ctx.rawCtx.scheduler.runAfter(
         0,
         internalApi.discord.actions.deleteDiscordEvent,
         {
-          guildId: data.guildId,
-          discordEventId: data.discordEventId,
+          guildId,
+          discordEventId: target?.discordEventId,
           eventId: ctx.eventId,
           organizerId: (await ctx.rawCtx.db.get(ctx.eventId))?.creatorId,
         }

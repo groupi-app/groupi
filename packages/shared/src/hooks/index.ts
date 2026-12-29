@@ -86,3 +86,7 @@ export {
   createDiscordEventAdmissionHooks,
   useDiscordEventAdmission,
 } from './useDiscordEventAdmission';
+export {
+  createDiscordEventSettingsHooks,
+  type DiscordSettingsConfig,
+} from './useDiscordEventSettings';

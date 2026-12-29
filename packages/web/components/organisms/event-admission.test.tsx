@@ -1,3 +1,4 @@
+vi.mock('@/env.mjs', () => ({ env: {} }));
 import { createRequire } from 'node:module';
 import { useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
@@ -59,17 +60,19 @@ function clientFor(data: unknown = fixture) {
   vi.spyOn(client, 'watchQuery').mockImplementation((...args) => ({
     onUpdate: () => () => {},
     localQueryResult: () =>
-      getFunctionName(args[0]) === 'eventApplications/queries:getForm'
-        ? {
-            settings: {
-              questions: [],
-              reviewerPolicy: 'ORGANIZERS_AND_MODERATORS',
-            },
-            pending: null,
-            canApply: false,
-            canReview: true,
-          }
-        : data,
+      getFunctionName(args[0]) === 'users/queries:getCurrentUserData'
+        ? { user: { _id: 'visitor' } }
+        : getFunctionName(args[0]) === 'eventApplications/queries:getForm'
+          ? {
+              settings: {
+                questions: [],
+                reviewerPolicy: 'ORGANIZERS_AND_MODERATORS',
+              },
+              pending: null,
+              canApply: false,
+              canReview: true,
+            }
+          : data,
     journal: () => undefined,
   }));
   const mutation = vi
@@ -194,6 +197,36 @@ describe('event logistics preview using the actual app SDK', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Rain date')).toBeInTheDocument();
     expect(screen.getByText('Jan 1, 2025, 12:00 PM')).toBeInTheDocument();
+    mounted.unmount();
+    await client.close();
+  });
+  it('offers Discord joining within invitation-only logistics without repeating the preview', async () => {
+    const { client } = clientFor({ ...fixture, discordAdmission: true });
+    const action = vi
+      .spyOn(client, 'action')
+      .mockResolvedValueOnce({
+        status: 'eligible',
+        admissionMode: 'direct',
+        event: fixture.event,
+      })
+      .mockResolvedValueOnce({})
+      .mockResolvedValue({ status: 'member' });
+    const mounted = render(
+      <ConvexProvider client={client}>
+        <EventLogisticsPreview eventId={eventId} />
+      </ConvexProvider>
+    );
+    const join = await screen.findByRole('button', { name: 'Join Event' });
+    expect(screen.getAllByText('Block picnic')).toHaveLength(1);
+    expect(screen.queryByText('Other ways to join')).not.toBeInTheDocument();
+    expect(screen.getByText('Garden')).toBeInTheDocument();
+    await userEvent.setup().click(join);
+    expect(
+      action.mock.calls.slice(0, 2).map(([ref]) => getFunctionName(ref))
+    ).toEqual(['discord/admission:preview', 'discord/admission:join']);
+    expect(
+      await screen.findByRole('link', { name: 'Open Event' })
+    ).toHaveAttribute('href', '/event/event-one');
     mounted.unmount();
     await client.close();
   });

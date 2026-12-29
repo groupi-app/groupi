@@ -358,7 +358,23 @@ export const getEventLogistics = query({
     if (exclusionActor)
       await requireNoEventExclusion(ctx, eventId, exclusionActor._id);
     const person = await getCurrentPerson(ctx);
-    return eventLogisticsForPerson(ctx, eventId, person?._id);
+    const logistics = await eventLogisticsForPerson(ctx, eventId, person?._id);
+    if (logistics.entryAction !== 'INVITATION_ONLY') return logistics;
+    const discord = await ctx.db
+      .query('eventAddonConfigs')
+      .withIndex('by_event_addon', q =>
+        q.eq('eventId', eventId).eq('addonType', 'discord')
+      )
+      .unique();
+    if (
+      !discord?.enabled ||
+      !('guildId' in discord.config) ||
+      !discord.config.admissionEnabled
+    )
+      return logistics;
+    return person
+      ? { ...logistics, discordAdmission: true }
+      : { ...logistics, entryAction: 'SIGN_IN' as const };
   },
 });
 
