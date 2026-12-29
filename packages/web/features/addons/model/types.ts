@@ -11,6 +11,9 @@ import { type Icons } from '@/components/icons';
 import { type Id } from '@/convex/_generated/dataModel';
 
 export interface AddonCreationState {
+  title?: string;
+  description?: string;
+  location?: string;
   addonConfigs?: Record<string, Record<string, unknown>>;
   dateType?: 'single' | 'multi';
   singleDateTime?: { startDateTime: string; endDateTime?: string };
@@ -37,6 +40,15 @@ export interface EventCardProps {
 // ===== Manage Page Props =====
 
 export interface ManageConfigProps {
+  event?: {
+    title: string;
+    description?: string;
+    location?: string;
+    chosenDateTime?: number;
+    chosenEndDateTime?: number;
+  };
+  disabledConfig?: Record<string, unknown>;
+  persistedConfig?: Record<string, unknown> | null;
   /** Stages new-feature edits in the Event settings draft without a backend write. */
   onDraftChange?: (config: AddonConfiguration) => void;
   eventId: Id<'events'>;

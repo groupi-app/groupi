@@ -157,6 +157,10 @@ export function NotificationSlate({
       case 'EVENT_INVITE_ACCEPTED':
         return `/event/${eventId}`;
 
+      case 'ADDON_AUTOMATION':
+        return notification.discordSyncError
+          ? `/event/${eventId}/settings/addons`
+          : `/event/${eventId}`;
       case 'ADDON_CONFIG_RESET':
         return `/event/${eventId}`;
 
@@ -418,6 +422,19 @@ export function NotificationSlate({
           </>
         );
 
+      case 'ADDON_AUTOMATION':
+        if (notification.discordSyncError && !event)
+          return <>{notification.discordSyncError}</>;
+        return notification.discordSyncError ? (
+          <>
+            Discord needs attention in <strong>{eventTitle}</strong>.{' '}
+            {notification.discordSyncError} Open Event features to review.
+          </>
+        ) : (
+          <>
+            An add-on in <strong>{eventTitle}</strong> has an update for you.
+          </>
+        );
       case 'ADDON_CONFIG_RESET':
         return (
           <>

@@ -30,6 +30,9 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
   const [isSaving, setIsSaving] = useState(false);
 
   const addonState: AddonCreationState = {
+    title: formState.title,
+    description: formState.description,
+    location: formState.location,
     addonConfigs: formState.addonConfigs,
     dateType: formState.dateType,
     singleDateTime: formState.singleDateTime,
@@ -83,6 +86,13 @@ export function NewEventAddons({ onBack }: NewEventAddonsProps) {
       }
     }
 
+    const discord = formState.addonConfigs?.discord;
+    if (discord && (!discord.guildId || !discord.guildName)) {
+      toast.error(
+        'Choose a Discord server and confirm access, or turn off Discord Event.'
+      );
+      return;
+    }
     // Collect enabled add-ons and their configs from the registry
     const enabledAddons = serializeAddonConfigs({
       addonConfigs: formState.addonConfigs,

@@ -75,3 +75,17 @@ describe('notification presentation', () => {
     ).toBe('/invites');
   });
 });
+
+test('routes Discord automation failures to the Event add-on settings', () => {
+  const notification = createNotification({
+    type: 'ADDON_AUTOMATION',
+    eventId: 'event-1' as Id<'events'>,
+    discordSyncError: 'Check bot permissions',
+  });
+  expect(getNotificationMessage(notification)).toContain(
+    'Check bot permissions'
+  );
+  expect(getNotificationDestination(notification)).toBe(
+    '/event/event-1/settings/addons'
+  );
+});

@@ -62,6 +62,7 @@ export function EventSettingsAddons({ eventId }: { eventId: string }) {
   const disabledSaved = (configs ?? []).filter(
     row =>
       !row.enabled &&
+      row.addonType !== 'discord' &&
       canRenderParticipantFeature(row.addonType, row.config) &&
       getAddonById(row.addonType, row.config as Record<string, unknown>)
   );
@@ -181,7 +182,7 @@ export function EventSettingsAddons({ eventId }: { eventId: string }) {
               const row = configs.find(item => item.addonType === addon.id);
               if (
                 row &&
-                (!row.enabled ||
+                ((!row.enabled && addon.id !== 'discord') ||
                   !canRenderParticipantFeature(row.addonType, row.config))
               )
                 return null;
@@ -197,8 +198,39 @@ export function EventSettingsAddons({ eventId }: { eventId: string }) {
                 >
                   <addon.ManageConfigComponent
                     eventId={typedEventId}
+                    disabledConfig={
+                      row && !row.enabled
+                        ? (row.config as Record<string, unknown>)
+                        : undefined
+                    }
+                    event={
+                      draft && addon.id === 'discord'
+                        ? {
+                            ...draft.values.details,
+                            chosenDateTime: draft.dateForm
+                              ? draft.dateForm.mode === 'SINGLE' &&
+                                draft.dateForm.start
+                                ? Date.parse(draft.dateForm.start)
+                                : undefined
+                              : draft.values.date.chosenDateTime,
+                            chosenEndDateTime: draft.dateForm
+                              ? draft.dateForm.mode === 'SINGLE' &&
+                                draft.dateForm.end
+                                ? Date.parse(draft.dateForm.end)
+                                : undefined
+                              : draft.values.date.chosenEndDateTime,
+                          }
+                        : eventData?.event
+                    }
+                    persistedConfig={
+                      (liveConfigs?.find(
+                        item => item.addonType === addon.id && item.enabled
+                      )?.config as Record<string, unknown>) ?? null
+                    }
                     config={
-                      row ? (row.config as Record<string, unknown>) : null
+                      row?.enabled
+                        ? (row.config as Record<string, unknown>)
+                        : null
                     }
                     chosenDateTime={eventData?.event.chosenDateTime}
                     onSave={config => save(addon.id, config)}
