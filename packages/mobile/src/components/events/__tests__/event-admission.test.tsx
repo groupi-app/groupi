@@ -21,6 +21,8 @@ const renderer = require(
   })
 ) as { create: (element: ReactNode) => Mounted };
 const network = vi.hoisted(() => ({
+  preview: { status: 'disabled' } as Record<string, unknown>,
+  link: vi.fn(),
   settingsAvailable: true,
   ownHistory: [] as Record<string, unknown>[],
   discoverEvents: [] as Record<string, unknown>[] | undefined,
@@ -35,6 +37,7 @@ const network = vi.hoisted(() => ({
   visibility: 'PUBLIC',
   applicationQueryError: null as Error | null,
   queryError: null as Error | null,
+  action: vi.fn(),
   mutation: vi.fn(),
   watches: vi.fn(),
   push: vi.fn(),
@@ -42,10 +45,19 @@ const network = vi.hoisted(() => ({
   back: vi.fn(),
   subscribers: new Set<() => void>(),
 }));
+vi.mock('../../../context/global-user-context', () => ({
+  useGlobalUser: () => ({ person: { _id: 'viewer' } }),
+}));
+vi.mock('../../ui/action-menu', () => ({
+  useActionMenu: () => ({ showActionMenu: vi.fn() }),
+}));
 vi.mock('../../members/member-avatar', () => ({
   MemberAvatar: 'MemberAvatar',
 }));
-vi.mock('../../molecules', () => ({ LoadingState: 'LoadingState' }));
+vi.mock('../../molecules', () => ({
+  LoadingState: 'LoadingState',
+  RoleBadge: 'RoleBadge',
+}));
 vi.mock(
   '../../templates',
   async () => await import('../../templates/list-screen-template')
@@ -73,7 +85,8 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('../../../lib/auth-client', () => ({
   authClient: {
-    useSession: () => ({ data: null, isPending: false }),
+    linkSocial: network.link,
+    useSession: () => ({ data: { user: { id: 'person' } }, isPending: false }),
     convex: { token: async () => ({ data: null }) },
   },
 }));
@@ -87,6 +100,30 @@ vi.mock('../../../lib/convex', () => ({
       network.watches(name, args);
       return {
         localQueryResult: () => {
+          if (name === 'users/queries:getCurrentUserData')
+            return { user: { _id: 'person' } };
+          if (name === 'addons/queries:getAddonCompletionStatus') return null;
+          if (name === 'discord/admission:sources')
+            return {
+              applications: { 'application-1': 'Discord · Orchard' },
+              memberships: { 'membership-1': 'Discord · Orchard' },
+              suspension: null,
+            };
+          if (name === 'events/queries:getEventAttendeesData')
+            return {
+              event: {
+                memberships: [
+                  {
+                    _id: 'membership-1',
+                    user: { name: 'Jordan' },
+                    personId: 'person-1',
+                    role: 'ATTENDEE',
+                    rsvpStatus: 'PENDING',
+                  },
+                ],
+              },
+              userMembership: { role: network.role },
+            };
           if (network.queryError && name === 'events/queries:getEventLogistics')
             throw network.queryError;
           if (
@@ -127,7 +164,10 @@ vi.mock('../../../lib/convex', () => ({
           return name === 'events/queries:getEventLogistics'
             ? logistics()
             : name === 'events/queries:getEventHeader'
-              ? { userMembership: { role: network.role } }
+              ? {
+                  userMembership: { role: network.role },
+                  permissions: { viewAttendeeList: 'EVERYONE' },
+                }
               : name === 'events/queries:getDiscoverableEvents'
                 ? network.discoverEvents
                 : undefined;
@@ -139,6 +179,8 @@ vi.mock('../../../lib/convex', () => ({
         journal: () => undefined,
       };
     },
+    action: (reference: Parameters<typeof getFunctionName>[0], args: unknown) =>
+      network.action(getFunctionName(reference), args),
     mutation: (
       reference: Parameters<typeof getFunctionName>[0],
       args: unknown
@@ -171,6 +213,7 @@ const logistics = () => ({
 });
 import { ConvexClientProvider } from '../../../providers/convex-provider';
 import EventAdmissionSettingsScreen from '../../../../app/event/[eventId]/settings/admission';
+import AttendeesScreen from '../../../../app/event/[eventId]/attendees';
 import EventLayout from '../../../../app/event/[eventId]/_layout';
 import DiscoverScreen from '../../../../app/(tabs)/discover';
 import ApplicationScreen from '../../../../app/event/[eventId]/application';
@@ -188,6 +231,14 @@ function pressable(mounted: Mounted, label: string) {
 describe('native safe event admission', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    network.action.mockImplementation(async (name: string) => {
+      if (name === 'discord/admission:preview') return network.preview;
+      if (name === 'discord/admission:apply')
+        network.preview = { ...network.preview, status: 'pending' };
+      return { success: true };
+    });
+    network.preview = { status: 'disabled' };
+    network.link.mockResolvedValue({ error: null });
     network.settingsAvailable = true;
     network.ownHistory = [];
     network.discoverEvents = [];
@@ -206,6 +257,290 @@ describe('native safe event admission', () => {
       success: true,
       rsvpStatus: 'PENDING',
     });
+  });
+  async function preview() {
+    let mounted!: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(EventPreviewScreen));
+    });
+    return mounted;
+  }
+  function texts(mounted: Mounted) {
+    return mounted.root
+      .findAll(node => node.type === 'Text')
+      .flatMap(node => node.props.children);
+  }
+  async function press(mounted: Mounted, label: string) {
+    await act(async () => {
+      await (pressable(mounted, label).props.onPress as () => Promise<void>)();
+    });
+  }
+  it('links Discord from restricted Event access and rechecks on return', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    network.preview = {
+      status: 'unlinked',
+      guildName: 'Orchard',
+      guildIcon: 'https://example.com/icon.png',
+    };
+    const mounted = await preview();
+    expect(texts(mounted)).toContain('Orchard');
+    expect(texts(mounted)).not.toContain('Park picnic');
+    network.preview = eligible;
+    await press(mounted, 'Link Discord');
+    expect(network.link).toHaveBeenCalledWith({
+      provider: 'discord',
+      scopes: ['identify'],
+      callbackURL: '/callback?returnTo=%2Fevent%2Fevent-123%2Fpreview',
+    });
+    expect(texts(mounted)).toContain('Apple night');
+    expect(network.action).not.toHaveBeenCalledWith(
+      'discord/admission:join',
+      expect.anything()
+    );
+    await act(async () => mounted.unmount());
+  });
+  const eligible = {
+    status: 'eligible',
+    guildName: 'Orchard',
+    admissionMode: 'direct',
+    event: {
+      title: 'Apple night',
+      description: 'Bring apples',
+      imageUrl: 'https://example.com/apples.jpg',
+      chosenDateTime: null,
+      chosenEndDateTime: null,
+      timezone: 'America/New_York',
+      organizer: 'Taylor',
+      location: 'Secret street',
+      attendees: ['Hidden attendee'],
+    },
+  };
+  it('shows only preview details and joins with Pending RSVP on explicit confirmation', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    network.preview = eligible;
+    const mounted = await preview();
+    expect(texts(mounted)).toEqual(
+      expect.arrayContaining([
+        'Apple night',
+        'Bring apples',
+        'Taylor',
+        'Date not yet chosen',
+      ])
+    );
+    expect(texts(mounted).join(' ')).toContain('Pending RSVP');
+    expect(texts(mounted).join(' ')).not.toMatch(
+      /Secret street|Hidden attendee/
+    );
+    expect(network.action).not.toHaveBeenCalledWith(
+      'discord/admission:join',
+      expect.anything()
+    );
+    await press(mounted, 'Join Event through Discord');
+    expect(network.action).toHaveBeenCalledWith('discord/admission:join', {
+      eventId: 'event-123',
+    });
+    expect(network.replace).toHaveBeenCalledWith('/event/event-123');
+    await act(async () => mounted.unmount());
+  });
+  it('submits answers through Discord and keeps pending requests separate from membership', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    network.preview = {
+      ...eligible,
+      admissionMode: 'approval',
+      questions: [
+        {
+          id: 'fruit',
+          label: 'Favorite apple?',
+          required: true,
+          type: 'SHORT_ANSWER',
+        },
+      ],
+    };
+    const mounted = await preview();
+    expect(pressable(mounted, 'Join Event through Discord')).toBeUndefined();
+    const input = mounted.root.findAll(
+      node =>
+        node.type === 'TextInput' &&
+        node.props.accessibilityLabel === 'Favorite apple?'
+    )[0];
+    await act(async () => {
+      (input.props.onChangeText as (value: string) => void)('Gala');
+    });
+    await press(mounted, 'Apply through Discord');
+    expect(network.action).toHaveBeenCalledWith('discord/admission:apply', {
+      eventId: 'event-123',
+      answers: { fruit: 'Gala' },
+    });
+    expect(texts(mounted)).toContain('Application pending review.');
+    expect(pressable(mounted, 'Apply through Discord')).toBeUndefined();
+    await press(mounted, 'My application history');
+    expect(network.push).toHaveBeenCalledWith('/event/event-123/application');
+    expect(network.replace).not.toHaveBeenCalled();
+    await act(async () => mounted.unmount());
+  });
+  it.each(['MODERATOR', 'ATTENDEE'])(
+    'limits membership sources for a %s viewing attendees',
+    async role => {
+      network.role = role;
+      let mounted!: Mounted;
+      await act(async () => {
+        mounted = renderer.create(screen(AttendeesScreen));
+      });
+      const list = mounted.root.findAll(node => node.type === 'FlatList')[0]
+        .props;
+      const render = list.renderItem as (args: { item: unknown }) => ReactNode;
+      let row!: Mounted;
+      await act(async () => {
+        row = renderer.create(render({ item: (list.data as unknown[])[0] }));
+      });
+      expect(texts(row)).toContain('Jordan');
+      expect(texts(row).includes('Discord · Orchard')).toBe(
+        role === 'MODERATOR'
+      );
+      expect(
+        network.watches.mock.calls.some(
+          ([name]) => name === 'discord/admission:sources'
+        )
+      ).toBe(role === 'MODERATOR');
+      await act(async () => {
+        row.unmount();
+        mounted.unmount();
+      });
+    }
+  );
+  it('retains the limited preview and history while approval is pending without offering another submission', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    network.preview = {
+      ...eligible,
+      status: 'pending',
+      admissionMode: 'approval',
+    };
+    const mounted = await preview();
+    expect(texts(mounted)).toContain('Apple night');
+    expect(texts(mounted)).toContain('Application pending review.');
+    expect(pressable(mounted, 'Apply through Discord')).toBeUndefined();
+    expect(pressable(mounted, 'My application history')).toBeDefined();
+    await act(async () => mounted.unmount());
+  });
+  it('keeps prior application decisions reachable after Discord admission closes', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    const mounted = await preview();
+    await press(mounted, 'My application history');
+    expect(network.push).toHaveBeenCalledWith('/event/event-123/application');
+    await act(async () => mounted.unmount());
+  });
+  it('allows a reviewer to retry verification without treating a service failure as rejection', async () => {
+    network.canReview = true;
+    network.reviewPage = [
+      {
+        _id: 'application-1',
+        applicant: { name: 'Jordan' },
+        status: 'PENDING',
+        questions: [],
+        answers: {},
+        decisions: [],
+      },
+    ];
+    network.action.mockRejectedValueOnce(
+      Object.assign(new Error('[CONVEX A] internal trace'), {
+        data: 'Discord verification is unavailable. Please try again.',
+      })
+    );
+    let mounted!: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(ApplicationsScreen));
+    });
+    await press(mounted, 'Approve Jordan');
+    expect(texts(mounted)).toContain(
+      'Discord verification is unavailable. Please try again.'
+    );
+    expect(network.mutation).not.toHaveBeenCalled();
+    await press(mounted, 'Approve Jordan');
+    expect(texts(mounted)).toContain('Applicant admitted with a Pending RSVP.');
+    await act(async () => mounted.unmount());
+  });
+  it('keeps independent admission available during a Discord outage and retries verification', async () => {
+    network.preview = { status: 'unavailable', guildName: 'Orchard' };
+    const mounted = await preview();
+    expect(texts(mounted)).toContain('Riverside park');
+    expect(texts(mounted)).toContain(
+      'Discord verification is unavailable. Please try again.'
+    );
+    expect(pressable(mounted, 'Join Event through Discord')).toBeUndefined();
+    await press(mounted, 'Retry Discord verification');
+    expect(network.action).toHaveBeenCalledTimes(2);
+    await press(mounted, 'Join Park picnic');
+    expect(network.mutation).toHaveBeenCalledWith(
+      'events/mutations:joinDiscoverableEvent',
+      { eventId: 'event-123' }
+    );
+    expect(network.action).not.toHaveBeenCalledWith(
+      'discord/admission:join',
+      expect.anything()
+    );
+    await act(async () => mounted.unmount());
+  });
+  it('offers account recovery without exposing roles or Event details after a failed screening', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    network.preview = {
+      ...eligible,
+      status: 'ineligible',
+      roles: ['Top secret'],
+    };
+    const mounted = await preview();
+    expect(texts(mounted).join(' ')).not.toMatch(
+      /Apple night|Top secret|Secret street/
+    );
+    expect(texts(mounted).join(' ')).toContain('screening');
+    network.link.mockResolvedValueOnce({
+      error: { message: 'Raw provider error' },
+    });
+    await press(mounted, 'Link Discord');
+    expect(texts(mounted)).toContain(
+      'Could not link Discord. Check your account and try again.'
+    );
+    expect(network.action).toHaveBeenCalledOnce();
+    await act(async () => mounted.unmount());
+  });
+  it('presents Discord as a separate path for invitation-only logistics', async () => {
+    network.entryAction = 'INVITATION_ONLY';
+    network.admissionPolicy = 'INVITATION_ONLY';
+    network.preview = eligible;
+    const mounted = await preview();
+    expect(texts(mounted)).not.toContain(
+      'An invitation is required to join this event.'
+    );
+    expect(pressable(mounted, 'Join Event through Discord')).toBeDefined();
+    await act(async () => mounted.unmount());
+  });
+  it('hides stale access after a failed join and restores the current outcome on retry', async () => {
+    network.queryError = new Error('FORBIDDEN');
+    network.preview = eligible;
+    const mounted = await preview();
+    network.action.mockRejectedValueOnce(new Error('provider details'));
+    await press(mounted, 'Join Event through Discord');
+    expect(network.replace).not.toHaveBeenCalled();
+    expect(texts(mounted)).not.toContain('Apple night');
+    expect(texts(mounted)).toContain(
+      'Could not join. Check Discord access and try again.'
+    );
+    expect(texts(mounted)).not.toContain(
+      'Discord verification is unavailable. Please try again.'
+    );
+    network.preview = { status: 'ineligible', guildName: 'Orchard' };
+    await press(mounted, 'Retry Discord verification');
+    expect(pressable(mounted, 'Link Discord')).toBeDefined();
+    expect(pressable(mounted, 'Join Event through Discord')).toBeUndefined();
+    await act(async () => mounted.unmount());
+  });
+  it('opens safe preview for a nonmember following an ordinary Event link', async () => {
+    network.pathname = '/event/event-123';
+    let mounted: Mounted;
+    await act(async () => {
+      mounted = renderer.create(screen(EventLayout));
+    });
+    expect(network.replace).toHaveBeenCalledWith('/event/event-123/preview');
+    await act(async () => mounted!.unmount());
   });
   it('opens the private application route from safe logistics without joining', async () => {
     network.entryAction = 'APPLY';
@@ -325,6 +660,9 @@ describe('native safe event admission', () => {
     expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
       'eventApplications/queries:list'
     );
+    expect(network.watches.mock.calls.map(([name]) => name)).not.toContain(
+      'discord/admission:sources'
+    );
     expect(pressable(mounted!, 'Next review page')).toBeUndefined();
     await act(async () => mounted!.unmount());
   });
@@ -356,6 +694,7 @@ describe('native safe event admission', () => {
     await act(async () => {
       mounted = renderer.create(screen(ApplicationsScreen));
     });
+    expect(texts(mounted!)).toContain('Discord · Orchard');
     const reason = mounted!.root.findAll(
       node =>
         node.type === 'TextInput' &&
@@ -370,14 +709,10 @@ describe('native safe event admission', () => {
           .onPress as () => Promise<void>
       )();
     });
-    expect(network.mutation).toHaveBeenCalledWith(
-      'eventApplications/mutations:decide',
-      {
-        applicationId: 'application-1',
-        decision: 'APPROVED',
-        reason: 'Welcome',
-      }
-    );
+    expect(network.action).toHaveBeenCalledWith('discord/admission:approve', {
+      applicationId: 'application-1',
+      reason: 'Welcome',
+    });
     await act(async () => {
       (pressable(mounted!, 'Next review page').props.onPress as () => void)();
     });
@@ -481,7 +816,7 @@ describe('native safe event admission', () => {
         decisions: [],
       },
     ];
-    network.mutation.mockRejectedValue(
+    network.action.mockRejectedValue(
       new Error('Applicant is no longer eligible')
     );
     let mounted: Mounted;
@@ -1117,7 +1452,7 @@ describe('native safe event admission', () => {
     await act(async () => mounted!.unmount());
     report.mockRestore();
   });
-  it('permits a stale approval retry only through the Event decision mutation and removes controls on authority loss', async () => {
+  it('permits a stale approval retry only through fresh verification and removes controls on authority loss', async () => {
     network.canReview = true;
     network.reviewPage = [
       {
@@ -1129,7 +1464,7 @@ describe('native safe event admission', () => {
         decisions: [],
       },
     ];
-    network.mutation.mockRejectedValueOnce(
+    network.action.mockRejectedValueOnce(
       new Error('Applicant no longer has a qualifying audience')
     );
     let mounted: Mounted;
@@ -1155,8 +1490,8 @@ describe('native safe event admission', () => {
       )();
     });
     expect(
-      network.mutation.mock.calls.every(
-        ([name]) => name === 'eventApplications/mutations:decide'
+      network.action.mock.calls.every(
+        ([name]) => name === 'discord/admission:approve'
       )
     ).toBe(true);
     await act(async () => {
