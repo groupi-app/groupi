@@ -1191,6 +1191,60 @@
                   },
                   "guildName": {
                     "type": "string"
+                  },
+                  "guildIcon": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "nullable": true
+                      }
+                    ]
+                  },
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "admissionMode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "direct"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "approval"
+                        ]
+                      }
+                    ]
+                  },
+                  "publicationMode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "limited"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full"
+                        ]
+                      }
+                    ]
+                  },
+                  "admissionEnabled": {
+                    "type": "boolean"
+                  },
+                  "confirmExpansion": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2136,6 +2190,60 @@
                   },
                   "guildName": {
                     "type": "string"
+                  },
+                  "guildIcon": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "nullable": true
+                      }
+                    ]
+                  },
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "admissionMode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "direct"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "approval"
+                        ]
+                      }
+                    ]
+                  },
+                  "publicationMode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "limited"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full"
+                        ]
+                      }
+                    ]
+                  },
+                  "admissionEnabled": {
+                    "type": "boolean"
+                  },
+                  "confirmExpansion": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3073,6 +3181,60 @@
                   },
                   "guildName": {
                     "type": "string"
+                  },
+                  "guildIcon": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "nullable": true
+                      }
+                    ]
+                  },
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "admissionMode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "direct"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "approval"
+                        ]
+                      }
+                    ]
+                  },
+                  "publicationMode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "limited"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full"
+                        ]
+                      }
+                    ]
+                  },
+                  "admissionEnabled": {
+                    "type": "boolean"
+                  },
+                  "confirmExpansion": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
