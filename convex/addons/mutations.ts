@@ -11,7 +11,10 @@ import { dispatchSingleAddonLifecycle } from './lifecycle';
 import { createTrustedAddonContext } from './context';
 import type { AutomationAction } from './automations/types';
 import { ADDON_TYPES } from './types';
-import { requireDiscordGuildAuthorization } from '../discord/authorization';
+import {
+  prepareDiscordConfig,
+  requireDiscordGuildAuthorization,
+} from '../discord/authorization';
 
 /** Max size for addon config/data payloads (64KB stringified) */
 const MAX_DATA_SIZE = 64 * 1024;
@@ -104,6 +107,7 @@ export const enableAddon = mutation({
     // Validate config size
     validateDataSize(config);
     await requireDiscordGuildAuthorization(ctx, person._id, addonType, config);
+    config = await prepareDiscordConfig(ctx, eventId, addonType, config);
 
     return enableAddonConfiguration(ctx, eventId, addonType, config);
   },
@@ -149,8 +153,11 @@ export async function enableAddonConfiguration(
     ctx,
     eventId,
     addonType,
-    'onEnabled',
-    config
+    existing?.enabled && addonType === 'discord'
+      ? 'onConfigUpdated'
+      : 'onEnabled',
+    config,
+    existing?.config
   );
 
   return { success: true };
@@ -226,6 +233,7 @@ export const updateAddonConfig = mutation({
     // Validate config size
     validateDataSize(config);
     await requireDiscordGuildAuthorization(ctx, person._id, addonType, config);
+    config = await prepareDiscordConfig(ctx, eventId, addonType, config);
 
     const existing = await ctx.db
       .query('eventAddonConfigs')
@@ -311,7 +319,10 @@ export const replaceBuiltInAddonConfigs = mutation({
         addon.addonType,
         addon.config
       );
-      desiredConfigs.set(addon.addonType, addon.config);
+      desiredConfigs.set(
+        addon.addonType,
+        await prepareDiscordConfig(ctx, eventId, addon.addonType, addon.config)
+      );
     }
 
     const existingConfigs = await ctx.db

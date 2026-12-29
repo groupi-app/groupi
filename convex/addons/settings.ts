@@ -5,7 +5,10 @@ import { addonConfig } from './contracts';
 import { requireWriteRole } from '../events/writes';
 import { getAddonHandler } from './registry';
 import { dispatchSingleAddonLifecycle } from './lifecycle';
-import { requireDiscordGuildAuthorization } from '../discord/authorization';
+import {
+  prepareDiscordConfig,
+  requireDiscordGuildAuthorization,
+} from '../discord/authorization';
 import { ADDON_TYPES } from './types';
 function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -82,6 +85,13 @@ export async function saveSettingsAddons(
         q.eq('eventId', eventId).eq('addonType', change.addonType)
       )
       .first();
+    if (change.enabled)
+      change.config = await prepareDiscordConfig(
+        ctx,
+        eventId,
+        change.addonType,
+        change.config
+      );
     const changed = !same(row?.config, change.config);
     if (
       row?.enabled &&

@@ -179,6 +179,12 @@ export async function acceptEventInviteForPerson(
     rsvpStatus: 'PENDING',
     updatedAt: Date.now(),
   });
+  await ctx.db.insert('eventAdmissionSources', {
+    eventId: invite.eventId,
+    target: membershipId,
+    label: 'Direct invitation',
+    discord: false,
+  });
   await ctx.db.patch(invite.eventId, {
     memberCount: countBeforeInsert + 1,
   });

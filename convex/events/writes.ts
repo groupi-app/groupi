@@ -16,7 +16,10 @@ import {
   dispatchAddonLifecycle,
   dispatchSingleAddonLifecycle,
 } from '../addons/lifecycle';
-import { requireDiscordGuildAuthorization } from '../discord/authorization';
+import {
+  prepareDiscordConfig,
+  requireDiscordGuildAuthorization,
+} from '../discord/authorization';
 
 function eventValidationError(message: string) {
   return new ConvexError({ code: 'VALIDATION_ERROR', message });
@@ -378,11 +381,17 @@ export async function createEventForPerson(
       addon.config
     );
 
+    const config = await prepareDiscordConfig(
+      ctx,
+      eventId,
+      addon.addonType,
+      AddonConfigSchema.parse(addon.config)
+    );
     await ctx.db.insert('eventAddonConfigs', {
       eventId,
       addonType: addon.addonType,
       enabled: true,
-      config: AddonConfigSchema.parse(addon.config),
+      config,
       createdAt: now,
       updatedAt: now,
     });
@@ -392,7 +401,7 @@ export async function createEventForPerson(
       eventId,
       addon.addonType,
       'onEnabled',
-      addon.config
+      config
     );
   }
 

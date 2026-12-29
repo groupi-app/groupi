@@ -1,4 +1,6 @@
-import type { Id } from '../_generated/dataModel';
+import { expandsDiscordEventAccess } from '../../packages/shared/src/utils/discordEventSettings';
+import { ConvexError } from 'convex/values';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 
 const AUTHORIZATION_MAX_AGE_MS = 15 * 60 * 1000;
@@ -64,4 +66,39 @@ export async function requireDiscordGuildAuthorization(
       'Discord server authorization expired or missing. Refresh the Discord server list and try again.'
     );
   }
+}
+
+/** Every write path merges fields omitted by pre-admission clients. Never persist a confirmation. */
+export async function prepareDiscordConfig(
+  ctx: QueryCtx,
+  eventId: Id<'events'>,
+  addonType: string,
+  config: Doc<'eventAddonConfigs'>['config']
+) {
+  if (addonType !== 'discord' || !('guildId' in config)) return config;
+  const current = await ctx.db
+    .query('eventAddonConfigs')
+    .withIndex('by_event_addon', q =>
+      q.eq('eventId', eventId).eq('addonType', 'discord')
+    )
+    .unique();
+  const old =
+    current && 'guildId' in current.config ? current.config : undefined;
+  const switched = old && old.guildId !== config.guildId;
+  const next = { ...old, ...config };
+  delete next.confirmExpansion;
+  if (switched) {
+    if (old.roleIds || config.roleIds) next.roleIds = [];
+    if (!config.guildIcon) delete next.guildIcon;
+  }
+  if (
+    old &&
+    expandsDiscordEventAccess(current?.enabled ? old : undefined, next) &&
+    !config.confirmExpansion
+  ) {
+    throw new ConvexError(
+      'Confirm who will gain access before expanding Discord admission.'
+    );
+  }
+  return next;
 }

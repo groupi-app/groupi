@@ -1,3 +1,4 @@
+import { removeAdmissionSource } from '../eventApplications/cleanup';
 import { nextParticipationRevision } from '../events/participationRevision';
 import {
   requireNoEventExclusion,
@@ -168,6 +169,7 @@ export async function removeMemberForPerson(
     ? await getOrComputeMemberCount(ctx, membership.eventId, event)
     : 0;
 
+  await removeAdmissionSource(ctx, membershipId);
   await ctx.db.delete(membershipId);
 
   if (event) {
@@ -246,6 +248,7 @@ export async function leaveEventForPerson(
     ? await getOrComputeMemberCount(ctx, eventId, eventDoc)
     : 0;
 
+  await removeAdmissionSource(ctx, membership._id);
   await ctx.db.delete(membership._id);
 
   if (eventDoc) {
@@ -398,7 +401,8 @@ export async function canDiscoverEventForPerson(
 export async function admitAttendeeForPerson(
   ctx: MutationCtx,
   personId: Id<'persons'>,
-  eventId: Id<'events'>
+  eventId: Id<'events'>,
+  discordLabel?: string
 ) {
   await requireNoEventExclusion(ctx, eventId, personId);
   const existing = await ctx.db
@@ -424,6 +428,15 @@ export async function admitAttendeeForPerson(
     role: 'ATTENDEE',
     rsvpStatus: 'PENDING',
     updatedAt: now,
+  });
+  const group = discordLabel
+    ? null
+    : (await eventDiscoveryReasons(ctx, event, personId)).groups[0];
+  await ctx.db.insert('eventAdmissionSources', {
+    eventId,
+    target: membershipId,
+    label: discordLabel ?? (group ? 'Group · ' + group.name : 'Event audience'),
+    discord: !!discordLabel,
   });
   await ctx.db.patch(eventId, {
     memberCount: countBeforeInsert + 1,

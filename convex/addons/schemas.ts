@@ -3,7 +3,22 @@ import { TemplateSchema, AddonDataSchema } from '../addonTemplates/definition';
 export { AddonDataSchema };
 export const AddonConfigSchema = z.union([
   z.object({ reminderOffset: z.string() }).strict(),
-  z.object({ guildId: z.string(), guildName: z.string() }).strict(),
+  z
+    .object({
+      guildId: z.string(),
+      guildName: z.string(),
+      guildIcon: z.union([z.string(), z.null()]).optional(),
+      roleIds: z.array(z.string()).optional(),
+      admissionMode: z
+        .union([z.literal('direct'), z.literal('approval')])
+        .optional(),
+      publicationMode: z
+        .union([z.literal('limited'), z.literal('full')])
+        .optional(),
+      admissionEnabled: z.boolean().optional(),
+      confirmExpansion: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       items: z.array(

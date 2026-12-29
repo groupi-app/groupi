@@ -1,3 +1,4 @@
+import type { TrustedAddonContext } from '../context';
 import { defineAddonHandler } from '../define';
 import { ADDON_TYPES } from '../types';
 
@@ -17,8 +18,51 @@ function isValidDiscordConfig(config: unknown): config is DiscordConfig {
     typeof c.guildId === 'string' &&
     c.guildId.length > 0 &&
     typeof c.guildName === 'string' &&
-    c.guildName.length > 0
+    c.guildName.trim().length > 0 &&
+    (c.roleIds === undefined ||
+      (Array.isArray(c.roleIds) &&
+        c.roleIds.length <= 250 &&
+        c.roleIds.every(
+          id =>
+            typeof id === 'string' && /^\d{1,20}$/.test(id) && id !== c.guildId
+        ) &&
+        new Set(c.roleIds).size === c.roleIds.length)) &&
+    (c.admissionEnabled === undefined ||
+      typeof c.admissionEnabled === 'boolean') &&
+    (c.admissionMode === undefined ||
+      c.admissionMode === 'direct' ||
+      c.admissionMode === 'approval') &&
+    (c.publicationMode === undefined ||
+      c.publicationMode === 'limited' ||
+      c.publicationMode === 'full')
   );
+}
+
+async function eligibilityChanged(ctx: TrustedAddonContext) {
+  const { rawCtx, eventId } = ctx;
+  const row = await rawCtx.db
+    .query('eventAddonConfigs')
+    .withIndex('by_event_addon', q =>
+      q.eq('eventId', eventId).eq('addonType', 'discord')
+    )
+    .unique();
+  if (!row) return;
+  await rawCtx.db.patch(row._id, {
+    discordRevision: (row.discordRevision ?? 0) + 1,
+    discordSuspension: undefined,
+  });
+  const pending = await rawCtx.db
+    .query('eventApplications')
+    .withIndex('by_event_status', q =>
+      q.eq('eventId', eventId).eq('status', 'PENDING')
+    )
+    .first();
+  if (pending)
+    await rawCtx.scheduler.runAfter(
+      0,
+      internalApi.discord.admission.queueReviews,
+      { eventId, cursor: null }
+    );
 }
 
 export const discordHandler = defineAddonHandler({
@@ -30,6 +74,7 @@ export const discordHandler = defineAddonHandler({
   onEnabled: async (ctx, config) => {
     if (!isValidDiscordConfig(config)) return;
 
+    await eligibilityChanged(ctx);
     // Only create Discord event if a date is already chosen
     const event = await ctx.getEvent();
     if (!event?.chosenDateTime) return;
@@ -42,6 +87,7 @@ export const discordHandler = defineAddonHandler({
   },
 
   onDisabled: async ctx => {
+    await eligibilityChanged(ctx);
     const discordData = await ctx.getAddonDataByKey('discord-event');
     if (discordData) {
       const data = discordData.data as {
@@ -64,6 +110,7 @@ export const discordHandler = defineAddonHandler({
     if (!isValidDiscordConfig(oldConfig) || !isValidDiscordConfig(newConfig))
       return;
 
+    await eligibilityChanged(ctx);
     // If guild changed, delete old event and create new one
     if (oldConfig.guildId !== newConfig.guildId) {
       const discordData = await ctx.getAddonDataByKey('discord-event');
@@ -82,16 +129,15 @@ export const discordHandler = defineAddonHandler({
           }
         );
       }
-
-      // Create in new guild if date is set
-      const event = await ctx.getEvent();
-      if (event?.chosenDateTime) {
-        await ctx.rawCtx.scheduler.runAfter(
-          0,
-          internalApi.discord.actions.createDiscordEvent,
-          { guildId: newConfig.guildId, eventId: ctx.eventId }
-        );
-      }
+    }
+    // Reconcile publication privacy changes even when the server is unchanged.
+    const event = await ctx.getEvent();
+    if (event?.chosenDateTime) {
+      await ctx.rawCtx.scheduler.runAfter(
+        0,
+        internalApi.discord.actions.createDiscordEvent,
+        { guildId: newConfig.guildId, eventId: ctx.eventId }
+      );
     }
   },
 
