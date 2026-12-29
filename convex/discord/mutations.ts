@@ -1,6 +1,18 @@
-import { internalMutation } from '../_generated/server';
+import {
+  internalMutation,
+  mutation,
+  type MutationCtx,
+  type QueryCtx,
+} from '../_generated/server';
 import { v } from 'convex/values';
-import { requireAuth } from '../auth';
+import {
+  buildDiscordPublication,
+  type DiscordPublicationConfig,
+} from '@groupi/shared/utils';
+import type { Id } from '../_generated/dataModel';
+import { createNotification } from '../lib/notifications';
+import { internal } from '../_generated/api';
+import { requireAuth, requireEventRole } from '../auth';
 
 /**
  * Replace the caller's short-lived guild authorization records after a fresh
@@ -43,142 +55,245 @@ export const replaceGuildAuthorizations = internalMutation({
   },
 });
 
-/**
- * Store the Discord event ID in addonData for an event.
- * Called by Discord actions after creating/updating a Discord event.
- */
-export const storeDiscordEventId = internalMutation({
+type EventId = Id<'events'>;
+type Target = { guildId: string; discordEventId: string; syncedAt: number };
+type Config = DiscordPublicationConfig & { guildId: string; guildName: string };
+
+export async function readSync(ctx: QueryCtx, eventId: EventId) {
+  const read = (key: string) =>
+    ctx.db
+      .query('addonData')
+      .withIndex('by_event_addon_key', q =>
+        q.eq('eventId', eventId).eq('addonType', 'discord').eq('key', key)
+      )
+      .first();
+  const [event, addon, entry, error, lease] = await Promise.all([
+    ctx.db.get(eventId),
+    ctx.db
+      .query('eventAddonConfigs')
+      .withIndex('by_event_addon', q =>
+        q.eq('eventId', eventId).eq('addonType', 'discord')
+      )
+      .first(),
+    read('discord-event'),
+    read('discord-error'),
+    read('discord-sync'),
+  ]);
+  const config = addon?.enabled ? (addon.config as Config) : null;
+  const target = entry?.data as Target | undefined;
+  const failure = error?.data as
+    | { error: string; retrying?: boolean; uncertainGuildId?: string }
+    | undefined;
+  return { event, config, entry, target, error, failure, lease };
+}
+
+function publication({ event, config }: Awaited<ReturnType<typeof readSync>>) {
+  if (!event?.chosenDateTime || !config) return null;
+  const eventUrl = `${(process.env.SITE_URL || 'https://groupi.gg').replace(/\/$/, '')}/event/${event._id}`;
+  return {
+    guildId: config.guildId,
+    ...buildDiscordPublication({ ...event, eventUrl }, config),
+  };
+}
+
+const syncArgs = {
+  deletion: v.optional(
+    v.object({
+      guildId: v.string(),
+      discordEventId: v.string(),
+      organizerId: v.optional(v.id('persons')),
+    })
+  ),
+  eventId: v.id('events'),
+  attempt: v.optional(v.number()),
+  retryId: v.optional(v.id('addonData')),
+};
+
+async function enqueue(
+  ctx: MutationCtx,
+  eventId: EventId,
+  guildId: string,
+  attempt = 0,
+  retryId?: Id<'addonData'>
+) {
+  await ctx.scheduler.runAfter(
+    attempt ? 5000 * 4 ** (attempt - 1) : 0,
+    internal.discord.actions.createDiscordEvent,
+    { eventId, guildId, attempt, retryId }
+  );
+}
+
+// Serialize HTTP work per Event. A queued operation is a wake-up, never
+// permission to publish the config or date captured by an older edit.
+export const beginSync = internalMutation({
+  args: syncArgs,
+  handler: async (ctx, { eventId, retryId, deletion }) => {
+    const state = await readSync(ctx, eventId);
+    if (!state.event)
+      return deletion
+        ? {
+            leaseId: null,
+            desired: null,
+            target: deletion,
+            organizerId: deletion.organizerId,
+            uncertainGuildId: undefined,
+          }
+        : null;
+    if (retryId && state.error?._id !== retryId) return null;
+    if (state.lease) {
+      if (state.lease.createdAt > Date.now() - 120000) return null;
+      await ctx.db.delete(state.lease._id);
+    }
+    const desired = publication(state);
+    const target = state.target;
+    const uncertainGuildId = state.failure?.uncertainGuildId;
+    if (!desired && !target && !uncertainGuildId) {
+      if (state.error) await ctx.db.delete(state.error._id);
+      return null;
+    }
+    const now = Date.now();
+    const leaseId = await ctx.db.insert('addonData', {
+      eventId,
+      addonType: 'discord',
+      key: 'discord-sync',
+      data: {},
+      createdBy: state.event.creatorId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return {
+      leaseId,
+      desired,
+      target: target ?? null,
+      uncertainGuildId,
+      organizerId: state.event.creatorId,
+    };
+  },
+});
+
+export const finishSync = internalMutation({
   args: {
     eventId: v.id('events'),
-    discordEventId: v.string(),
+    leaseId: v.union(v.id('addonData'), v.null()),
+    organizerId: v.optional(v.id('persons')),
+    attempt: v.number(),
+    snapshot: v.string(),
     guildId: v.string(),
+    discordEventId: v.optional(v.string()),
+    uncertain: v.boolean(),
+    error: v.optional(v.string()),
   },
-  handler: async (ctx, { eventId, discordEventId, guildId }) => {
-    const existing = await ctx.db
-      .query('addonData')
-      .withIndex('by_event_addon_key', q =>
-        q
-          .eq('eventId', eventId)
-          .eq('addonType', 'discord')
-          .eq('key', 'discord-event')
-      )
-      .first();
-
-    const now = Date.now();
-    const data = { discordEventId, guildId, syncedAt: now };
-
-    if (existing) {
-      await ctx.db.patch(existing._id, { data, updatedAt: now });
-    } else {
-      // Use a system-level creator ID since this is called from internal actions
-      // Find the event creator to use as the createdBy
-      const event = await ctx.db.get(eventId);
-      const creatorId = event?.creatorId;
-
-      if (!creatorId) return;
-
-      await ctx.db.insert('addonData', {
-        eventId,
-        addonType: 'discord',
-        key: 'discord-event',
-        data,
-        createdBy: creatorId,
-        createdAt: now,
-        updatedAt: now,
-      });
+  handler: async (
+    ctx,
+    {
+      eventId,
+      leaseId,
+      organizerId,
+      attempt,
+      snapshot,
+      guildId,
+      discordEventId,
+      error,
+      uncertain,
     }
-  },
-});
-
-/**
- * Store an error from a failed Discord API call.
- * Allows the frontend to display the failure instead of showing "Syncing..." forever.
- */
-export const storeDiscordError = internalMutation({
-  args: {
-    eventId: v.id('events'),
-    error: v.string(),
-  },
-  handler: async (ctx, { eventId, error }) => {
-    const existing = await ctx.db
-      .query('addonData')
-      .withIndex('by_event_addon_key', q =>
-        q
-          .eq('eventId', eventId)
-          .eq('addonType', 'discord')
-          .eq('key', 'discord-error')
-      )
-      .first();
-
+  ) => {
+    const state = await readSync(ctx, eventId);
+    // Event teardown removes add-on data. The scheduled deletion carries
+    // the last known remote ID until Discord acknowledges removal.
+    if (!state.event) {
+      if (!discordEventId) return;
+      if (attempt < 3) {
+        await ctx.scheduler.runAfter(
+          5000 * 4 ** attempt,
+          internal.discord.actions.deleteDiscordEvent,
+          {
+            eventId,
+            guildId,
+            discordEventId,
+            organizerId,
+            attempt: attempt + 1,
+          }
+        );
+      } else if (organizerId && (await ctx.db.get(organizerId))) {
+        await ctx.db.insert('notifications', {
+          personId: organizerId,
+          read: false,
+          updatedAt: Date.now(),
+          type: 'ADDON_AUTOMATION',
+          discordSyncError: `A deleted Event may still be visible on Discord. Remove it manually at https://discord.com/events/${guildId}/${discordEventId}`,
+        });
+      }
+      return;
+    }
+    if (state.lease?._id !== leaseId) return;
+    await ctx.db.delete(leaseId);
+    if (state.error) await ctx.db.delete(state.error._id);
     const now = Date.now();
-    const data = { error, occurredAt: now };
-
-    if (existing) {
-      await ctx.db.patch(existing._id, { data, updatedAt: now });
-    } else {
-      const event = await ctx.db.get(eventId);
-      const creatorId = event?.creatorId;
-      if (!creatorId) return;
-
-      await ctx.db.insert('addonData', {
-        eventId,
-        addonType: 'discord',
+    const base = {
+      eventId,
+      addonType: 'discord',
+      createdBy: state.event.creatorId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const desired = publication(state);
+    const changed =
+      JSON.stringify(desired, Object.keys(desired ?? {}).sort()) !== snapshot;
+    if (error) {
+      const retrying = attempt < 3;
+      const id = await ctx.db.insert('addonData', {
+        ...base,
         key: 'discord-error',
-        data,
-        createdBy: creatorId,
-        createdAt: now,
-        updatedAt: now,
+        data: {
+          error,
+          retrying,
+          guildId,
+          occurredAt: now,
+          ...(uncertain && { uncertainGuildId: guildId }),
+        },
       });
+      if (retrying) await enqueue(ctx, eventId, guildId, attempt + 1, id);
+      else {
+        const notificationId = await createNotification(ctx, {
+          personId: state.event.creatorId,
+          eventId,
+          type: 'ADDON_AUTOMATION',
+        });
+        if (notificationId)
+          await ctx.db.patch(notificationId, { discordSyncError: error });
+      }
+      return;
     }
+    if (state.entry) await ctx.db.delete(state.entry._id);
+    if (discordEventId)
+      await ctx.db.insert('addonData', {
+        ...base,
+        key: 'discord-event',
+        data: { guildId, discordEventId, syncedAt: now },
+      });
+    if (
+      changed ||
+      (state.failure?.uncertainGuildId && discordEventId) ||
+      (!discordEventId && desired)
+    )
+      await enqueue(
+        ctx,
+        eventId,
+        desired?.guildId ?? guildId,
+        state.failure?.uncertainGuildId && !discordEventId ? attempt : 0
+      );
   },
 });
 
-/**
- * Clear any stored Discord error.
- * Called when a Discord operation succeeds.
- */
-export const clearDiscordError = internalMutation({
-  args: {
-    eventId: v.id('events'),
-  },
+export const retryDiscordSync = mutation({
+  args: { eventId: v.id('events') },
+  returns: v.null(),
   handler: async (ctx, { eventId }) => {
-    const existing = await ctx.db
-      .query('addonData')
-      .withIndex('by_event_addon_key', q =>
-        q
-          .eq('eventId', eventId)
-          .eq('addonType', 'discord')
-          .eq('key', 'discord-error')
-      )
-      .first();
-
-    if (existing) {
-      await ctx.db.delete(existing._id);
-    }
-  },
-});
-
-/**
- * Clear the stored Discord event ID from addonData.
- * Called by Discord actions after deleting a Discord event.
- */
-export const clearDiscordEventId = internalMutation({
-  args: {
-    eventId: v.id('events'),
-  },
-  handler: async (ctx, { eventId }) => {
-    const existing = await ctx.db
-      .query('addonData')
-      .withIndex('by_event_addon_key', q =>
-        q
-          .eq('eventId', eventId)
-          .eq('addonType', 'discord')
-          .eq('key', 'discord-event')
-      )
-      .first();
-
-    if (existing) {
-      await ctx.db.delete(existing._id);
-    }
+    await requireEventRole(ctx, eventId, 'MODERATOR');
+    const { config, target, error, failure } = await readSync(ctx, eventId);
+    const guildId =
+      target?.guildId ?? failure?.uncertainGuildId ?? config?.guildId;
+    if (guildId && error) await enqueue(ctx, eventId, guildId, 0, error._id);
+    return null;
   },
 });
