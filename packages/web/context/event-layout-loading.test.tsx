@@ -1,3 +1,4 @@
+import { getFunctionName, type FunctionReference } from 'convex/server';
 import { Component, Suspense, type ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import EventError from '@/app/(event)/event/[eventId]/error';
@@ -8,6 +9,12 @@ import EventRouteLayout from '@/app/(event)/layout';
 import { AuthenticatedLayout } from '@/components/auth/AuthenticatedLayout';
 
 const fixture = vi.hoisted(() => ({
+  preview: { status: 'disabled' } as Record<string, unknown> | null,
+  linkSocial: vi.fn(),
+  refresh: vi.fn(),
+  join: vi.fn(),
+  apply: vi.fn(),
+  enrolled: false,
   loading: true,
   queryFailure: false,
   reset: vi.fn(),
@@ -49,12 +56,32 @@ vi.mock('@/features/addons/gating', () => ({
   EventAddonGate: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@/lib/auth-client', () => ({
+  authClient: { linkSocial: fixture.linkSocial },
   useSession: () => ({
     isPending: fixture.authPending,
     data: fixture.authenticated ? { user: { id: 'fixture-user' } } : null,
   }),
 }));
+vi.unmock('@/convex/_generated/api');
 vi.mock('convex/react', () => ({
+  useQuery: (ref: FunctionReference<'query'>) =>
+    getFunctionName(ref) === 'users/queries:getCurrentUserData'
+      ? { user: { _id: 'viewer' } }
+      : {
+          userId: 'viewer',
+          events: fixture.enrolled ? [{ event: { _id: 'event-fixture' } }] : [],
+        },
+  useAction: (ref: FunctionReference<'action'>) => {
+    switch (getFunctionName(ref)) {
+      case 'discord/admission:preview':
+        return fixture.refresh;
+      case 'discord/admission:join':
+        return fixture.join;
+      case 'discord/admission:apply':
+        return fixture.apply;
+    }
+    throw Error('Unexpected action');
+  },
   useConvexAuth: () => ({
     isLoading: fixture.convexPending,
     isAuthenticated: fixture.authenticated,
@@ -85,6 +112,9 @@ class EventErrorBoundary extends Component<
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.preview = { status: 'member' };
+  fixture.refresh.mockImplementation(async () => fixture.preview);
+  fixture.enrolled = false;
   fixture.loading = true;
   fixture.queryFailure = false;
   fixture.missing = false;
@@ -157,6 +187,104 @@ describe('Event query and route boundaries', () => {
     expect(fixture.reset).toHaveBeenCalledOnce();
   });
 
+  it('links Discord from a restricted Event and returns to the same link', async () => {
+    fixture.loading = false;
+    fixture.missing = true;
+    fixture.preview = { status: 'unlinked', guildName: 'Neighbors' };
+    fixture.linkSocial.mockResolvedValue({ error: null });
+    await mountEventLayout();
+    expect(screen.getByText('Neighbors')).toBeVisible();
+    expect(screen.queryByText('Private event title')).toBeNull();
+    expect(fixture.push).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Link Discord' }));
+    expect(fixture.linkSocial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'discord',
+        callbackURL: '/event/event-fixture',
+      })
+    );
+  });
+
+  it('shows only the limited preview and enters the Event after explicit join', async () => {
+    fixture.loading = false;
+    fixture.preview = {
+      status: 'eligible',
+      admissionMode: 'direct',
+      event: {
+        title: 'Picnic',
+        description: 'Bring lunch',
+        organizer: 'Maya',
+        location: 'Secret address',
+      },
+    };
+    await mountEventLayout();
+    expect(screen.getByText('Picnic')).toBeVisible();
+    expect(screen.getByText('Bring lunch')).toBeVisible();
+    expect(screen.queryByText('Secret address')).toBeNull();
+    expect(screen.queryByText('Private event title')).toBeNull();
+    expect(fixture.join).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Join Event' }));
+    expect(fixture.join).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Private event title')).toBeVisible();
+  });
+  it('keeps answers after failed verification and shows pending review after retry', async () => {
+    fixture.preview = {
+      status: 'eligible',
+      admissionMode: 'approval',
+      event: { title: 'Picnic' },
+      questions: [
+        { id: 'why', type: 'SHORT_ANSWER', label: 'Why join?', required: true },
+      ],
+    };
+    fixture.apply.mockRejectedValueOnce(new Error('private details'));
+    await mountEventLayout();
+    expect(screen.queryByRole('button', { name: 'Join Event' })).toBeNull();
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Why join?' }),
+      'Friends'
+    );
+    const submit = screen.getByRole('button', { name: 'Request approval' });
+    await userEvent.click(submit);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/try again/i);
+    expect(screen.queryByText('private details')).toBeNull();
+    expect(screen.queryByText('Picnic')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('textbox', { name: 'Why join?' })).toHaveValue(
+      'Friends'
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Request approval' })
+    );
+    expect(fixture.apply).toHaveBeenLastCalledWith({
+      eventId: 'event-fixture',
+      answers: { why: 'Friends' },
+    });
+    expect(
+      await screen.findByText(/application pending review/i)
+    ).toBeVisible();
+    expect(fixture.join).not.toHaveBeenCalled();
+  });
+  it('rechecks unavailable verification without requiring a new link or blocking other paths', async () => {
+    fixture.preview = { status: 'unavailable', guildName: 'Neighbors' };
+    await mountEventLayout();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /temporarily unavailable/i
+    );
+    expect(screen.queryByRole('button', { name: 'Link Discord' })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Other ways to join' })
+    ).toHaveAttribute('href', '/event/event-fixture/preview');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(fixture.refresh).toHaveBeenCalledTimes(2);
+  });
+  it('opens existing memberships even when Discord admission is disabled', async () => {
+    fixture.preview = { status: 'disabled' };
+    fixture.enrolled = true;
+    fixture.loading = false;
+    await mountEventLayout();
+    expect(screen.getByText('Private event title')).toBeVisible();
+    expect(fixture.push).not.toHaveBeenCalled();
+  });
   it.each(['missing', 'nonmember'] as const)(
     'preserves the %s redirect without exposing private children',
     async state => {

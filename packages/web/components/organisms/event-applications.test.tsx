@@ -88,8 +88,17 @@ function fixture(form: unknown, records: unknown[] = [], review = false) {
     localQueryResult: () =>
       getFunctionName(args[0]).endsWith(':getForm')
         ? form
-        : { page: records, isDone: true, continueCursor: '' },
+        : getFunctionName(args[0]) === 'discord/admission:sources'
+          ? {
+              applications: { 'application-one': 'Discord · Neighbors' },
+              memberships: {},
+              suspension: null,
+            }
+          : { page: records, isDone: true, continueCursor: '' },
   }));
+  const action = vi
+    .spyOn(client, 'action')
+    .mockResolvedValue({ status: 'APPROVED' });
   const mutation = vi
     .spyOn(client, 'mutation')
     .mockResolvedValue({ status: 'PENDING' });
@@ -98,7 +107,7 @@ function fixture(form: unknown, records: unknown[] = [], review = false) {
       <EventApplications eventId={eventId} review={review} />
     </ConvexProvider>
   );
-  return { client, mutation, mounted };
+  return { client, action, mutation, mounted };
 }
 describe('Event applications through the app Convex provider', () => {
   it('submits retained pending questions and offers withdrawal without accepting an invitation', async () => {
@@ -141,7 +150,7 @@ describe('Event applications through the app Convex provider', () => {
 });
 
 it('allows authorized review with a reason and reports Pending RSVP admission', async () => {
-  const { client, mutation, mounted } = fixture(
+  const { client, action, mounted } = fixture(
     {
       settings: { questions: [], reviewerPolicy: 'ORGANIZERS_AND_MODERATORS' },
       pending: null,
@@ -170,6 +179,7 @@ it('allows authorized review with a reason and reports Pending RSVP admission', 
   expect(
     screen.getByRole('button', { name: 'Profile options for Jordan' })
   ).toHaveTextContent('Jordan');
+  expect(screen.getByText('Discord · Neighbors')).toBeVisible();
   expect(screen.getByText('@jordan')).toBeInTheDocument();
   expect(screen.queryByText('Applicant: Jordan')).not.toBeInTheDocument();
   const user = userEvent.setup();
@@ -181,12 +191,11 @@ it('allows authorized review with a reason and reports Pending RSVP admission', 
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Approved as Attendee with Pending RSVP.'
   );
-  expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
-    'eventApplications/mutations:decide'
+  expect(getFunctionName(action.mock.calls[0][0])).toBe(
+    'discord/admission:approve'
   );
-  expect(mutation.mock.calls[0][1]).toEqual({
+  expect(action.mock.calls[0][1]).toEqual({
     applicationId: 'application-one',
-    decision: 'APPROVED',
     reason: 'Welcome',
   });
   mounted.unmount();
@@ -628,7 +637,7 @@ it('recovers stale approval through current Event reviewer authority and eligibi
     answers: { why: 'Retained answer' },
     decisions: [],
   };
-  const { client, mutation, mounted } = fixture(
+  const { client, action, mounted } = fixture(
     {
       settings: { questions: [], reviewerPolicy: 'ORGANIZER_ONLY' },
       pending: null,
@@ -638,13 +647,13 @@ it('recovers stale approval through current Event reviewer authority and eligibi
     [pending],
     true
   );
-  mutation.mockRejectedValueOnce(
-    new Error('Applicant no longer has a qualifying audience')
+  action.mockRejectedValueOnce(
+    new Error('[CONVEX A(discord/admission:approve)] Internal provider error')
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Approve application' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'no longer has a qualifying audience'
+    'Check the applicant’s eligibility and try again.'
   );
   expect(
     screen.getByRole('button', { name: 'Approve application' })
@@ -654,8 +663,8 @@ it('recovers stale approval through current Event reviewer authority and eligibi
     'Approved as Attendee with Pending RSVP.'
   );
   expect(
-    mutation.mock.calls.every(
-      ([ref]) => getFunctionName(ref) === 'eventApplications/mutations:decide'
+    action.mock.calls.every(
+      ([ref]) => getFunctionName(ref) === 'discord/admission:approve'
     )
   ).toBe(true);
   mounted.unmount();
@@ -809,8 +818,10 @@ it('opens the supplied applicant identity by keyboard and restores focus after p
   expect(
     vi
       .mocked(client.watchQuery)
-      .mock.calls.every(([ref]) =>
-        getFunctionName(ref).startsWith('eventApplications/')
+      .mock.calls.every(
+        ([ref]) =>
+          getFunctionName(ref).startsWith('eventApplications/') ||
+          getFunctionName(ref) === 'discord/admission:sources'
       )
   ).toBe(true);
   await user.keyboard('{Escape}');

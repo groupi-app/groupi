@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
+import { useAction, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Check, UserRound, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -381,6 +382,10 @@ function ApplicationRecords({
   const args = { eventId, paginationOpts: { cursor, numItems: 20 } };
   const history = useApplicationHistory(review ? 'skip' : args);
   const queue = useApplicationReviewQueue(review ? args : 'skip');
+  const sources = useQuery(
+    api.discord.admission.sources,
+    review ? { eventId } : 'skip'
+  );
   const records = review ? queue : history;
   return (
     <section
@@ -403,6 +408,7 @@ function ApplicationRecords({
             <ApplicationRecord
               key={application._id}
               application={application}
+              source={sources?.applications?.[application._id]}
               review={review}
             />
           ))}
@@ -427,9 +433,11 @@ function ApplicationRecords({
   );
 }
 function ApplicationRecord({
+  source,
   application,
   review,
 }: {
+  source?: string;
   application: Doc<'eventApplications'> & {
     applicant?: {
       name: string | null;
@@ -439,6 +447,7 @@ function ApplicationRecord({
   };
   review: boolean;
 }) {
+  const approve = useAction(api.discord.admission.approve);
   const decide = useDecideApplication();
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -449,11 +458,12 @@ function ApplicationRecord({
     setBusy(true);
     setError('');
     try {
-      await decide({
+      const args = {
         applicationId: application._id,
-        decision: status,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
-      });
+      };
+      if (status === 'APPROVED') await approve(args);
+      else await decide({ ...args, decision: status });
       setMessage(
         status === 'APPROVED'
           ? 'Approved as Attendee with Pending RSVP.'
@@ -461,7 +471,13 @@ function ApplicationRecord({
       );
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : 'Unable to review application.'
+        cause instanceof ConvexError && typeof cause.data === 'string'
+          ? cause.data
+          : status === 'APPROVED'
+            ? 'Could not approve this application. Check the applicant’s eligibility and try again.'
+            : cause instanceof Error
+              ? cause.message
+              : 'Unable to review application.'
       );
     } finally {
       setBusy(false);
@@ -500,6 +516,9 @@ function ApplicationRecord({
         </header>
       ) : (
         <h3 className='font-heading font-semibold'>{application.status}</h3>
+      )}
+      {review && source && (
+        <p className='text-sm text-muted-foreground'>{source}</p>
       )}
       <dl className={review ? 'divide-y divide-border' : 'space-y-2'}>
         {application.questions.map(q => (
