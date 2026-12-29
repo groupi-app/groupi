@@ -512,3 +512,4 @@ export { groupListTemplates } from './group-list-templates';
 
 export { announcementRequestId as listEntryRequestId } from './announcement-request';
 export * from './discordEventSettings';
+export * from './discord-publication';

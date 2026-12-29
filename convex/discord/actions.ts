@@ -1,6 +1,8 @@
 'use node';
 
-import { action, internalAction } from '../_generated/server';
+import { internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
+import { action, internalAction, type ActionCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import { fetchDiscordUserApi } from './userApi';
 import {
@@ -15,17 +17,6 @@ import {
 const internalApi: any = require('../_generated/api').internal;
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
-
-/**
- * Build the Discord event description with a Groupi link appended.
- */
-function buildDescription(description: string | undefined, eventId: string) {
-  const siteUrl = process.env.SITE_URL || 'https://groupi.gg';
-  const groupiLink = `${siteUrl}/event/${eventId}`;
-  const suffix = `\n\nView on Groupi: ${groupiLink}`;
-  const base = description?.trim() || '';
-  return base ? `${base}${suffix}` : `View on Groupi: ${groupiLink}`;
-}
 
 const discordGuildValidator = v.object({
   id: v.string(),
@@ -132,208 +123,148 @@ export const getAvailableGuilds = action({
   },
 });
 
-/**
- * Create a Discord Scheduled Event for a Groupi event.
- * Called via scheduler from the addon handler.
- */
-export const createDiscordEvent = internalAction({
-  args: {
-    guildId: v.string(),
-    eventId: v.id('events'),
-  },
-  handler: async (ctx, { guildId, eventId }) => {
-    const botToken = process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
-      console.error('[Discord] DISCORD_BOT_TOKEN not configured');
-      return;
-    }
-
-    // Read event data
-    const event = await ctx.runQuery(internalApi.events.queries.getEventById, {
-      eventId,
+// Discord has no create idempotency key. After an ambiguous response,
+// reconcile only the bot's own announcement, never a copied Groupi URL.
+async function findAnnouncement(
+  endpoint: string,
+  eventId: Id<'events'>,
+  token: string
+): Promise<string | undefined> {
+  const get = async (url: string) => {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bot ${token}` },
+      signal: AbortSignal.timeout(15000),
     });
+    if (!response.ok) throw new Error();
+    return response.json();
+  };
+  const [bot, events] = await Promise.all([
+    get(`${DISCORD_API_BASE}/users/@me`),
+    get(endpoint),
+  ]);
+  if (!bot.id || !Array.isArray(events)) throw new Error();
+  const link = `${(process.env.SITE_URL || 'https://groupi.gg').replace(/\/$/, '')}/event/${eventId}`;
+  return events.find(
+    event =>
+      event.creator_id === bot.id &&
+      event.description?.endsWith(` on Groupi: ${link}`)
+  )?.id;
+}
 
-    if (!event || !event.chosenDateTime) {
-      console.error('[Discord] Event not found or no chosen date:', eventId);
-      return;
-    }
+const syncArgs = {
+  eventId: v.id('events'),
+  guildId: v.string(),
+  attempt: v.optional(v.number()),
+  retryId: v.optional(v.id('addonData')),
+};
+const existingArgs = { ...syncArgs, discordEventId: v.string() };
 
-    const startTime = new Date(event.chosenDateTime).toISOString();
-    // Default to start + 2h if no end time
-    const endTime = event.chosenEndDateTime
-      ? new Date(event.chosenEndDateTime).toISOString()
-      : new Date(event.chosenDateTime + 2 * 60 * 60 * 1000).toISOString();
-
-    const body = {
-      name: event.title,
-      description: buildDescription(event.description, eventId),
-      scheduled_start_time: startTime,
-      scheduled_end_time: endTime,
-      privacy_level: 2, // GUILD_ONLY
-      entity_type: 3, // EXTERNAL
-      entity_metadata: {
-        location: event.location || 'TBD',
-      },
-    };
-
-    const res = await fetch(
-      `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }
-    );
-
-    if (!res.ok) {
-      const text = await res.text();
-      console.error('[Discord] Failed to create event:', res.status, text);
-
-      // Parse Discord error for a user-friendly message
-      let errorMsg = `Discord API error (${res.status})`;
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed.message) {
-          errorMsg = parsed.message;
+async function synchronize(
+  ctx: ActionCtx,
+  {
+    eventId,
+    attempt = 0,
+    retryId,
+  }: { eventId: Id<'events'>; attempt?: number; retryId?: Id<'addonData'> },
+  deletion?: {
+    guildId: string;
+    discordEventId: string;
+    organizerId?: Id<'persons'>;
+  }
+): Promise<void> {
+  const job = await ctx.runMutation(internal.discord.mutations.beginSync, {
+    eventId,
+    attempt,
+    retryId,
+    deletion,
+  });
+  if (!job) return;
+  const { leaseId, desired, target, uncertainGuildId } = job;
+  const guildId = uncertainGuildId ?? target?.guildId ?? desired!.guildId;
+  const remove = desired?.guildId !== guildId;
+  const method = remove ? 'DELETE' : target ? 'PATCH' : 'POST';
+  const endpoint = `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events${target ? '/' + target.discordEventId : ''}`;
+  const token = process.env.DISCORD_BOT_TOKEN;
+  const body =
+    desired && !remove
+      ? {
+          name: desired.name,
+          description: desired.description,
+          scheduled_start_time: new Date(desired.chosenDateTime!).toISOString(),
+          scheduled_end_time: new Date(
+            desired.chosenEndDateTime!
+          ).toISOString(),
+          entity_metadata: { location: desired.location },
+          ...(!target && { privacy_level: 2, entity_type: 3 }),
         }
-      } catch {
-        // Use default message
-      }
-
-      await ctx.runMutation(internalApi.discord.mutations.storeDiscordError, {
-        eventId,
-        error: errorMsg,
-      });
-      return;
-    }
-
-    const discordEvent = await res.json();
-
-    // Store the Discord event ID and clear any previous error
-    await ctx.runMutation(internalApi.discord.mutations.storeDiscordEventId, {
-      eventId,
-      discordEventId: discordEvent.id,
-      guildId,
-    });
-    await ctx.runMutation(internalApi.discord.mutations.clearDiscordError, {
-      eventId,
-    });
-
-    console.log(
-      `[Discord] Created event ${discordEvent.id} in guild ${guildId}`
-    );
-  },
-});
-
-/**
- * Update an existing Discord Scheduled Event.
- */
-export const updateDiscordEvent = internalAction({
-  args: {
-    guildId: v.string(),
-    discordEventId: v.string(),
-    eventId: v.id('events'),
-  },
-  handler: async (ctx, { guildId, discordEventId, eventId }) => {
-    const botToken = process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
-      console.error('[Discord] DISCORD_BOT_TOKEN not configured');
-      return;
-    }
-
-    const event = await ctx.runQuery(internalApi.events.queries.getEventById, {
-      eventId,
-    });
-
-    if (!event) {
-      console.error('[Discord] Event not found:', eventId);
-      return;
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const body: Record<string, any> = {
-      name: event.title,
-      description: buildDescription(event.description, eventId),
-      entity_metadata: {
-        location: event.location || 'TBD',
-      },
-    };
-
-    if (event.chosenDateTime) {
-      body.scheduled_start_time = new Date(event.chosenDateTime).toISOString();
-      body.scheduled_end_time = event.chosenEndDateTime
-        ? new Date(event.chosenEndDateTime).toISOString()
-        : new Date(event.chosenDateTime + 2 * 60 * 60 * 1000).toISOString();
-    }
-
-    const res = await fetch(
-      `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events/${discordEventId}`,
-      {
-        method: 'PATCH',
+      : undefined;
+  let discordEventId = target?.discordEventId;
+  let error: string | undefined;
+  let uncertain = Boolean(uncertainGuildId);
+  try {
+    if (!token) throw new Error();
+    if (uncertainGuildId) {
+      discordEventId = await findAnnouncement(endpoint, eventId, token);
+      uncertain = false;
+    } else {
+      uncertain = method === 'POST';
+      const response = await fetch(endpoint, {
+        method,
         headers: {
-          Authorization: `Bot ${botToken}`,
+          Authorization: `Bot ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (
+        target &&
+        response.status === 404 &&
+        (await response.json()).code === 10070
+      ) {
+        discordEventId = undefined;
+      } else if (!response.ok) {
+        uncertain = uncertain && response.status >= 500;
+        throw new Error();
+      } else if (remove) discordEventId = undefined;
+      else if (!target) {
+        const result = await response.json();
+        if (typeof result.id !== 'string') throw new Error();
+        discordEventId = result.id;
+        uncertain = false;
       }
-    );
-
-    if (!res.ok) {
-      const text = await res.text();
-      console.error('[Discord] Failed to update event:', res.status, text);
-      return;
     }
+  } catch {
+    error = `Discord could not ${remove ? 'delete' : target ? 'update' : 'create'} the announcement. Check the bot’s event permissions and retry.`;
+  }
+  await ctx.runMutation(internal.discord.mutations.finishSync, {
+    eventId,
+    leaseId,
+    organizerId: job.organizerId,
+    attempt,
+    guildId,
+    discordEventId,
+    error,
+    uncertain,
+    snapshot: JSON.stringify(desired, Object.keys(desired ?? {}).sort()),
+  });
+}
 
-    // Update sync timestamp
-    await ctx.runMutation(internalApi.discord.mutations.storeDiscordEventId, {
-      eventId,
-      discordEventId,
-      guildId,
-    });
-
-    console.log(`[Discord] Updated event ${discordEventId}`);
-  },
+export const createDiscordEvent = internalAction({
+  args: syncArgs,
+  handler: synchronize,
 });
-
-/**
- * Delete a Discord Scheduled Event.
- */
+export const updateDiscordEvent = internalAction({
+  args: existingArgs,
+  handler: synchronize,
+});
 export const deleteDiscordEvent = internalAction({
-  args: {
-    guildId: v.string(),
-    discordEventId: v.string(),
-    eventId: v.id('events'),
-  },
-  handler: async (ctx, { guildId, discordEventId, eventId }) => {
-    const botToken = process.env.DISCORD_BOT_TOKEN;
-    if (!botToken) {
-      console.error('[Discord] DISCORD_BOT_TOKEN not configured');
-      return;
-    }
-
-    const res = await fetch(
-      `${DISCORD_API_BASE}/guilds/${guildId}/scheduled-events/${discordEventId}`,
-      {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-        },
-      }
-    );
-
-    if (!res.ok && res.status !== 404) {
-      const text = await res.text();
-      console.error('[Discord] Failed to delete event:', res.status, text);
-    }
-
-    // Clear stored Discord event ID
-    await ctx.runMutation(internalApi.discord.mutations.clearDiscordEventId, {
-      eventId,
-    });
-
-    console.log(`[Discord] Deleted event ${discordEventId}`);
-  },
+  args: { ...existingArgs, organizerId: v.optional(v.id('persons')) },
+  handler: (ctx, args): Promise<void> =>
+    synchronize(ctx, args, {
+      guildId: args.guildId,
+      discordEventId: args.discordEventId,
+      organizerId: args.organizerId,
+    }),
 });
