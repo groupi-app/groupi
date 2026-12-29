@@ -562,12 +562,20 @@ export const health = internalMutation({
           { eventId, cursor: null }
         );
       const event = await ctx.db.get(eventId);
-      if (reason && event)
-        await notifyPerson(ctx, {
+      if (reason && event) {
+        const { notificationId } = await notifyPerson(ctx, {
           eventId,
           personId: event.creatorId,
           type: 'ADDON_AUTOMATION',
         });
+        if (notificationId)
+          await ctx.db.patch(notificationId, {
+            discordSyncError:
+              reason === 'bot'
+                ? 'Discord admission paused. Reinstall the Groupi bot, then reconnect in Event settings.'
+                : 'Discord admission paused. Choose an existing role in Event settings.',
+          });
+      }
     }
     return true;
   },

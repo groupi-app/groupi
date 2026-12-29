@@ -163,7 +163,7 @@ it('keeps one pending application through outages and rechecks the applicant at 
 });
 
 it('merges legacy edits, confirms broader access once, and drops obsolete roles on a server switch', async () => {
-  const { t, owner, enable, addon } = await fixture();
+  const { t, owner, enable, addon, guest, link, eventId } = await fixture();
   await enable({
     ...guild,
     admissionEnabled: true,
@@ -192,9 +192,32 @@ it('merges legacy edits, confirms broader access once, and drops obsolete roles 
       authorizedAt: Date.now(),
     })
   );
+  await enable({ ...guild, roleIds: ['7'] });
   await expect(enable(other)).rejects.toThrow(/Confirm/);
-  await enable({ ...other, confirmExpansion: true, roleIds: ['7'] });
-  expect(await config()).toMatchObject({ ...other, roleIds: [] });
+  await expect(enable({ ...other, confirmExpansion: true })).rejects.toThrow(
+    /Confirm/
+  );
+  await expect(
+    enable({ ...other, confirmExpansion: true, roleIds: ['7'] })
+  ).rejects.toThrow(/role/);
+  await enable({ ...other, confirmExpansion: true, roleIds: ['8'] });
+  expect(await config()).toMatchObject({ ...other, roleIds: ['8'] });
+  await link('1');
+  let roles = ['7'];
+  provider.mockImplementation(async url => {
+    if (!String(url).includes('/guilds/456/'))
+      return new Response(null, { status: 503 });
+    return Response.json(
+      String(url).endsWith('/roles')
+        ? [{ id: '8', name: 'New role' }]
+        : { roles }
+    );
+  });
+  const apply = () =>
+    guest.auth.action(admission.apply, { eventId, answers: {} });
+  await expect(apply()).rejects.toThrow(/eligible/);
+  roles = ['8'];
+  expect(await apply()).toMatchObject({ status: 'PENDING' });
 });
 
 it('suspends on loss of all roles or the bot and reconnects without clearing restrictions', async () => {
@@ -223,6 +246,16 @@ it('suspends on loss of all roles or the bot and reconnects without clearing res
   removed = true;
   expect(await preview()).toMatchObject({ status: 'unavailable' });
   expect(await status()).toBe('bot');
+  const alerts = await owner.auth.query(
+    api.notifications.queries.fetchNotificationsForPerson,
+    {}
+  );
+  expect(alerts.notifications.map(n => n.discordSyncError)).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining('Reinstall'),
+      expect.stringContaining('role'),
+    ])
+  );
   removed = false;
   await owner.auth.action(admission.reconnect, { eventId });
   expect(await status()).toBeNull();

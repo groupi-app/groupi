@@ -88,7 +88,14 @@ export async function prepareDiscordConfig(
   const next = { ...old, ...config };
   delete next.confirmExpansion;
   if (switched) {
-    if (old.roleIds || config.roleIds) next.roleIds = [];
+    // Role IDs belong to one guild. Omission is not consent to all members.
+    if (next.admissionEnabled && !config.roleIds)
+      throw new ConvexError(
+        'Confirm all members or choose roles for the new Discord server.'
+      );
+    if (config.roleIds?.some(id => old.roleIds?.includes(id)))
+      throw new ConvexError('Choose roles from the new Discord server.');
+    if (!config.roleIds) delete next.roleIds;
     if (!config.guildIcon) delete next.guildIcon;
   }
   if (
