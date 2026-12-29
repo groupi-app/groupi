@@ -1,3 +1,4 @@
+import { discordConfig } from '../addons/contracts';
 import { requireDiscordGuildAuthorization } from './authorization';
 import { notifyPerson } from '../lib/notifications';
 import { ConvexError, v, type Infer } from 'convex/values';
@@ -15,6 +16,7 @@ import type { Id } from '../_generated/dataModel';
 import { admitAttendeeForPerson } from '../events/management';
 import {
   applicationSource,
+  canApproveWithoutDiscord,
   context,
   decide,
   submit,
@@ -37,6 +39,34 @@ const eventArgs = { eventId: v.id('events') };
 const mode = v.union(v.literal('direct'), v.literal('approval'));
 const nullableString = v.union(v.string(), v.null());
 const nullableTime = v.union(v.number(), v.null());
+const previewEvent = v.object({
+  title: v.string(),
+  description: nullableString,
+  imageUrl: nullableString,
+  chosenDateTime: nullableTime,
+  chosenEndDateTime: nullableTime,
+  timezone: v.string(),
+  organizer: nullableString,
+});
+const suspension = v.union(v.literal('bot'), v.literal('roles'), v.null());
+const settingsFields = {
+  rowId: v.id('eventAddonConfigs'),
+  config: discordConfig,
+  revision: v.string(),
+  suspension,
+};
+const stateResult = v.union(
+  v.null(),
+  v.object({
+    ...settingsFields,
+    personId: v.optional(v.id('persons')),
+    accounts: v.array(v.string()),
+    pending: v.boolean(),
+    member: v.boolean(),
+    questions: v.array(questionValidator),
+    event: previewEvent,
+  })
+);
 const previewResult = v.object({
   status: v.union(
     v.literal('disabled'),
@@ -51,17 +81,7 @@ const previewResult = v.object({
   guildIcon: v.optional(nullableString),
   admissionMode: v.optional(mode),
   questions: v.optional(v.array(questionValidator)),
-  event: v.optional(
-    v.object({
-      title: v.string(),
-      description: nullableString,
-      imageUrl: nullableString,
-      chosenDateTime: nullableTime,
-      chosenEndDateTime: nullableTime,
-      timezone: v.string(),
-      organizer: nullableString,
-    })
-  ),
+  event: v.optional(previewEvent),
 });
 
 async function settings(ctx: QueryCtx, eventId: Id<'events'>) {
@@ -147,6 +167,7 @@ async function readState(
 }
 export const snapshot = internalQuery({
   args: eventArgs,
+  returns: stateResult,
   handler: (ctx, { eventId }) => readState(ctx, eventId),
 });
 
@@ -366,6 +387,11 @@ export const join = action({
 
 export const sources = query({
   args: eventArgs,
+  returns: v.object({
+    memberships: v.record(v.string(), v.string()),
+    applications: v.record(v.string(), v.string()),
+    suspension,
+  }),
   handler: async (ctx, { eventId }) => {
     const { membership } = await requireEventRole(ctx, eventId, 'MODERATOR');
     const event = await ctx.db.get(eventId);
@@ -432,6 +458,7 @@ const reviewArgs = {
 };
 export const review = internalQuery({
   args: { applicationId: v.id('eventApplications') },
+  returns: v.union(v.null(), v.object({ ...eventArgs, state: stateResult })),
   handler: async (ctx, { applicationId }) => {
     const { person } = await requireAuth(ctx);
     const application = await ctx.db.get(applicationId);
@@ -446,9 +473,7 @@ export const review = internalQuery({
     const access = await eventAdmissionAccess(ctx, event, application.personId);
     if (
       application.status !== 'PENDING' ||
-      access.membership ||
-      access.canApply ||
-      access.canJoin
+      (await canApproveWithoutDiscord(ctx, applicationId, access))
     )
       return null;
     return {
@@ -521,6 +546,7 @@ async function fetchRoles(guildId: string) {
 const guildArgs = { guildId: v.string(), guildName: v.string() };
 export const authorizeRoles = internalQuery({
   args: guildArgs,
+  returns: v.null(),
   handler: async (ctx, args) => {
     const { person } = await requireAuth(ctx);
     await requireDiscordGuildAuthorization(ctx, person._id, 'discord', args);
@@ -545,8 +571,9 @@ export const health = internalMutation({
   args: {
     ...eventArgs,
     revision: v.string(),
-    reason: v.union(v.literal('bot'), v.literal('roles'), v.null()),
+    reason: suspension,
   },
+  returns: v.boolean(),
   handler: async (ctx, { eventId, revision, reason }) => {
     const current = await settings(ctx, eventId);
     if (!current || current.revision !== revision) return false;
@@ -582,6 +609,7 @@ export const health = internalMutation({
 });
 export const managerSettings = internalQuery({
   args: eventArgs,
+  returns: v.union(v.null(), v.object(settingsFields)),
   handler: async (ctx, { eventId }) => {
     await requireEventRole(ctx, eventId, 'MODERATOR');
     return settings(ctx, eventId);
@@ -626,6 +654,7 @@ export const reconnect = action({
 // a delayed result can never close a newly eligible or accepted application.
 export const queueReviews = internalMutation({
   args: { ...eventArgs, cursor: nullableString },
+  returns: v.null(),
   handler: async (ctx, { eventId, cursor }) => {
     const result = await ctx.db
       .query('eventApplications')
@@ -662,10 +691,9 @@ async function solePath(ctx: QueryCtx, applicationId: Id<'eventApplications'>) {
   if (access.membership || access.canApply || access.canJoin) return null;
   const invitation = await ctx.db
     .query('eventInvites')
-    .withIndex('by_event_invitee', q =>
-      q.eq('eventId', eventId).eq('inviteeId', personId)
+    .withIndex('by_event_invitee_status', q =>
+      q.eq('eventId', eventId).eq('inviteeId', personId).eq('status', 'PENDING')
     )
-    .filter(q => q.eq(q.field('status'), 'PENDING'))
     .first();
   if (invitation && !access.admissionBlocked) return null;
   const state = await readState(ctx, eventId, personId);
@@ -678,10 +706,15 @@ async function solePath(ctx: QueryCtx, applicationId: Id<'eventApplications'>) {
 const applicationArgs = { applicationId: v.id('eventApplications') };
 export const pendingState = internalQuery({
   args: applicationArgs,
+  returns: v.union(
+    v.null(),
+    v.object({ ...eventArgs, state: stateResult, key: v.string() })
+  ),
   handler: (ctx, { applicationId }) => solePath(ctx, applicationId),
 });
 export const closeApplication = internalMutation({
   args: { ...applicationArgs, key: v.string() },
+  returns: v.null(),
   handler: async (ctx, { applicationId, key }) => {
     const current = await solePath(ctx, applicationId);
     if (!current || current.key !== key) return;
@@ -707,6 +740,7 @@ export const closeApplication = internalMutation({
 });
 export const recheck = internalAction({
   args: { ...applicationArgs, attempt: v.number() },
+  returns: v.null(),
   handler: async (ctx, { applicationId, attempt }): Promise<void> => {
     const current = await ctx.runQuery(
       internal.discord.admission.pendingState,

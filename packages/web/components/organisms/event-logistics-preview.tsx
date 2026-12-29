@@ -6,6 +6,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
+import { DiscordLogisticsAdmission } from '@/features/discord/event-admission';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { Id } from '@/convex/_generated/dataModel';
@@ -190,12 +191,15 @@ function EventLogisticsContent({ eventId }: { eventId: Id<'events'> }) {
         className='rounded-card border border-border p-4 space-y-3'
         aria-label='Event entry'
       >
-        {entryAction === 'INVITATION_ONLY' && (
-          <>
-            <h2 className='font-heading font-semibold'>Invitation only</h2>
-            <p>You need an invitation to join this event.</p>
-          </>
-        )}
+        {entryAction === 'INVITATION_ONLY' &&
+          ('discordAdmission' in logistics && logistics.discordAdmission ? (
+            <DiscordLogisticsAdmission eventId={eventId} />
+          ) : (
+            <>
+              <h2 className='font-heading font-semibold'>Invitation only</h2>
+              <p>You need an invitation to join this event.</p>
+            </>
+          ))}
         {entryAction === 'UNAVAILABLE' && (
           <>
             <h2 className='font-heading font-semibold'>Joining unavailable</h2>

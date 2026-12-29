@@ -35,7 +35,25 @@ export function DiscordEventAdmission({ eventId, children }: AdmissionProps) {
   );
 }
 
-function VisitorAdmission({ eventId, children }: AdmissionProps) {
+export function DiscordLogisticsAdmission({
+  eventId,
+}: {
+  eventId: Id<'events'>;
+}) {
+  return (
+    <VisitorAdmission eventId={eventId} inline>
+      <Link className='text-primary underline' href={`/event/${eventId}`}>
+        Open Event
+      </Link>
+    </VisitorAdmission>
+  );
+}
+
+function VisitorAdmission({
+  eventId,
+  children,
+  inline = false,
+}: AdmissionProps & { inline?: boolean }) {
   const { preview, loading, refresh, join, apply, submitting } =
     useDiscordEventAdmission(eventId);
   const router = useRouter();
@@ -46,9 +64,12 @@ function VisitorAdmission({ eventId, children }: AdmissionProps) {
   const [joined, setJoined] = useState(false);
   const disabled = !loading && preview?.status === 'disabled';
   useEffect(() => {
-    if (disabled) router.push('/events');
-  }, [disabled, router]);
+    if (disabled && !inline) router.push('/events');
+  }, [disabled, inline, router]);
   if (joined) return children;
+  if (inline && loading) return <p role='status'>Checking Discord access…</p>;
+  if (inline && disabled)
+    return <p>You need an invitation to join this event.</p>;
   if (loading) return <EventPageSkeleton />;
   if (disabled) return <p role='status'>Redirecting to events…</p>;
   if (preview?.status === 'member') return children;
@@ -105,8 +126,9 @@ function VisitorAdmission({ eventId, children }: AdmissionProps) {
       );
     }
   }
+  const Shell = inline ? 'div' : 'main';
   return (
-    <main className='mx-auto max-w-2xl space-y-5 p-6'>
+    <Shell className={inline ? 'space-y-3' : 'mx-auto max-w-2xl space-y-5 p-6'}>
       {preview?.guildName && (
         <UserInfoCard
           name={preview.guildName}
@@ -129,29 +151,37 @@ function VisitorAdmission({ eventId, children }: AdmissionProps) {
         </>
       ) : event && dates ? (
         <>
-          {event.imageUrl && (
-            <Image
-              alt=''
-              src={event.imageUrl}
-              width={960}
-              height={480}
-              unoptimized
-              className='w-full rounded-card object-cover'
-            />
+          {!inline && (
+            <>
+              {event.imageUrl && (
+                <Image
+                  alt=''
+                  src={event.imageUrl}
+                  width={960}
+                  height={480}
+                  unoptimized
+                  className='w-full rounded-card object-cover'
+                />
+              )}
+              <h1 className='font-heading text-2xl font-semibold'>
+                {event.title}
+              </h1>
+              {event.organizer && <p>Organized by {event.organizer}</p>}
+              <p>
+                {event.chosenDateTime == null
+                  ? 'Date to be decided'
+                  : dates.format(event.chosenDateTime) +
+                    (event.chosenEndDateTime == null
+                      ? ''
+                      : ' – ' + dates.format(event.chosenEndDateTime)) +
+                    ' ' +
+                    event.timezone}
+              </p>
+              <p className='whitespace-pre-wrap break-words'>
+                {event.description}
+              </p>
+            </>
           )}
-          <h1 className='font-heading text-2xl font-semibold'>{event.title}</h1>
-          {event.organizer && <p>Organized by {event.organizer}</p>}
-          <p>
-            {event.chosenDateTime == null
-              ? 'Date to be decided'
-              : dates.format(event.chosenDateTime) +
-                (event.chosenEndDateTime == null
-                  ? ''
-                  : ' – ' + dates.format(event.chosenEndDateTime)) +
-                ' ' +
-                event.timezone}
-          </p>
-          <p className='whitespace-pre-wrap break-words'>{event.description}</p>
           {approval ? (
             <form
               className='space-y-4'
@@ -188,9 +218,11 @@ function VisitorAdmission({ eventId, children }: AdmissionProps) {
         </>
       ) : (
         <>
-          <h1 className='font-heading text-2xl font-semibold'>
-            Restricted Event
-          </h1>
+          {!inline && (
+            <h1 className='font-heading text-2xl font-semibold'>
+              Restricted Event
+            </h1>
+          )}
           {unavailable ? (
             !failure && (
               <p role='alert'>
@@ -223,16 +255,20 @@ function VisitorAdmission({ eventId, children }: AdmissionProps) {
             Try again
           </Button>
         )}
-        <Link
-          className='text-primary underline'
-          href={`/event/${eventId}/preview`}
-        >
-          Other ways to join
-        </Link>
-        <Link className='text-primary underline' href='/events'>
-          My Events
-        </Link>
+        {!inline && (
+          <>
+            <Link
+              className='text-primary underline'
+              href={`/event/${eventId}/preview`}
+            >
+              Other ways to join
+            </Link>
+            <Link className='text-primary underline' href='/events'>
+              My Events
+            </Link>
+          </>
+        )}
       </div>
-    </main>
+    </Shell>
   );
 }

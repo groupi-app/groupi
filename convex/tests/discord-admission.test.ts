@@ -407,3 +407,44 @@ it('re-evaluates pending requests on role edits without converting an outage to 
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await history()).toMatchObject({ status: 'DECLINED' });
 });
+
+it('approves an ordinary applicant with a continuing audience after applications close without checking Discord', async () => {
+  const { t, guest, owner, eventId, enable, link } = await fixture();
+  await enable({ ...guild, admissionEnabled: true });
+  await link('1');
+  await t.run(ctx =>
+    ctx.db.patch(eventId, { visibility: 'PUBLIC', admissionPolicy: 'APPLY' })
+  );
+  const { applicationId } = await guest.auth.mutation(
+    api.eventApplications.mutations.submit,
+    { eventId, answers: {} }
+  );
+  await t.run(ctx =>
+    ctx.db.patch(eventId, { admissionPolicy: 'INVITATION_ONLY' })
+  );
+  expect(
+    await owner.auth.action(admission.approve, { applicationId })
+  ).toMatchObject({ status: 'APPROVED' });
+  expect(provider).not.toHaveBeenCalled();
+});
+
+it('offers Discord admission on independently visible invitation-only logistics without exposing roles', async () => {
+  const { t, eventId, guest, enable } = await fixture();
+  await t.run(ctx =>
+    ctx.db.patch(eventId, {
+      visibility: 'PUBLIC',
+      admissionPolicy: 'INVITATION_ONLY',
+    })
+  );
+  const logistics = () =>
+    guest.auth.query(api.events.queries.getEventLogistics, { eventId });
+  expect((await logistics()).entryAction).toBe('INVITATION_ONLY');
+  await enable({ ...guild, admissionEnabled: true, roleIds: ['7'] });
+  expect(await logistics()).toMatchObject({
+    entryAction: 'INVITATION_ONLY',
+    discordAdmission: true,
+  });
+  expect(
+    await t.query(api.events.queries.getEventLogistics, { eventId })
+  ).toMatchObject({ entryAction: 'SIGN_IN' });
+});

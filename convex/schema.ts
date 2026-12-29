@@ -1631,5 +1631,6 @@ export default defineSchema({
     .index('by_event', ['eventId'])
     .index('by_invitee', ['inviteeId'])
     .index('by_invitee_status', ['inviteeId', 'status'])
-    .index('by_event_invitee', ['eventId', 'inviteeId']),
+    .index('by_event_invitee', ['eventId', 'inviteeId'])
+    .index('by_event_invitee_status', ['eventId', 'inviteeId', 'status']),
 });

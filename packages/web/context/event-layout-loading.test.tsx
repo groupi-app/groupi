@@ -8,7 +8,9 @@ import EventIdLayout from '@/app/(event)/event/[eventId]/layout';
 import EventRouteLayout from '@/app/(event)/layout';
 import { AuthenticatedLayout } from '@/components/auth/AuthenticatedLayout';
 
+vi.mock('@/env.mjs', () => ({ env: {} }));
 const fixture = vi.hoisted(() => ({
+  pathname: '/event/event-fixture',
   preview: { status: 'disabled' } as Record<string, unknown> | null,
   linkSocial: vi.fn(),
   refresh: vi.fn(),
@@ -28,7 +30,7 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: fixture.push }),
-  usePathname: () => '/event/event-fixture',
+  usePathname: () => fixture.pathname,
 }));
 vi.mock('@/app/(event)/event/[eventId]/context', () => ({
   EventDataProvider: ({ children }: { children: ReactNode }) => children,
@@ -347,16 +349,21 @@ describe('Event authentication boundary', () => {
     expect(screen.queryByText(/loading event/i)).toBeNull();
   });
 
-  it('keeps event content hidden while redirecting a signed-out visitor', () => {
-    fixture.authenticated = false;
-    render(
-      <EventRouteLayout>
-        <h1>Private event title</h1>
-      </EventRouteLayout>
-    );
-    expect(screen.queryByText('Private event title')).toBeNull();
-    expect(fixture.push).toHaveBeenCalledWith(
-      '/sign-in?returnUrl=%2Fevent%2Fevent-fixture'
-    );
-  });
+  it.each([
+    ['/event/event-fixture', '/sign-in?redirect=%2Fevent%2Fevent-fixture'],
+    ['//external.example', '/sign-in?redirect=%2Fevents'],
+  ])(
+    'keeps event content hidden and safely redirects signed-out visitors from %s',
+    (pathname, destination) => {
+      fixture.pathname = pathname;
+      fixture.authenticated = false;
+      render(
+        <EventRouteLayout>
+          <h1>Private event title</h1>
+        </EventRouteLayout>
+      );
+      expect(screen.queryByText('Private event title')).toBeNull();
+      expect(fixture.push).toHaveBeenCalledWith(destination);
+    }
+  );
 });

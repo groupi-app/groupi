@@ -305,6 +305,17 @@ export function applicationSource(ctx: QueryCtx, id: Id<'eventApplications'>) {
     .withIndex('by_target', q => q.eq('target', id))
     .unique();
 }
+export async function canApproveWithoutDiscord(
+  ctx: QueryCtx,
+  applicationId: Id<'eventApplications'>,
+  access: Awaited<ReturnType<typeof eventAdmissionAccess>>
+) {
+  const source = await applicationSource(ctx, applicationId);
+  return source?.discord
+    ? Boolean(access.canApply || access.canJoin || access.membership)
+    : access.hasApplicationAudience;
+}
+
 export async function decide(
   ctx: MutationCtx,
   applicationId: Id<'eventApplications'>,
@@ -329,13 +340,10 @@ export async function decide(
   if (decision === 'APPROVED') {
     await requireActivePerson(ctx, application.personId);
     const access = await eventAdmissionAccess(ctx, event, application.personId);
-    const source = await applicationSource(ctx, applicationId);
     if (
       access.admissionBlocked ||
       (!discordLabel &&
-        !(source?.discord
-          ? access.canApply || access.canJoin || access.membership
-          : access.hasApplicationAudience))
+        !(await canApproveWithoutDiscord(ctx, applicationId, access)))
     )
       fail('Applicant is no longer eligible');
     await admitAttendeeForPerson(

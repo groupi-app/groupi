@@ -182,7 +182,7 @@ async function synchronize(
   }: { eventId: Id<'events'>; attempt?: number; retryId?: Id<'addonData'> },
   deletion?: {
     guildId: string;
-    discordEventId: string;
+    discordEventId?: string;
     organizerId?: Id<'persons'>;
   }
 ): Promise<void> {
@@ -219,7 +219,8 @@ async function synchronize(
     if (!token) throw new Error();
     if (uncertainGuildId) {
       discordEventId = await findAnnouncement(endpoint, eventId, token);
-      uncertain = false;
+      // A missing listing immediately after a lost POST may be temporary.
+      uncertain = !discordEventId;
     } else {
       uncertain = method === 'POST';
       await withDiscordTimeout(async signal => {
@@ -275,7 +276,11 @@ export const updateDiscordEvent = internalAction({
   handler: synchronize,
 });
 export const deleteDiscordEvent = internalAction({
-  args: { ...existingArgs, organizerId: v.optional(v.id('persons')) },
+  args: {
+    ...syncArgs,
+    discordEventId: v.optional(v.string()),
+    organizerId: v.optional(v.id('persons')),
+  },
   handler: (ctx, args): Promise<void> =>
     synchronize(ctx, args, {
       guildId: args.guildId,
