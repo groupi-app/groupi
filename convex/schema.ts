@@ -1122,6 +1122,7 @@ export default defineSchema({
     ),
     groupId: v.optional(v.id('groups')),
     groupAnnouncementId: v.optional(v.id('groupAnnouncements')),
+    discordSyncError: v.optional(v.string()),
     announcementDispatched: v.optional(v.boolean()),
     groupInviteId: v.optional(v.id('groupInvites')),
     groupApplicationId: v.optional(v.id('groupApplications')),
@@ -1360,6 +1361,10 @@ export default defineSchema({
     eventId: v.id('events'),
     addonType: v.string(), // e.g. 'reminders'
     enabled: v.boolean(),
+    discordSuspension: v.optional(
+      v.union(v.literal('roles'), v.literal('bot'))
+    ),
+    discordRevision: v.optional(v.number()),
     config: addonConfig, // Registered add-on configuration
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1367,6 +1372,14 @@ export default defineSchema({
     .index('by_event', ['eventId'])
     .index('by_event_addon', ['eventId', 'addonType']),
 
+  eventAdmissionSources: defineTable({
+    eventId: v.id('events'),
+    target: v.union(v.id('memberships'), v.id('eventApplications')),
+    label: v.string(),
+    discord: v.boolean(),
+  })
+    .index('by_event', ['eventId'])
+    .index('by_target', ['target']),
   discordGuildAuthorizations: defineTable({
     personId: v.id('persons'),
     guildId: v.string(),
@@ -1618,5 +1631,6 @@ export default defineSchema({
     .index('by_event', ['eventId'])
     .index('by_invitee', ['inviteeId'])
     .index('by_invitee_status', ['inviteeId', 'status'])
-    .index('by_event_invitee', ['eventId', 'inviteeId']),
+    .index('by_event_invitee', ['eventId', 'inviteeId'])
+    .index('by_event_invitee_status', ['eventId', 'inviteeId', 'status']),
 });

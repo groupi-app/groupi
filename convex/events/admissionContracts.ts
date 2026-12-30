@@ -37,6 +37,7 @@ export const logisticsEventValidator = v.object({
 });
 export const eventLogisticsValidator = v.object({
   event: logisticsEventValidator,
+  discordAdmission: v.optional(v.boolean()),
   organizer: v.union(
     v.object({
       personId: v.id('persons'),

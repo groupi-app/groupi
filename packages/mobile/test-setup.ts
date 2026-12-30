@@ -331,6 +331,10 @@ vi.mock('@groupi/shared', () => ({
 
 // Mock shared hooks
 vi.mock('@groupi/shared/hooks', () => ({
+  createDiscordEventSettingsHooks: vi.fn(() => ({
+    useDiscordSettings: vi.fn(),
+    useDiscordRoles: vi.fn(),
+  })),
   createEventDataHooks: vi.fn(() => ({
     useUserEvents: vi.fn(),
     useEventHeader: vi.fn(),

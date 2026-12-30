@@ -177,15 +177,15 @@ class AddonConfig(TypedDict):
     id: str
     addonType: str
     enabled: bool
-    config: Object47d24df37cde | Object68e2071237a2 | Object4200ac2b790a | Objectb1df2f3763f1 | Object69802845beed
+    config: Object47d24df37cde | Object2cd20d7119f3 | Object4200ac2b790a | Objectb1df2f3763f1 | Object69802845beed
     createdAt: int
     updatedAt: int
 
 class EnableAddonRequest(TypedDict):
-    config: Object47d24df37cde | Object68e2071237a2 | Object4200ac2b790a | Objectb1df2f3763f1 | Object69802845beed
+    config: Object47d24df37cde | Object2cd20d7119f3 | Object4200ac2b790a | Objectb1df2f3763f1 | Object69802845beed
 
 class UpdateAddonConfigRequest(TypedDict):
-    config: Object47d24df37cde | Object68e2071237a2 | Object4200ac2b790a | Objectb1df2f3763f1 | Object69802845beed
+    config: Object47d24df37cde | Object2cd20d7119f3 | Object4200ac2b790a | Objectb1df2f3763f1 | Object69802845beed
 
 
 class AddonDataEntry(TypedDict):
@@ -493,9 +493,15 @@ class Object3e4107d97d81(TypedDict):
 class Object47d24df37cde(TypedDict):
     reminderOffset: str
 
-class Object68e2071237a2(TypedDict):
+class Object2cd20d7119f3(TypedDict):
     guildId: str
     guildName: str
+    guildIcon: NotRequired[str | None]
+    roleIds: NotRequired[list[str]]
+    admissionMode: NotRequired[Literal['direct'] | Literal['approval']]
+    publicationMode: NotRequired[Literal['limited'] | Literal['full']]
+    admissionEnabled: NotRequired[bool]
+    confirmExpansion: NotRequired[bool]
 
 class Object4200ac2b790a(TypedDict):
     items: list[Objectf6ca76572e97]

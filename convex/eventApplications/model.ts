@@ -1,3 +1,4 @@
+import { eventDiscoveryReasons } from '../groupEventAudiences/access';
 import { publicPage } from '../lib/pagination';
 import { getPersonWithUser, authComponent, type AuthUserId } from '../auth';
 import { ConvexError } from 'convex/values';
@@ -181,10 +182,16 @@ export async function submit(
   ctx: MutationCtx,
   eventId: Id<'events'>,
   personId: Id<'persons'>,
-  answers: Doc<'eventApplications'>['answers']
+  answers: Doc<'eventApplications'>['answers'],
+  discordLabel?: string
 ) {
-  const { settings, access } = await context(ctx, eventId, personId);
-  if (!access.canApply) fail('You are not currently eligible to apply');
+  const { settings, access, event } = await context(ctx, eventId, personId);
+  if (
+    discordLabel
+      ? access.admissionBlocked || access.membership
+      : !access.canApply
+  )
+    fail('You are not currently eligible to apply');
   const pending = await ctx.db
     .query('eventApplications')
     .withIndex('by_event_person_status', q =>
@@ -202,6 +209,18 @@ export async function submit(
   const now = Date.now();
   if (pending) {
     await ctx.db.patch(pending._id, { answers, updatedAt: now });
+    if (discordLabel && !access.canApply) {
+      const source = await applicationSource(ctx, pending._id);
+      if (source)
+        await ctx.db.patch(source._id, { label: discordLabel, discord: true });
+      else
+        await ctx.db.insert('eventAdmissionSources', {
+          eventId,
+          target: pending._id,
+          label: discordLabel,
+          discord: true,
+        });
+    }
     return { applicationId: pending._id, status: 'PENDING' as const };
   }
   const applicationId = await ctx.db.insert('eventApplications', {
@@ -213,6 +232,15 @@ export async function submit(
     submittedAt: now,
     updatedAt: now,
     decisions: [],
+  });
+  const group = discordLabel
+    ? null
+    : (await eventDiscoveryReasons(ctx, event, personId)).groups[0];
+  await ctx.db.insert('eventAdmissionSources', {
+    eventId,
+    target: applicationId,
+    label: discordLabel ?? (group ? 'Group · ' + group.name : 'Event audience'),
+    discord: !!discordLabel,
   });
   const memberships = await ctx.db
     .query('memberships')
@@ -271,12 +299,30 @@ export async function withdraw(
   await ctx.db.insert('eventApplicationActors', { applicationId, personId });
   return { applicationId, status: 'WITHDRAWN' as const };
 }
+export function applicationSource(ctx: QueryCtx, id: Id<'eventApplications'>) {
+  return ctx.db
+    .query('eventAdmissionSources')
+    .withIndex('by_target', q => q.eq('target', id))
+    .unique();
+}
+export async function canApproveWithoutDiscord(
+  ctx: QueryCtx,
+  applicationId: Id<'eventApplications'>,
+  access: Awaited<ReturnType<typeof eventAdmissionAccess>>
+) {
+  const source = await applicationSource(ctx, applicationId);
+  return source?.discord
+    ? Boolean(access.canApply || access.canJoin || access.membership)
+    : access.hasApplicationAudience;
+}
+
 export async function decide(
   ctx: MutationCtx,
   applicationId: Id<'eventApplications'>,
   personId: Id<'persons'>,
   decision: 'APPROVED' | 'DECLINED',
-  reason?: string
+  reason?: string,
+  discordLabel?: string
 ) {
   const application = await ctx.db.get(applicationId);
   if (!application) fail('Application not available');
@@ -293,12 +339,19 @@ export async function decide(
   if (reason && reason.length > 2000) fail('Decision reason is too long');
   if (decision === 'APPROVED') {
     await requireActivePerson(ctx, application.personId);
+    const access = await eventAdmissionAccess(ctx, event, application.personId);
     if (
-      !(await eventAdmissionAccess(ctx, event, application.personId))
-        .hasApplicationAudience
+      access.admissionBlocked ||
+      (!discordLabel &&
+        !(await canApproveWithoutDiscord(ctx, applicationId, access)))
     )
       fail('Applicant is no longer eligible');
-    await admitAttendeeForPerson(ctx, application.personId, event._id);
+    await admitAttendeeForPerson(
+      ctx,
+      application.personId,
+      event._id,
+      discordLabel
+    );
   }
   const now = Date.now();
   await ctx.db.patch(applicationId, {

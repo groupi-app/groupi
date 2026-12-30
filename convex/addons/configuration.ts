@@ -3,13 +3,25 @@ import { AddonConfigSchema } from './schemas';
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { getAddonHandler } from './registry';
-import { requireDiscordGuildAuthorization } from '../discord/authorization';
+import {
+  prepareDiscordConfig,
+  requireDiscordGuildAuthorization,
+} from '../discord/authorization';
 
 const topLevelFields: Record<string, string[]> = {
   reminders: ['reminderOffset'],
   questionnaire: ['questions'],
   'bring-list': ['items'],
-  discord: ['guildId', 'guildName'],
+  discord: [
+    'guildId',
+    'guildName',
+    'guildIcon',
+    'roleIds',
+    'admissionEnabled',
+    'admissionMode',
+    'publicationMode',
+    'confirmExpansion',
+  ],
 };
 const fieldOptions: Record<string, string[]> = {
   text: ['maxLength'],
@@ -215,7 +227,12 @@ export async function validatedConfiguration(
     );
   }
   await requireDiscordGuildAuthorization(ctx, personId, addonType, config);
-  return AddonConfigSchema.parse(config);
+  return prepareDiscordConfig(
+    ctx,
+    eventId,
+    addonType,
+    AddonConfigSchema.parse(config)
+  );
 }
 
 /** Public config snapshots must never include webhook credentials or transport secrets. */

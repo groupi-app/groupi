@@ -2,6 +2,18 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Discord Event admission candidate — 2026-12-29
+
+Candidate `1981a1ce6caf1172894d742655ab013aeb8ad9d1` integrates the review
+fixes for #579 in draft PR #580. Existing Discord configurations require an
+Organizer to opt in to Event admission. Deploy the Convex backend and wait for
+the new index to be ready before releasing the web and mobile changes.
+
+On review commit `d04f6fadda8ee2587fe2fd258d77bc73fd01ca75`, `pnpm check`,
+155 focused application tests, 42 SDK tests and the portal content freshness
+check passed. Tests simulated Discord responses. Live OAuth, Discord interactions
+and device testing remain unverified.
+
 ## Cover photo upload candidate — 2026-12-02
 
 Based on `main` at `e48327b05b4f1cbae16f44e843f168db0d437b4e`. Web cover photo

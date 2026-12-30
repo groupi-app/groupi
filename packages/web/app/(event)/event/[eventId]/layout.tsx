@@ -1,5 +1,6 @@
 'use client';
 
+import { DiscordEventAdmission } from '@/features/discord/event-admission';
 import { useRouter } from 'next/navigation';
 import { useEffect, use } from 'react';
 import { Id } from '@/convex/_generated/dataModel';
@@ -24,9 +25,11 @@ export default function EventIdLayout({ children, params }: EventLayoutProps) {
   const { eventId } = use(params);
 
   return (
-    <EventDataProvider eventId={eventId}>
-      <EventLayoutContent eventId={eventId}>{children}</EventLayoutContent>
-    </EventDataProvider>
+    <DiscordEventAdmission key={eventId} eventId={eventId as Id<'events'>}>
+      <EventDataProvider eventId={eventId}>
+        <EventLayoutContent eventId={eventId}>{children}</EventLayoutContent>
+      </EventDataProvider>
+    </DiscordEventAdmission>
   );
 }
 

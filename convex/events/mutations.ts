@@ -1,3 +1,4 @@
+import { removeAdmissionSource } from '../eventApplications/cleanup';
 import {
   settingsSnapshot,
   settingsPatch,
@@ -294,6 +295,7 @@ export const banMember = mutation({
       ? await getOrComputeMemberCount(ctx, membership.eventId, eventDoc)
       : 0;
 
+    await removeAdmissionSource(ctx, membershipId);
     await ctx.db.delete(membershipId);
 
     if (eventDoc) {

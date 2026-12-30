@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { View, Pressable, ScrollView } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -8,8 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Ionicons } from '@expo/vector-icons';
 import { useCSSVariable } from 'uniwind';
 import { cn } from '@/lib/utils';
-import { useAction } from 'convex/react';
-import { api } from 'convex/_generated/api';
+import { DiscordConfig, DiscordSync, type DiscordEdit } from './discord-config';
+import { getPublicBaseUrl } from '@/lib/public-urls';
 import { toast } from '@groupi/shared/platform';
 
 import {
@@ -168,6 +168,7 @@ const CHOICE_TYPES: QuestionType[] = [
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 interface AddonsStepProps {
+  discordEdit?: DiscordEdit;
   onNext: () => void;
   onBack: () => void;
   submitLabel?: string;
@@ -177,6 +178,7 @@ interface AddonsStepProps {
 export function AddonsStep({
   onNext,
   onBack,
+  discordEdit,
   submitLabel = 'Next',
   isSubmitting = false,
 }: AddonsStepProps) {
@@ -193,9 +195,23 @@ export function AddonsStep({
       const patch = enabled
         ? addon.onEnable(formState)
         : addon.onDisable(formState);
+      if (
+        enabled &&
+        addon.id === 'discord' &&
+        discordEdit?.saved &&
+        (discordEdit.previous || !discordEdit.saved.admissionEnabled)
+      ) {
+        updateFormState({
+          addonConfigs: {
+            ...formState.addonConfigs,
+            discord: discordEdit.saved,
+          },
+        });
+        return;
+      }
       updateFormState(patch);
     },
-    [formState, updateFormState]
+    [formState, updateFormState, discordEdit]
   );
 
   function handleNext() {
@@ -278,9 +294,13 @@ export function AddonsStep({
                 />
               </View>
 
+              {addon.id === 'discord' && discordEdit && (
+                <DiscordSync eventId={discordEdit.eventId} />
+              )}
               {enabled ? (
                 <AddonConfig
                   addonId={addon.id}
+                  discordEdit={discordEdit}
                   formState={formState}
                   updateFormState={updateFormState}
                 />
@@ -315,11 +335,13 @@ export function AddonsStep({
 // ─── Config Router ──────────────────────────────────────────────────────────
 
 function AddonConfig({
+  discordEdit,
   addonId,
   formState,
   updateFormState,
 }: {
   addonId: string;
+  discordEdit?: DiscordEdit;
   formState: FormState;
   updateFormState: (patch: Partial<FormState>) => void;
 }) {
@@ -348,8 +370,33 @@ function AddonConfig({
     case 'discord':
       return (
         <DiscordConfig
-          formState={formState}
-          updateFormState={updateFormState}
+          initial={
+            formState.addonConfigs.discord?.guildId
+              ? formState.addonConfigs.discord
+              : discordEdit?.saved
+          }
+          previous={discordEdit?.previous}
+          event={
+            discordEdit?.event ?? {
+              title: formState.title,
+              description: formState.description,
+              location: formState.location,
+              eventUrl: getPublicBaseUrl() + '/event/[event-link]',
+              chosenDateTime:
+                formState.dateType === 'single'
+                  ? formState.singleDate.getTime()
+                  : undefined,
+              chosenEndDateTime:
+                formState.dateType === 'single' && formState.hasEndTime
+                  ? formState.singleEndDate?.getTime()
+                  : undefined,
+            }
+          }
+          onChange={discord =>
+            updateFormState({
+              addonConfigs: { ...formState.addonConfigs, discord },
+            })
+          }
         />
       );
     default:
@@ -717,163 +764,6 @@ function QuestionnaireConfig({
           Add Question
         </Button>
       )}
-    </View>
-  );
-}
-
-// ─── Discord Config ─────────────────────────────────────────────────────────
-
-interface Guild {
-  id: string;
-  name: string;
-  icon: string | null;
-  botInstalled: boolean;
-}
-
-function DiscordConfig({
-  formState,
-  updateFormState,
-}: {
-  formState: FormState;
-  updateFormState: (patch: Partial<FormState>) => void;
-}) {
-  const primaryColor = String(
-    useCSSVariable('--color-primary') ?? 'transparent'
-  );
-  const [guilds, setGuilds] = useState<Guild[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const getGuilds = useAction(api.discord.actions.getAvailableGuilds);
-
-  const selectedGuildId =
-    (formState.addonConfigs.discord?.guildId as string) ?? '';
-
-  const fetchGuilds = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getGuilds({});
-      setGuilds([
-        ...result.available.map(guild => ({ ...guild, botInstalled: true })),
-        ...result.invitable.map(guild => ({
-          ...guild,
-          botInstalled: false,
-        })),
-      ]);
-    } catch {
-      setError(
-        'Failed to load Discord servers. Make sure your account is linked.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [getGuilds]);
-
-  useEffect(() => {
-    void fetchGuilds();
-  }, [fetchGuilds]);
-
-  function handleSelect(guild: Guild) {
-    updateFormState({
-      addonConfigs: {
-        ...formState.addonConfigs,
-        discord: { guildId: guild.id, guildName: guild.name },
-      },
-    });
-  }
-
-  if (loading) {
-    return (
-      <View className='items-center py-4'>
-        <Text className='text-sm text-muted-foreground'>
-          Loading Discord servers...
-        </Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View className='items-center gap-2 py-4'>
-        <Text className='text-sm text-text-error'>{error}</Text>
-        <Button variant='outline' size='sm' onPress={fetchGuilds}>
-          Retry
-        </Button>
-      </View>
-    );
-  }
-
-  const withBot = guilds?.filter(g => g.botInstalled) ?? [];
-  const withoutBot = guilds?.filter(g => !g.botInstalled) ?? [];
-
-  if (withBot.length === 0 && withoutBot.length === 0) {
-    return (
-      <View className='items-center py-4'>
-        <Text className='text-sm text-muted-foreground'>
-          No Discord servers found. Link your Discord account first.
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <View className='gap-3'>
-      {withBot.length > 0 ? (
-        <View className='gap-2'>
-          <Text className='text-sm font-medium text-foreground'>
-            Select a server
-          </Text>
-          {withBot.map(guild => {
-            const isSelected = selectedGuildId === guild.id;
-            return (
-              <Pressable
-                key={guild.id}
-                onPress={() => handleSelect(guild)}
-                className={cn(
-                  'flex-row items-center gap-3 rounded-input border-2 px-3 py-2.5',
-                  isSelected ? 'border-primary bg-primary/5' : 'border-border'
-                )}
-              >
-                <Text className='flex-1 text-sm text-foreground'>
-                  {guild.name}
-                </Text>
-                {isSelected ? (
-                  <Ionicons
-                    name='checkmark-circle'
-                    size={20}
-                    color={primaryColor}
-                  />
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-
-      {withoutBot.length > 0 ? (
-        <View className='gap-2'>
-          <Text className='text-sm font-medium text-muted-foreground'>
-            Add bot to more servers
-          </Text>
-          {withoutBot.map(guild => (
-            <View
-              key={guild.id}
-              className='flex-row items-center gap-3 rounded-input border border-border px-3 py-2.5 opacity-60'
-            >
-              <Text className='flex-1 text-sm text-muted-foreground'>
-                {guild.name}
-              </Text>
-              <Text className='text-xs text-muted-foreground'>
-                Bot not added
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      <Button variant='outline' size='sm' onPress={fetchGuilds}>
-        Refresh
-      </Button>
     </View>
   );
 }

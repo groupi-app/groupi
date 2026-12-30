@@ -1,10 +1,25 @@
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
+
+export async function removeAdmissionSource(
+  ctx: MutationCtx,
+  target: Id<'memberships'> | Id<'eventApplications'>
+) {
+  const source = await ctx.db
+    .query('eventAdmissionSources')
+    .withIndex('by_target', q => q.eq('target', target))
+    .unique();
+  if (source) await ctx.db.delete(source._id);
+}
 /** Bounded batches inside the deleting transaction: no private orphaned history. */
 export async function deleteEventApplications(
   ctx: MutationCtx,
   eventId: Id<'events'>
 ) {
+  for await (const row of ctx.db
+    .query('eventAdmissionSources')
+    .withIndex('by_event', q => q.eq('eventId', eventId)))
+    await ctx.db.delete(row._id);
   for (;;) {
     const rows = await ctx.db
       .query('eventApplications')
@@ -32,6 +47,7 @@ export async function deletePersonApplications(
       .take(100);
     if (!rows.length) break;
     for (const row of rows) {
+      await removeAdmissionSource(ctx, row._id);
       const actors = await ctx.db
         .query('eventApplicationActors')
         .withIndex('by_application', q => q.eq('applicationId', row._id))

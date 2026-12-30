@@ -77,6 +77,10 @@ export default function AttendeesScreen() {
   const canManage =
     membersData?.userMembership.role === 'ORGANIZER' ||
     membersData?.userMembership.role === 'MODERATOR';
+  const sources = useQuery(
+    api.discord.admission.sources,
+    canManage ? { eventId: typedEventId } : 'skip'
+  );
   const sorted = useMemo(() => {
     const roleOrder = { ORGANIZER: 0, MODERATOR: 1, ATTENDEE: 2 } as const;
     const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -236,6 +240,7 @@ export default function AttendeesScreen() {
         renderItem={({ item }) => {
           const name = item.user?.name ?? 'Unknown';
           const image = item.user?.image;
+          const source = canManage ? sources?.memberships[item._id] : undefined;
           const role = item.role;
           const rsvpStatus = item.rsvpStatus;
           const rsvpIcon = RSVP_ICONS[rsvpStatus] ?? RSVP_ICONS.PENDING;
@@ -246,7 +251,7 @@ export default function AttendeesScreen() {
               onPress={() => router.push(`/profile/${item.personId}`)}
               onLongPress={() => handleMemberLongPress(item)}
               accessibilityRole='button'
-              accessibilityLabel={`${name}, ${role.toLowerCase()}, RSVP ${rsvpStatus.toLowerCase()}`}
+              accessibilityLabel={`${name}, ${role.toLowerCase()}, RSVP ${rsvpStatus.toLowerCase()}${source ? `, Source: ${source}` : ''}`}
               accessibilityHint={
                 canManage &&
                 item.personId !== currentPerson?._id &&
@@ -274,6 +279,11 @@ export default function AttendeesScreen() {
                 <Text className='text-base font-medium text-foreground'>
                   {name}
                 </Text>
+                {source ? (
+                  <Text className='text-sm text-muted-foreground'>
+                    Source: {source}
+                  </Text>
+                ) : null}
                 <RoleBadge role={role} className='mt-1 self-start' />
               </View>
               <Ionicons name={rsvpIcon} size={20} color={rsvpColor} />

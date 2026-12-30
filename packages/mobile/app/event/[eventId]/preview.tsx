@@ -1,3 +1,4 @@
+import { DiscordEventAccess } from '@/components/events/discord-event-access';
 import { Component, useState, type ReactNode } from 'react';
 import { Image, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { useEventLogistics, useJoinEvent } from '@/hooks/use-event-admission';
 
 class LogisticsBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; eventId: Id<'events'> },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -19,9 +20,7 @@ class LogisticsBoundary extends Component<
     if (this.state.failed)
       return (
         <DetailScreenTemplate title='Event preview'>
-          <Text accessibilityRole='alert' className='mt-4 text-foreground'>
-            Event unavailable. You may not have access to this event.
-          </Text>
+          <DiscordEventAccess eventId={this.props.eventId} restricted />
         </DetailScreenTemplate>
       );
     return this.props.children;
@@ -31,7 +30,7 @@ class LogisticsBoundary extends Component<
 export default function EventPreviewScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   return (
-    <LogisticsBoundary key={eventId}>
+    <LogisticsBoundary key={eventId} eventId={eventId as Id<'events'>}>
       <EventLogistics eventId={eventId as Id<'events'>} />
     </LogisticsBoundary>
   );
@@ -132,7 +131,7 @@ function EventLogistics({ eventId }: { eventId: Id<'events'> }) {
           </>
         )}
         <Text className='text-muted-foreground'>
-          Admission:{' '}
+          Standard admission:{' '}
           {event.admissionPolicy === 'DIRECT'
             ? 'Join directly'
             : event.admissionPolicy === 'APPLY'
@@ -183,13 +182,18 @@ function EventLogistics({ eventId }: { eventId: Id<'events'> }) {
           </Button>
         ) : entryAction === 'INVITATION_ONLY' ? (
           <Text className='text-muted-foreground'>
-            An invitation is required to join this event.
+            Ask the organizer for an invitation or use another available entry
+            option.
           </Text>
         ) : (
           <Text className='text-muted-foreground'>
-            Joining is unavailable for this event.
+            Standard registration is unavailable. Ask the organizer for an
+            invitation.
           </Text>
         )}
+        {entryAction !== 'MEMBER' && entryAction !== 'SIGN_IN' ? (
+          <DiscordEventAccess eventId={eventId} />
+        ) : null}
         <Button
           variant='outline'
           accessibilityLabel='My application history'

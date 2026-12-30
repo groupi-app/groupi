@@ -1,5 +1,7 @@
 'use client';
 
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 import { AttendeeSlate } from '../../components/attendee-slate';
 import { Doc } from '@/convex/_generated/dataModel';
 import { User } from '@/convex/types';
@@ -48,6 +50,11 @@ export function Attendees({ data }: AttendeesProps) {
   // Extract data from props (guaranteed to be present)
   const userId = data.userId;
   const userRole = data.userMembership.role;
+  const manager = userRole === 'ORGANIZER' || userRole === 'MODERATOR';
+  const sources = useQuery(
+    api.discord.admission.sources,
+    manager ? { eventId: data.event._id } : 'skip'
+  );
   const eventDateTime = data.event.chosenDateTime;
 
   // Filter and sort members - useMemo called unconditionally
@@ -104,6 +111,7 @@ export function Attendees({ data }: AttendeesProps) {
               userId={userId || ''}
               userRole={userRole}
               member={member}
+              source={manager ? sources?.memberships[member._id] : undefined}
               itemKey={member._id}
               eventDateTime={eventDateTime ? new Date(eventDateTime) : null}
             />

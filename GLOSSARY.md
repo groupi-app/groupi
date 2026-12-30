@@ -134,6 +134,15 @@ The people eligible to discover or view an event under its visibility rules.
 Audience eligibility alone is independent of invitation, event membership,
 and RSVP response.
 
+**Discord Event eligibility**:
+A person's qualification to join or apply to an **Event** through any linked
+Discord account that belongs to the selected server, has completed any required
+membership screening and holds at least one selected role if roles are required.
+
+**Admission source**:
+The path a person used to apply to or join an **Event**, such as a direct
+invitation, an invite link, a **Group** or a Discord server.
+
 **Discovery reason**:
 An explanation of why a person is eligible to discover an event, such as their
 membership in a Group.

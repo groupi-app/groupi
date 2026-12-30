@@ -1,5 +1,6 @@
 'use client';
 
+import { getSafeInternalRedirect } from '@/lib/urls';
 import { useSession } from '@/lib/auth-client';
 import { useConvexAuth } from 'convex/react';
 import { useRouter, usePathname } from 'next/navigation';
@@ -57,8 +58,8 @@ export function AuthenticatedLayout({
   useEffect(() => {
     if (!isPending && !isAuthenticated) {
       // Preserve the intended destination for post-login redirect
-      const returnUrl = encodeURIComponent(pathname);
-      router.push(`${redirectTo}?returnUrl=${returnUrl}`);
+      const returnUrl = encodeURIComponent(getSafeInternalRedirect(pathname));
+      router.push(`${redirectTo}?redirect=${returnUrl}`);
     }
   }, [isAuthenticated, isPending, router, redirectTo, pathname]);
 

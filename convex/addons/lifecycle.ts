@@ -71,7 +71,10 @@ export async function dispatchAddonLifecycle(
     .collect();
 
   for (const addonConfig of addonConfigs) {
-    if (!addonConfig.enabled) continue;
+    // Discord retains failed removals after disable until the bot succeeds.
+    const pendingDiscordCleanup =
+      event === 'onEventDeleted' && addonConfig.addonType === 'discord';
+    if (!addonConfig.enabled && !pendingDiscordCleanup) continue;
 
     const handler = getAddonHandler(addonConfig.addonType);
     if (!handler) continue;

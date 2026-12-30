@@ -1,3 +1,5 @@
+import { useAction, useQuery } from 'convex/react';
+import { api } from 'convex/_generated/api';
 import { EventApplicationBoundary } from '@/components/events/event-application-boundary';
 import { useState } from 'react';
 import { View, TextInput } from 'react-native';
@@ -28,6 +30,11 @@ function ReviewContent() {
       ? { eventId: id, paginationOpts: { cursor, numItems: 10 } }
       : 'skip'
   );
+  const approve = useAction(api.discord.admission.approve);
+  const sources = useQuery(
+    api.discord.admission.sources,
+    form?.canReview ? { eventId: id } : 'skip'
+  );
   const decide = useDecideApplication();
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -39,11 +46,12 @@ function ReviewContent() {
     setBusy(true);
     setMessage('');
     try {
-      await decide({
+      const args = {
         applicationId,
-        decision,
         reason: reasons[applicationId] || undefined,
-      });
+      };
+      if (decision === 'APPROVED') await approve(args);
+      else await decide({ ...args, decision });
       setMessage(
         decision === 'APPROVED'
           ? 'Applicant admitted with a Pending RSVP.'
@@ -51,7 +59,13 @@ function ReviewContent() {
       );
     } catch (error) {
       setMessage(
-        error instanceof Error ? error.message : 'Could not review application.'
+        error instanceof Error &&
+          'data' in error &&
+          typeof error.data === 'string'
+          ? error.data
+          : error instanceof Error && !error.message.includes('[CONVEX')
+            ? error.message
+            : 'Could not verify this application. Please try again.'
       );
     } finally {
       setBusy(false);
@@ -68,8 +82,9 @@ function ReviewContent() {
           <>
             <Text>
               Only current Event reviewers decide applications. Approval
-              rechecks current audience eligibility, including Group onboarding.
-              A manager invitation is a separate independent grant.
+              rechecks current audience eligibility, including Group onboarding
+              and Discord access when required. A manager invitation is a
+              separate independent grant.
             </Text>
             {queue === undefined ? (
               <Text>Loading application queue…</Text>
@@ -87,6 +102,9 @@ function ReviewContent() {
                     'Applicant'}
                 </Text>
                 <Text>{application.status}</Text>
+                {sources?.applications[application._id] ? (
+                  <Text>Source: {sources.applications[application._id]}</Text>
+                ) : null}
                 {application.questions.map(question => (
                   <Text key={question.id}>
                     {question.label}:{' '}

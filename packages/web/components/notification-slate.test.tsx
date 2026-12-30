@@ -101,6 +101,22 @@ describe('NotificationSlate', () => {
     },
   };
 
+  test('links Discord sync alerts to Event feature settings', () => {
+    render(
+      <NotificationSlate
+        notification={{
+          ...mockNotification,
+          type: 'ADDON_AUTOMATION',
+          discordSyncError: 'Check bot permissions',
+        }}
+      />
+    );
+    expect(screen.getByText(/Check bot permissions/)).toBeTruthy();
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/event/event-123/settings/addons'
+    );
+  });
   beforeEach(() => {
     vi.clearAllMocks();
   });

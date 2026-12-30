@@ -24,6 +24,7 @@ export function AttendeeSlate({
   userId,
   userRole,
   member,
+  source,
   itemKey,
   eventDateTime,
 }: {
@@ -41,6 +42,7 @@ export function AttendeeSlate({
       }
     >;
   };
+  source?: string;
   itemKey: string;
   eventDateTime: Date | null;
 }) {
@@ -78,6 +80,11 @@ export function AttendeeSlate({
             />
             <div>
               <div className='text-lg'>{fullName}</div>
+              {source && (
+                <div className='text-sm text-muted-foreground break-words'>
+                  {source}
+                </div>
+              )}
               {member.person?.user?.username && (
                 <div className='text-sm text-muted-foreground'>
                   @{member.person.user.username}

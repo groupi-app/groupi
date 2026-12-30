@@ -1,10 +1,19 @@
 'use client';
 
-import { Save as ActionSave } from 'lucide-react';
+import {
+  createDiscordEventSettingsHooks,
+  type DiscordSettingsConfig as SettingsConfig,
+} from '@groupi/shared/hooks';
+import {
+  updateDiscordEventDraft,
+  buildDiscordPublication,
+  type DiscordEventDraft,
+} from '@groupi/shared/utils';
+
 import { BUILTIN_COMPLETION } from '../../model/completion';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useAction, useQuery } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -21,6 +30,9 @@ import { useHasLinkedProviders } from '@/hooks/convex/use-accounts';
 
 import { api } from '@/convex/_generated/api';
 
+function getEventUrl(id: string) {
+  return `${process.env.NEXT_PUBLIC_BASE_URL || 'https://www.groupi.gg'}/event/${id}`;
+}
 const discordQueries = api.discord.queries;
 const discordActions = api.discord.actions;
 
@@ -253,29 +265,241 @@ function DiscordServerPicker({
 
 // ===== Create Wizard Config =====
 
-function DiscordCreateConfig({ formState, setFormState }: AddonConfigProps) {
-  const config = formState.addonConfigs?.['discord'] as
-    | { guildId: string; guildName: string }
-    | undefined;
+const { useDiscordRoles, useDiscordSettings } = createDiscordEventSettingsHooks(
+  function useListRoles() {
+    return useAction(api.discord.admission.listRoles);
+  }
+);
 
-  const handleSelect = (guild: DiscordGuild) => {
-    setFormState({
-      ...formState,
-      addonConfigs: {
-        ...formState.addonConfigs,
-        discord: { guildId: guild.id, guildName: guild.name },
-      },
-    });
-  };
-
+function DiscordRoles({
+  draft,
+  change,
+}: {
+  draft: DiscordEventDraft;
+  change: (patch: Parameters<typeof updateDiscordEventDraft>[1]) => void;
+}) {
+  const { roles, options, retry } = useDiscordRoles(draft);
+  const { roleIds } = draft;
+  if (roles === undefined) return <p>Loading roles…</p>;
+  if (!roles)
+    return (
+      <Button type='button' variant='outline' onClick={retry}>
+        Couldn’t load roles. Retry
+      </Button>
+    );
   return (
-    <DiscordServerPicker
-      selectedGuildId={config?.guildId ?? null}
-      onSelect={handleSelect}
-    />
+    <div className='space-y-2 max-h-60 overflow-y-auto'>
+      <p>Members need any one selected role.</p>
+      {!roles.length && <p>No roles available. Add a role in Discord first.</p>}
+      {options.map(role => (
+        <label key={role.id} className='flex items-center gap-2'>
+          <input
+            type='checkbox'
+            checked={roleIds.includes(role.id)}
+            onChange={e =>
+              change({
+                roleIds: e.target.checked
+                  ? [...roleIds, role.id]
+                  : roleIds.filter(id => id !== role.id),
+              })
+            }
+          />
+          {role.name}
+        </label>
+      ))}
+    </div>
   );
 }
 
+type PreviewEvent = Parameters<typeof buildDiscordPublication>[0];
+
+function DiscordSettings({
+  initial,
+  previous,
+  event,
+  onChange,
+  onSave,
+  isSaving,
+}: {
+  initial?: SettingsConfig;
+  previous?: SettingsConfig;
+  event: PreviewEvent;
+  onChange?: (config: SettingsConfig) => void;
+  onSave?: (config: SettingsConfig) => void;
+  isSaving?: boolean;
+}) {
+  const { draft, result, commit, change } = useDiscordSettings(
+    initial,
+    previous,
+    onChange
+  );
+  const preview = buildDiscordPublication(event, draft);
+  function choice(label: string, selected: boolean, select: () => void) {
+    return (
+      <Button
+        type='button'
+        size='sm'
+        aria-pressed={selected}
+        variant={selected ? 'default' : 'outline'}
+        onClick={select}
+      >
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <div className='space-y-4 text-sm'>
+      <DiscordServerPicker
+        selectedGuildId={draft.guildId}
+        onSelect={guild =>
+          commit(
+            updateDiscordEventDraft(draft, {
+              guildId: guild.id,
+              guildName: guild.name,
+            }),
+            undefined,
+            guild.icon
+          )
+        }
+      />
+      {draft.guildId && (
+        <>
+          <p className='font-medium'>{draft.guildName}</p>
+          {previous && previous.guildId !== draft.guildId && (
+            <p className='text-warning'>
+              Changing servers removes the old Discord event and clears its
+              roles.
+            </p>
+          )}
+          <label className='flex items-center gap-2'>
+            <Switch
+              checked={draft.admissionEnabled}
+              onCheckedChange={admissionEnabled =>
+                change(
+                  !admissionEnabled && !draft.roleIds.length
+                    ? { admissionEnabled, audience: 'all' }
+                    : { admissionEnabled }
+                )
+              }
+            />
+            Allow admission through Discord
+          </label>
+          {draft.admissionEnabled && (
+            <>
+              <div className='flex flex-wrap gap-2'>
+                {choice('All server members', draft.audience === 'all', () =>
+                  change({ audience: 'all' })
+                )}
+                {choice('Selected roles', draft.audience === 'selected', () =>
+                  change({ audience: 'selected' })
+                )}
+              </div>
+              {draft.audience === 'selected' && (
+                <DiscordRoles
+                  key={draft.guildId}
+                  draft={draft}
+                  change={change}
+                />
+              )}
+              <div className='flex flex-wrap gap-2'>
+                {choice('Join directly', draft.admissionMode === 'direct', () =>
+                  change({ admissionMode: 'direct' })
+                )}
+                {choice(
+                  'Require approval',
+                  draft.admissionMode === 'approval',
+                  () => change({ admissionMode: 'approval' })
+                )}
+              </div>
+            </>
+          )}
+          <p className='font-medium'>Discord announcement</p>
+          <div className='flex flex-wrap gap-2'>
+            {choice(
+              'Limited details',
+              draft.publicationMode === 'limited',
+              () => change({ publicationMode: 'limited' })
+            )}
+            {choice('Full details', draft.publicationMode === 'full', () =>
+              change({ publicationMode: 'full' })
+            )}
+          </div>
+          {draft.publicationMode === 'full' && (
+            <p className='text-warning'>
+              Everyone in the server can see the description and location, even
+              if only certain members can join.
+            </p>
+          )}
+          <div
+            className='rounded-card bg-muted p-3 space-y-1 break-words'
+            aria-live='polite'
+          >
+            <p className='font-semibold'>{preview.name}</p>
+            <p>
+              {preview.chosenDateTime
+                ? new Date(preview.chosenDateTime).toLocaleString()
+                : 'Share the Groupi link now. Discord publishes when the date is final.'}
+              {preview.chosenEndDateTime &&
+                ' – ' + new Date(preview.chosenEndDateTime).toLocaleString()}
+            </p>
+            <p className='whitespace-pre-wrap'>{preview.description}</p>
+            <p>{preview.location}</p>
+          </div>
+          <p className='text-muted-foreground'>
+            Interested on Discord doesn’t join the Event or RSVP in Groupi.
+          </p>
+          {result.error && <p role='alert'>{result.error}</p>}
+          {result.confirmation && (
+            <div className='space-y-2'>
+              <p>{result.confirmation.message}</p>
+              <Button
+                type='button'
+                onClick={() => commit(draft, result.confirmation?.key)}
+              >
+                Confirm access
+              </Button>
+            </div>
+          )}
+          {onSave && (
+            <Button
+              type='button'
+              disabled={!result.config || isSaving}
+              onClick={() => result.config && onSave(result.config)}
+            >
+              Save Changes
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function DiscordCreateConfig({ formState, setFormState }: AddonConfigProps) {
+  const date =
+    formState.dateType === 'single' ? formState.singleDateTime : undefined;
+  return (
+    <DiscordSettings
+      initial={formState.addonConfigs?.discord as SettingsConfig | undefined}
+      event={{
+        title: formState.title ?? '',
+        description: formState.description,
+        location: formState.location,
+        chosenDateTime: date ? Date.parse(date.startDateTime) : undefined,
+        chosenEndDateTime: date?.endDateTime
+          ? Date.parse(date.endDateTime)
+          : undefined,
+        eventUrl: getEventUrl('[event-link]'),
+      }}
+      onChange={discord =>
+        setFormState({
+          ...formState,
+          addonConfigs: { ...formState.addonConfigs, discord },
+        })
+      }
+    />
+  );
+}
 // ===== Event Page Card =====
 
 function DiscordEventCard({ eventId, chosenDateTime }: EventCardProps) {
@@ -287,8 +511,8 @@ function DiscordEventCard({ eventId, chosenDateTime }: EventCardProps) {
     return (
       <Card className='rounded-card p-4 w-fit'>
         <div className='flex items-center gap-3'>
-          <div className='flex items-center justify-center size-9 rounded-card bg-[#5865F2]/10 shrink-0'>
-            <Icons.discord className='size-5 text-[#5865F2]' />
+          <div className='flex items-center justify-center size-9 rounded-card bg-primary/10 shrink-0'>
+            <Icons.discord className='size-5 text-primary' />
           </div>
           <div>
             <p className='font-medium'>Discord Event</p>
@@ -309,8 +533,8 @@ function DiscordEventCard({ eventId, chosenDateTime }: EventCardProps) {
   return (
     <Card className='rounded-card p-4 w-fit'>
       <div className='flex items-center gap-3'>
-        <div className='flex items-center justify-center size-9 rounded-card bg-[#5865F2]/10 shrink-0'>
-          <Icons.discord className='size-5 text-[#5865F2]' />
+        <div className='flex items-center justify-center size-9 rounded-card bg-primary/10 shrink-0'>
+          <Icons.discord className='size-5 text-primary' />
         </div>
         <div>
           <p className='font-medium'>Discord Event</p>
@@ -342,60 +566,106 @@ function DiscordEventCard({ eventId, chosenDateTime }: EventCardProps) {
 
 // ===== Manage Page Config =====
 
+function DiscordSync({ eventId }: { eventId: ManageConfigProps['eventId'] }) {
+  const info = useQuery(discordQueries.getDiscordEventInfo, { eventId });
+  const source = useQuery(api.discord.admission.sources, { eventId });
+  const retry = useMutation(api.discord.mutations.retryDiscordSync);
+  const reconnect = useAction(api.discord.admission.reconnect);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function run(operation: () => Promise<unknown>) {
+    setBusy(true);
+    setMessage('');
+    try {
+      await operation();
+    } catch {
+      setMessage(
+        'Check that the bot is installed and has permission to manage events, then try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!info && !source?.suspension) return null;
+  return (
+    <div className='px-4 pb-3 space-y-2 text-sm' aria-live='polite'>
+      {info && (
+        <p>
+          Discord ·{' '}
+          {
+            {
+              waiting: 'Waiting for a date',
+              syncing: 'Syncing…',
+              synced: 'Synced',
+              retrying: 'Retrying automatically',
+              failed: 'Sync failed',
+            }[info.status]
+          }
+        </p>
+      )}
+      {info?.error && (
+        <p className='text-warning'>
+          {info.error} Old details may still be visible on Discord.
+        </p>
+      )}
+      {info?.status === 'failed' && (
+        <Button
+          type='button'
+          size='sm'
+          disabled={busy}
+          onClick={() => run(() => retry({ eventId }))}
+        >
+          Retry sync
+        </Button>
+      )}
+      {source?.suspension === 'roles' && (
+        <p role='alert'>
+          Admission paused. Replace the deleted roles or explicitly choose all
+          server members.
+        </p>
+      )}
+      {source?.suspension === 'bot' && (
+        <>
+          <p>
+            Admission paused. Add the bot back to the saved server, then
+            reconnect.
+          </p>
+          <Button
+            type='button'
+            size='sm'
+            disabled={busy}
+            onClick={() => run(() => reconnect({ eventId }))}
+          >
+            Reconnect
+          </Button>
+        </>
+      )}
+      {message && <p role='alert'>{message}</p>}
+    </div>
+  );
+}
+
 function DiscordManageConfig({
   config,
-  onDraftChange,
+  event,
+  eventId,
   onSave,
   onDisable,
   isSaving,
+  persistedConfig,
+  disabledConfig,
 }: ManageConfigProps) {
-  const currentGuildId = (config?.guildId as string) ?? null;
-  const currentGuildName = (config?.guildName as string) ?? '';
-  const [selectedGuildId, setSelectedGuildId] = useState<string | null>(
-    currentGuildId
-  );
-  const [selectedGuildName, setSelectedGuildName] = useState(currentGuildName);
-  const enabled = config !== null;
-  const [pendingEnable, setPendingEnable] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const isOn = enabled || pendingEnable;
-
-  const handleToggle = async (checked: boolean) => {
-    if (!checked) {
-      setExpanded(false);
-      setPendingEnable(false);
-      await onDisable();
-    } else if (selectedGuildId && selectedGuildName) {
-      await onSave({ guildId: selectedGuildId, guildName: selectedGuildName });
-      setExpanded(true);
-    } else {
-      setPendingEnable(true);
-      setExpanded(true);
-    }
-  };
-
-  const handleSelect = (guild: DiscordGuild) => {
-    setSelectedGuildId(guild.id);
-    setSelectedGuildName(guild.name);
-    onDraftChange?.({ guildId: guild.id, guildName: guild.name });
-  };
-
-  const handleSave = async () => {
-    if (!selectedGuildId || !selectedGuildName) return;
-    if (
-      (await onSave({
-        guildId: selectedGuildId,
-        guildName: selectedGuildName,
-      })) === false
-    )
-      return;
-    setPendingEnable(false);
-  };
-
-  const hasChanges =
-    selectedGuildId !== currentGuildId ||
-    selectedGuildName !== currentGuildName;
-
+  const [pending, setPending] = useState(false);
+  const isOn = !!config || pending;
+  const previous = (
+    persistedConfig === undefined ? config : persistedConfig
+  ) as SettingsConfig | null;
+  async function handleToggle(checked: boolean) {
+    if (!checked && config && (await onDisable()) === false) return;
+    setPending(checked);
+    setExpanded(checked);
+  }
   return (
     <Card
       className={cn(
@@ -435,53 +705,34 @@ function DiscordManageConfig({
           data-test='addon-toggle-discord'
         />
       </div>
+      <DiscordSync eventId={eventId} />
       <Collapsible open={isOn && expanded}>
         <CollapsibleContent>
-          <div className='px-4 pb-4 pt-0 space-y-3'>
-            <DiscordServerPicker
-              selectedGuildId={selectedGuildId}
-              onSelect={handleSelect}
+          <div className='px-4 pb-4'>
+            <DiscordSettings
+              initial={
+                ((config ?? disabledConfig) as SettingsConfig) ?? undefined
+              }
+              previous={previous ?? undefined}
+              event={{
+                ...event,
+                title: event?.title ?? '',
+                eventUrl: getEventUrl(eventId),
+              }}
+              isSaving={isSaving}
+              onSave={async next => {
+                if ((await onSave(next)) !== false) {
+                  setPending(false);
+                  setExpanded(false);
+                }
+              }}
             />
-            {hasChanges && selectedGuildId && currentGuildId && (
-              <>
-                <p className='text-sm text-warning'>
-                  Changing servers will delete the existing Discord event and
-                  create a new one.
-                </p>
-                <Button
-                  icon={<ActionSave aria-hidden='true' className='size-4' />}
-                  type='button'
-                  size='sm'
-                  onClick={handleSave}
-                  disabled={isSaving}
-                  isLoading={isSaving}
-                >
-                  Save Changes
-                </Button>
-              </>
-            )}
-            {!onDraftChange &&
-              (hasChanges || pendingEnable) &&
-              selectedGuildId &&
-              !currentGuildId && (
-                <Button
-                  icon={<ActionSave aria-hidden='true' className='size-4' />}
-                  type='button'
-                  size='sm'
-                  onClick={handleSave}
-                  disabled={isSaving}
-                  isLoading={isSaving}
-                >
-                  Save
-                </Button>
-              )}
           </div>
         </CollapsibleContent>
       </Collapsible>
     </Card>
   );
 }
-
 // ===== Definition =====
 
 export const discordAddon: AddonDefinition = {
