@@ -20,6 +20,29 @@ function identity(source, deployment) {
   );
 }
 
+function retainedAtCompletion(release, point, startedAt, completedAt) {
+  const original = release.recoveryPoint;
+  return (
+    point?.available === true &&
+    point.verified === true &&
+    point.database === true &&
+    point.storage === true &&
+    point.deploymentId === original.deploymentId &&
+    point.revision === original.revision &&
+    point.candidateRevision === original.candidateRevision &&
+    point.createdAt === original.createdAt &&
+    Number.isSafeInteger(startedAt) &&
+    Number.isSafeInteger(point.verifiedAt) &&
+    point.verifiedAt >= startedAt &&
+    Number.isSafeInteger(completedAt) &&
+    point.verifiedAt <= completedAt &&
+    Number.isSafeInteger(point.retainedUntil) &&
+    point.retainedUntil - completedAt >= 7 * 86_400_000 &&
+    (release.recoveryDeadline === undefined ||
+      point.retainedUntil >= release.recoveryDeadline)
+  );
+}
+
 export async function runStagingRollout(request, adapter, probes = {}) {
   const { revision, kind } = request;
   if (
@@ -123,6 +146,24 @@ export async function runStagingRollout(request, adapter, probes = {}) {
         discordDelivery: policy.discordDelivery,
       };
       backend = previous.backend;
+      if (!reuseBackend) {
+        release = structuredClone(
+          await adapter.backendRelease(request, previous)
+        );
+        if (
+          release?.deploymentId !== previous.backend?.deploymentId ||
+          release?.deploymentId !== 'zany-rooster-824' ||
+          release?.priorWebDeploymentId !== previous.web?.deploymentId ||
+          release?.previousRevision !== previous.backend?.commit ||
+          release?.candidateRevision !== revision
+        )
+          return outcome('blocked-recovery');
+        if (
+          release.kind === 'destructive' &&
+          (await adapter.authorizeDestructive(release)) !== true
+        )
+          return outcome('blocked-destructive');
+      }
       phase = 'web-build';
       selectedWeb = reuseWeb
         ? previous.web
@@ -141,16 +182,6 @@ export async function runStagingRollout(request, adapter, probes = {}) {
         adapter.verifyTransition({ previous, selectedWeb, backend, candidate });
       if ((await transition()) !== true) return outcome('blocked-target');
       if (!reuseBackend) {
-        release = await adapter.backendRelease(request, previous);
-        if (
-          release?.deploymentId !== previous.backend?.deploymentId ||
-          release?.deploymentId !== 'zany-rooster-824' ||
-          release?.priorWebDeploymentId !== previous.web?.deploymentId ||
-          release?.previousRevision !== previous.backend?.commit ||
-          release?.candidateRevision !== revision
-        )
-          return outcome('blocked-recovery');
-        if ((await transition()) !== true) return outcome('blocked-target');
         if (!(await current())) return outcome('superseded');
         release = { ...release, now: (probes?.now ?? Date.now)() };
         const prerequisites = assessBackendRelease(release);
@@ -162,7 +193,12 @@ export async function runStagingRollout(request, adapter, probes = {}) {
         phase = 'backend';
         // This call must reach a safe stopping point and reconcile any provider
         // operation before returning or throwing, even when a newer merge arrives.
-        backend = await adapter.deployBackend(candidate, release);
+        backend = await adapter.deployBackend(
+          candidate,
+          release,
+          probes.now ?? Date.now
+        );
+        if (backend === false) return outcome('blocked-recovery');
         if (!identity(candidate, backend)) throw new Error('backend identity');
       }
 
@@ -231,7 +267,19 @@ export async function runStagingRollout(request, adapter, probes = {}) {
       };
       phase = 'publication';
       if (!(await current())) return outcome('superseded');
-      if ((await adapter.publishIfCurrent(request, verified)) !== true) {
+      let confirmRetention;
+      if (release && release.kind !== 'routine') {
+        const startedAt = now();
+        const point = structuredClone(await adapter.readRecoveryPoint(release));
+        confirmRetention = () =>
+          startedAt >= followUpAt &&
+          retainedAtCompletion(release, point, startedAt, now());
+        if (!confirmRetention()) return outcome('owner-review', { phase });
+      }
+      if (
+        (await adapter.publishIfCurrent(request, verified, confirmRetention)) !==
+        true
+      ) {
         if (await current()) return outcome('owner-review', { phase });
         return outcome('superseded');
       }
@@ -261,12 +309,15 @@ export async function runStagingRollout(request, adapter, probes = {}) {
           return outcome('recovered', { phase, recovery });
         }
         if (phase === 'backend' && release) {
-          const failure = await adapter.backendFailure(request, previous);
+          const failure = structuredClone(
+            await adapter.backendFailure(request, previous)
+          );
+          const now = probes.now ?? Date.now;
           if (
-            assessBackendFailure({ ...failure, release }).action ===
+            assessBackendFailure({ ...failure, release, now: now() }).action ===
             'redeploy-prior-code'
           ) {
-            await adapter.restoreBackend(previous, release);
+            await adapter.restoreBackend(previous, release, failure, now);
             const recovery = await verifyRetained(previous.backend);
             return outcome('recovered', { phase, recovery });
           }
