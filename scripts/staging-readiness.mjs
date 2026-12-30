@@ -7,18 +7,20 @@ const backendOrigin = 'https://zany-rooster-824.convex.cloud';
 const siteOrigin = 'https://zany-rooster-824.convex.site';
 const webPath = '/.well-known/e2e-config.json';
 const sha = /^[a-f0-9]{40}$/;
-const host = /^groupi-[a-z0-9-]+\.vercel\.app$/;
+const host = /^groupi-(?!git-)[a-z0-9]+(?:-[a-z0-9]+)*\.vercel\.app$/;
 const deploymentId = /^dpl_[a-zA-Z0-9]+$/;
 const projectId = /^prj_[a-zA-Z0-9]+$/;
 const positiveId = id => Number.isSafeInteger(id) && id > 0;
+const validString = (pattern, value) =>
+  typeof value === 'string' && pattern.test(value);
 
 function validWeb(web) {
   return (
-    host.test(web?.deploymentHost) &&
-    deploymentId.test(web?.deploymentId) &&
-    projectId.test(web?.projectId) &&
-    sha.test(web?.commit) &&
-    sha.test(web?.fingerprint) &&
+    validString(host, web?.deploymentHost) &&
+    validString(deploymentId, web?.deploymentId) &&
+    validString(projectId, web?.projectId) &&
+    validString(sha, web?.commit) &&
+    validString(sha, web?.fingerprint) &&
     web.environment === 'preview' &&
     web.branch === 'test' &&
     web.convexUrl === backendOrigin &&
@@ -84,28 +86,50 @@ const backendKeys = [
   'origin',
 ];
 async function json(fetcher, url) {
+  let response;
   try {
-    const response = await fetcher(url, {
+    response = await fetcher(url, {
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(10000),
     });
-    if (response.ok && !response.redirected) return await response.json();
+  } catch {
+    // Fetch rejects redirects without exposing a status. Never retry an
+    // ambiguous alias failure as ordinary propagation.
+    if (url === alias + webPath)
+      throw new Error('Staging alias request failed or redirected');
+    return null;
+  }
+  if (
+    response.redirected ||
+    (response.status >= 300 && response.status < 400) ||
+    (response.url && response.url !== url)
+  ) {
+    if (url === alias + webPath)
+      throw new Error('Staging alias redirected or changed origin');
+    return null;
+  }
+  try {
+    if (response.ok) return await response.json();
   } catch {
     // Keep provider response details and request URLs out of failure reports.
   }
   return null;
 }
 
-export async function checkStagingBackend(backend, { fetcher = fetch } = {}) {
+function requireBackendIdentity(backend) {
   if (
     backend?.deploymentId !== 'zany-rooster-824' ||
     backend.origin !== backendOrigin ||
     backend.environment !== 'staging' ||
-    !sha.test(backend.commit) ||
-    !sha.test(backend.fingerprint)
+    !validString(sha, backend.commit) ||
+    !validString(sha, backend.fingerprint)
   )
     throw new Error('Invalid expected staging backend identity');
+}
+
+export async function checkStagingBackend(backend, { fetcher = fetch } = {}) {
+  requireBackendIdentity(backend);
   const health = await json(fetcher, siteOrigin + '/api/v2/health');
   if (health?.status !== 'ok')
     throw new Error('Staging backend health unavailable');
@@ -147,7 +171,8 @@ export async function checkStaging(
       server?.fingerprint === frontend?.fingerprint,
   } = {}
 ) {
-  if (!compatible(web, backend))
+  requireBackendIdentity(backend);
+  if ((await compatible(web, backend)) !== true)
     throw new Error('Invalid expected staging backend identity');
   const verifiedWeb = await checkStagingWeb(web, { fetcher });
   const webKeys = Object.keys(verifiedWeb);
