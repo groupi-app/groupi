@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runStagingSmoke } from './staging-smoke.mjs';
+import { runImmutableStagingSmoke, runStagingSmoke } from './staging-smoke.mjs';
 
 test('keeps browser work closed and returns a sanitized report when pair verification fails', async () => {
   const result = await runStagingSmoke(
@@ -11,7 +11,7 @@ test('keeps browser work closed and returns a sanitized report when pair verific
       },
     },
     {
-      checkPair: async () => {
+      fetcher: async () => {
         throw new Error('private provider response');
       },
     }
@@ -29,6 +29,8 @@ const alias = 'https://test.groupi.gg';
 const immutable = 'https://groupi-fixture.vercel.app';
 const site = 'https://zany-rooster-824.convex.site';
 const backend = {
+  deploymentId: 'zany-rooster-824',
+  environment: 'staging',
   commit: 'a'.repeat(40),
   fingerprint: 'b'.repeat(40),
   origin: 'https://zany-rooster-824.convex.cloud',
@@ -38,12 +40,20 @@ const pair = {
   alias,
   backend,
   web: {
+    deploymentId: 'dpl_fixture',
+    projectId: 'prj_fixture',
+    commit: backend.commit,
+    fingerprint: backend.fingerprint,
+    branch: 'test',
+    environment: 'preview',
     deploymentHost: new URL(immutable).hostname,
     convexSiteUrl: site,
     convexUrl: backend.origin,
   },
 };
 const expected = {
+  web: pair.web,
+  backend,
   smoke: {
     passkeyRpId: 'test.groupi.gg',
     emailDelivery: true,
@@ -61,7 +71,31 @@ const configuration = {
   required: { auth: true, discordOAuth: true, googleOAuth: true },
 };
 function configFetcher(overrides = {}, fixtureLogin = false) {
-  return async url => {
+  return async (url, options) => {
+    if (options.method === 'POST') {
+      if ([site + '/bug-reports', site + '/bug-reports/receipt'].includes(url))
+        return Response.json(
+          { status: 'failed', code: 'forbidden' },
+          { status: 403 }
+        );
+      if (
+        [alias, immutable].some(
+          origin => url === origin + '/api/bug-reports/receipt'
+        )
+      )
+        return Response.json(
+          { status: 'failed', code: 'invalid-submission-id' },
+          { status: 400 }
+        );
+      assert.fail('Unexpected POST');
+    }
+    if (url === site + '/api/v2/health') return Response.json({ status: 'ok' });
+    if (
+      [alias, immutable].some(
+        origin => url === origin + '/.well-known/e2e-config.json'
+      )
+    )
+      return Response.json(pair.web);
     if (url === site + '/.well-known/staging-identity') {
       return Response.json({
         ...backend,
@@ -82,7 +116,6 @@ test('rejects unsafe web test authentication even when the backend attests to sa
     expected,
     {},
     {
-      checkPair: async () => pair,
       fetcher: configFetcher({}, true),
     }
   );
@@ -105,7 +138,6 @@ for (const drift of [
         expected,
         {},
         {
-          checkPair: async () => pair,
           fetcher: configFetcher(drift),
         }
       );
@@ -118,6 +150,7 @@ for (const drift of [
 // Replay browser traffic at the adapter boundary with no network or deployment access.
 function browserFixture(faults = {}) {
   const forwarded = [];
+  const forms = [];
   const contained = [];
   const browserTypes = Object.fromEntries(
     ['chromium', 'firefox', 'webkit'].map(engine => [
@@ -146,6 +179,7 @@ function browserFixture(faults = {}) {
                 },
                 fetch: async () => {
                   forwarded.push(method);
+                  if (url.endsWith('/report-bug')) forms.push(url);
                   return {
                     status: () =>
                       faults.script && resourceType === 'script' ? 500 : 200,
@@ -174,7 +208,23 @@ function browserFixture(faults = {}) {
                 },
                 goto: async url => {
                   assert.equal(scriptInstalled, true);
-                  origin = url;
+                  origin = new URL(url).origin;
+                  if (url === origin + '/report-bug') {
+                    await fixture(url, 'document');
+                    if (faults.reportWrite) {
+                      await fixture(
+                        origin + '/api/bug-reports',
+                        'fetch',
+                        'POST'
+                      );
+                      await fixture(
+                        origin + '/api/bug-reports/receipt',
+                        'fetch',
+                        'POST'
+                      );
+                    }
+                    return;
+                  }
                   await fixture(origin, 'document');
                   await fixture(origin + '/_next/static/chunk.js', 'script');
                   if (faults.telemetry)
@@ -218,11 +268,18 @@ function browserFixture(faults = {}) {
                   });
                 },
                 waitForURL: async () => {},
-                getByRole: () => ({
+                getByRole: (role, { name }) => ({
                   first() {
                     return this;
                   },
-                  waitFor: async () => {},
+                  waitFor: async () => {
+                    if (
+                      faults.noForm &&
+                      role === 'textbox' &&
+                      name === 'What happened?'
+                    )
+                      throw new Error('Missing report description');
+                  },
                   click: async () => {},
                   focus: async () => {},
                   evaluate: async () => true,
@@ -236,13 +293,40 @@ function browserFixture(faults = {}) {
       },
     ])
   );
-  return { browserTypes, forwarded, contained };
+  return { browserTypes, forwarded, contained, forms };
 }
+
+test('checks only the immutable frontend before cutover and rechecks its identity', async () => {
+  const urls = [];
+  const { browserTypes } = browserFixture();
+  const result = await runImmutableStagingSmoke(expected, browserTypes, {
+    fetcher: (url, options) => {
+      urls.push(url);
+      return configFetcher()(url, options);
+    },
+  });
+  assert.equal(result.status, 'passed');
+  assert.equal(result.signedInBehavior, 'unverified');
+  assert.deepEqual(
+    result.checks.map(({ engine, target }) => [engine, target]),
+    [
+      ['chromium', 'immutable'],
+      ['firefox', 'immutable'],
+      ['webkit', 'immutable'],
+    ]
+  );
+  assert.ok(urls.every(url => !url.startsWith(alias)));
+  for (const url of [
+    immutable + '/.well-known/e2e-config.json',
+    immutable + '/api/auth/e2e-login',
+    site + '/api/v2/health',
+  ])
+    assert.equal(urls.filter(value => value === url).length, 2);
+});
 
 test('reports both verified targets for every browser and marks signed-in behavior unverified', async () => {
   const { browserTypes } = browserFixture();
   const result = await runStagingSmoke(expected, browserTypes, {
-    checkPair: async () => pair,
     fetcher: configFetcher(),
   });
   assert.equal(result.status, 'passed');
@@ -268,7 +352,6 @@ test('reports wrong sockets, broken scripts, mutations and failed public queries
     connection: true,
   });
   const result = await runStagingSmoke(expected, browserTypes, {
-    checkPair: async () => pair,
     fetcher: configFetcher(),
   });
   assert.equal(result.status, 'failed');
@@ -286,7 +369,6 @@ test('reports wrong sockets, broken scripts, mutations and failed public queries
 test('blocks Convex mutation frames even on the verified backend socket', async () => {
   const { browserTypes, forwarded } = browserFixture({ socketWrite: true });
   const result = await runStagingSmoke(expected, browserTypes, {
-    checkPair: async () => pair,
     fetcher: configFetcher(),
   });
   assert.equal(result.status, 'failed');
@@ -299,7 +381,6 @@ test('contains same-origin telemetry without forwarding it', async () => {
     telemetry: true,
   });
   const result = await runStagingSmoke(expected, browserTypes, {
-    checkPair: async () => pair,
     fetcher: configFetcher(),
   });
   assert.equal(result.status, 'passed');
@@ -313,7 +394,6 @@ test('rejects POSTs to telemetry lookalike paths', async () => {
     telemetryLookalike: true,
   });
   const result = await runStagingSmoke(expected, browserTypes, {
-    checkPair: async () => pair,
     fetcher: configFetcher(),
   });
   assert.deepEqual(result.checks[0].failures, ['http-write-blocked']);
@@ -331,7 +411,6 @@ for (const udfPath of [
       socketQuery: { type: 'Add', udfPath, args: [{}] },
     });
     const result = await runStagingSmoke(expected, browserTypes, {
-      checkPair: async () => pair,
       fetcher: configFetcher(),
     });
     assert.equal(result.status, 'passed');
@@ -359,10 +438,154 @@ for (const [name, overrides] of Object.entries({
       },
     });
     const result = await runStagingSmoke(expected, browserTypes, {
-      checkPair: async () => pair,
       fetcher: configFetcher(),
     });
     assert.deepEqual(result.checks[0].failures, ['socket-write-blocked']);
     assert.ok(forwarded.every(method => method === 'GET'));
   });
 }
+
+test('loads the report form on each target without allowing browser submissions or receipt requests', async () => {
+  const { browserTypes, forms, forwarded } = browserFixture({
+    reportWrite: true,
+  });
+  const result = await runStagingSmoke(expected, browserTypes, {
+    fetcher: configFetcher(),
+  });
+  assert.deepEqual(
+    forms,
+    Array(3)
+      .fill([alias + '/report-bug', immutable + '/report-bug'])
+      .flat()
+  );
+  assert.ok(forwarded.every(method => method === 'GET'));
+  for (const check of result.checks)
+    assert.deepEqual(check.failures, ['http-write-blocked']);
+});
+
+test('fails when the report description is missing', async () => {
+  const { browserTypes } = browserFixture({ noForm: true });
+  const result = await runStagingSmoke(expected, browserTypes, {
+    fetcher: configFetcher(),
+  });
+  assert.equal(result.status, 'failed');
+  assert.deepEqual(result.checks[0].failures, ['browser-journey']);
+});
+
+for (const [run, origins] of [
+  [runImmutableStagingSmoke, [immutable]],
+  [runStagingSmoke, [alias, immutable]],
+]) {
+  test(
+    run.name + ' sends only empty, anonymous, redirect-free negative probes',
+    async () => {
+      const posts = [];
+      const { browserTypes } = browserFixture();
+      const result = await run(expected, browserTypes, {
+        fetcher: (url, options) => {
+          if (options.method === 'POST') posts.push({ url, options });
+          return configFetcher()(url, options);
+        },
+      });
+      assert.equal(result.status, 'passed');
+      assert.deepEqual(
+        posts.map(post => post.url),
+        [
+          site + '/bug-reports',
+          site + '/bug-reports/receipt',
+          ...origins.map(origin => origin + '/api/bug-reports/receipt'),
+        ]
+      );
+      for (const { options } of posts) {
+        assert.equal(options.body, '{}');
+        assert.deepEqual(options.headers, {
+          'Content-Type': 'application/json',
+        });
+        assert.equal(options.credentials, 'omit');
+        assert.equal(options.redirect, 'error');
+        assert.equal(options.cache, 'no-store');
+      }
+    }
+  );
+
+  test(
+    run.name + ' never probes a substituted backend or unreviewed host',
+    async () => {
+      for (const patch of [
+        { convexSiteUrl: 'https://other.convex.site' },
+        { deploymentHost: 'groupi.gg' },
+      ]) {
+        const requests = [];
+        const result = await run(
+          { ...expected, web: { ...expected.web, ...patch } },
+          browserFixture().browserTypes,
+          { fetcher: async url => requests.push(url) }
+        );
+        assert.deepEqual(result.failures, ['pair-unverified']);
+        assert.deepEqual(requests, []);
+      }
+    }
+  );
+}
+
+for (const [url, status, code, failure] of [
+  [site + '/bug-reports', 404, 'missing', 'direct-report'],
+  [site + '/bug-reports/receipt', 200, 'accepted', 'direct-receipt'],
+  [alias + '/api/bug-reports/receipt', 502, 'unavailable', 'alias-receipt'],
+  [
+    immutable + '/api/bug-reports/receipt',
+    400,
+    'invalid-input',
+    'immutable-receipt',
+  ],
+]) {
+  test('fails closed with sanitized evidence for ' + failure, async () => {
+    const result = await runStagingSmoke(
+      expected,
+      browserFixture().browserTypes,
+      {
+        fetcher: (request, options) =>
+          request === url
+            ? Response.json({ code, details: 'private response' }, { status })
+            : configFetcher()(request, options),
+      }
+    );
+    assert.equal(result.status, 'failed');
+    assert.deepEqual(result.failures, [failure]);
+    assert.ok(!JSON.stringify(result).includes('private response'));
+  });
+}
+
+test('pre-alias acceptance fails if the immutable identity changes after browsing', async () => {
+  let reads = 0;
+  const result = await runImmutableStagingSmoke(
+    expected,
+    browserFixture().browserTypes,
+    {
+      fetcher: (url, options) => {
+        if (url === immutable + '/.well-known/e2e-config.json' && ++reads === 2)
+          return Response.json({ ...pair.web, deploymentId: 'dpl_other' });
+        return configFetcher()(url, options);
+      },
+    }
+  );
+  assert.equal(result.status, 'failed');
+  assert.deepEqual(result.failures, ['pair-or-configuration-changed']);
+});
+
+test('pre-alias configuration drift blocks every POST and browser case', async () => {
+  const posts = [];
+  const result = await runImmutableStagingSmoke(
+    expected,
+    browserFixture().browserTypes,
+    {
+      fetcher: (url, options) => {
+        if (options.method === 'POST') posts.push(url);
+        return configFetcher({ debugAuth: true })(url, options);
+      },
+    }
+  );
+  assert.deepEqual(result.failures, ['configuration-drift']);
+  assert.deepEqual(result.checks, []);
+  assert.deepEqual(posts, []);
+});
