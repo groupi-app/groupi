@@ -1,6 +1,8 @@
 const revisions = /^[0-9a-f]{40}$/;
 
 const riskyChanges = new Set(['expansion', 'migration', 'destructive']);
+const day = 86_400_000;
+const immediateWindow = 5 * 60_000;
 
 function hasRecoveryPoint(release) {
   const {
@@ -8,38 +10,61 @@ function hasRecoveryPoint(release) {
     deploymentId,
     previousRevision,
     now,
+    releaseAt,
     recoveryDeadline,
   } = release;
   return (
     recoveryPoint?.verified === true &&
+    recoveryPoint.database === true &&
+    recoveryPoint.storage === true &&
     recoveryPoint.deploymentId === deploymentId &&
     recoveryPoint.revision === previousRevision &&
     Number.isSafeInteger(now) &&
-    Number.isSafeInteger(recoveryDeadline) &&
-    recoveryDeadline > now &&
+    Number.isSafeInteger(releaseAt) &&
+    releaseAt >= now &&
     Number.isSafeInteger(recoveryPoint.createdAt) &&
     recoveryPoint.createdAt >= 0 &&
     recoveryPoint.createdAt <= now &&
+    now - recoveryPoint.createdAt <= day &&
+    (release.kind === 'expansion' ||
+      (Number.isSafeInteger(release.preWriteStartedAt) &&
+        release.preWriteStartedAt >= 0 &&
+        recoveryPoint.createdAt >= release.preWriteStartedAt &&
+        now - recoveryPoint.createdAt <= immediateWindow &&
+        recoveryPoint.candidateRevision === release.candidateRevision)) &&
     Number.isSafeInteger(recoveryPoint.retainedUntil) &&
-    recoveryPoint.retainedUntil >= recoveryDeadline
+    recoveryPoint.retainedUntil - releaseAt >= 7 * day &&
+    (recoveryDeadline === undefined ||
+      (Number.isSafeInteger(recoveryDeadline) &&
+        recoveryDeadline > now &&
+        recoveryPoint.retainedUntil >= recoveryDeadline))
   );
 }
 
-function hasRecoveryQuota(quota) {
+function hasRecoveryQuota({ quota, deploymentId }) {
   return (
-    Number.isSafeInteger(quota?.availableBytes) &&
-    Number.isSafeInteger(quota?.requiredBytes) &&
+    quota?.verified === true &&
+    quota.deploymentId === deploymentId &&
+    Number.isSafeInteger(quota.availableBytes) &&
+    Number.isSafeInteger(quota.requiredBytes) &&
     quota.requiredBytes > 0 &&
     quota.availableBytes > quota.requiredBytes
   );
 }
 
-function hasCompatibility(compatibility, revision) {
+function hasCompatibility(release, compatibility, revision) {
   return (
     compatibility?.revision === revision &&
+    compatibility?.deploymentId === release.deploymentId &&
     compatibility?.existingRecords === true &&
-    compatibility.olderMobile === true &&
-    compatibility.priorWeb === true
+    typeof release.priorWebDeploymentId === 'string' &&
+    release.priorWebDeploymentId.trim() !== '' &&
+    compatibility.priorWeb?.deploymentId === release.priorWebDeploymentId &&
+    typeof compatibility.olderMobile?.revision === 'string' &&
+    revisions.test(compatibility.olderMobile.revision) &&
+    [compatibility.priorWeb, compatibility.olderMobile].every(
+      client => client.read === true && client.write === true
+    )
   );
 }
 
@@ -47,7 +72,8 @@ export function assessBackendRelease(release = {}) {
   const blockers = [];
 
   if (
-    !release.deploymentId ||
+    typeof release.deploymentId !== 'string' ||
+    !release.deploymentId.trim() ||
     typeof release.previousRevision !== 'string' ||
     typeof release.candidateRevision !== 'string' ||
     !revisions.test(release.previousRevision) ||
@@ -59,9 +85,17 @@ export function assessBackendRelease(release = {}) {
     blockers.push('prior-code-unavailable');
   }
 
+  if (
+    !hasCompatibility(release, release.compatibility, release.candidateRevision)
+  ) {
+    blockers.push('compatibility-unproven');
+  }
   if (riskyChanges.has(release.kind)) {
-    if (!hasCompatibility(release.compatibility, release.candidateRevision)) {
-      blockers.push('compatibility-unproven');
+    if (release.kind !== 'expansion' && release.resumptionRehearsed !== true) {
+      blockers.push('migration-resumption-unproven');
+    }
+    if (release.kind === 'destructive' && release.backfillComplete !== true) {
+      blockers.push('backfill-incomplete');
     }
     if (
       release.kind === 'destructive' &&
@@ -70,7 +104,7 @@ export function assessBackendRelease(release = {}) {
       blockers.push('client-migration-unproven');
     }
     if (!hasRecoveryPoint(release)) blockers.push('recovery-point-unavailable');
-    if (!hasRecoveryQuota(release.quota)) {
+    if (!hasRecoveryQuota(release)) {
       blockers.push('insufficient-recovery-quota');
     }
   } else if (release.kind !== 'routine') {
@@ -83,6 +117,8 @@ export function assessBackendRelease(release = {}) {
 export function assessBackendFailure({
   release,
   failure,
+  failedAt,
+  now,
   rollbackCompatibility,
 } = {}) {
   if (
@@ -94,7 +130,19 @@ export function assessBackendFailure({
 
   if (
     !assessBackendRelease(release).allowed ||
-    !hasCompatibility(rollbackCompatibility, release.previousRevision)
+    !hasCompatibility(release, rollbackCompatibility, release.previousRevision) ||
+    rollbackCompatibility.candidateRevision !== release.candidateRevision ||
+    rollbackCompatibility.olderMobile.revision !==
+      release.compatibility.olderMobile.revision ||
+    !Number.isSafeInteger(release.now) ||
+    release.now < 0 ||
+    !Number.isSafeInteger(failedAt) ||
+    failedAt < release.now ||
+    !Number.isSafeInteger(rollbackCompatibility.checkedAt) ||
+    rollbackCompatibility.checkedAt <= failedAt ||
+    !Number.isSafeInteger(now) ||
+    rollbackCompatibility.checkedAt > now ||
+    now - rollbackCompatibility.checkedAt > immediateWindow
   ) {
     return {
       action: 'owner-review',

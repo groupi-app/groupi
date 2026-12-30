@@ -5,6 +5,10 @@ backend. Hold the rollout and preserve the last working frontend when evidence i
 missing or inconclusive. Human QA may continue writing to staging after a recovery
 point is taken.
 
+- [Evidence for the gate](#evidence-for-the-gate)
+- [Failure and reverification](#failure-and-reverification)
+- [Rehearsal status](#rehearsal-status)
+
 | Change                         | Release prerequisites                                                                                                                                           |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Routine function update        | Retain the prior deployable revision and its build inputs. Use this classification for function-only updates that preserve persisted data and client contracts. |
@@ -30,17 +34,28 @@ evidence.
 - Pin the staging deployment identity, deployed backend revision and candidate
   revision. Check that the prior revision can still be deployed with its original
   build inputs and compatible configuration.
-- For risky changes verify that the recovery point belongs to the staging
-  deployment and prior revision, is usable and recent enough to meet the
-  approved recovery objective, and will remain available through the approved
-  recovery deadline. Check provider limits on backup retention and count as well
-  as available storage headroom. Supply conservative required bytes based on
-  the recovery operation, and require extra capacity beyond that estimate.
-- Bind compatibility proof to the candidate revision. Record the prior web and
-  older mobile revisions and the results for reads and writes against both old
-  and migrated records. For contraction, also record the evidence that the
-  affected clients have migrated. A scheduled deprecation date alone is
-  insufficient.
+- For every release bind compatibility proof to the deployment and candidate
+  revision. Check existing records. Record successful reads and writes for
+  the prior web deployment and supported older mobile revision against old
+  and migrated records. Keep all supported builds in the rehearsal report.
+- For expansion, migration and destructive changes verify a usable backup of
+  both database and file storage for this deployment and prior revision.
+  Expansion permits a backup up to 24 hours old at the pre-write check.
+  For migration or destructive work, take a new candidate-specific backup
+  after starting the locked pre-write step (`preWriteStartedAt`). The gate
+  allows at most five minutes between backup creation and the write check.
+  Restart that step after an interruption. Require a rehearsed safe stop and
+  resume (`resumptionRehearsed`). Before contraction prove both backfill
+  completion and client migration.
+- Use Unix milliseconds for all timestamps. Supply the check time (`now`)
+  and latest planned completion (`releaseAt`). Verify retention through seven
+  full days after completion, including provider limits on count and eviction.
+  An optional longer `recoveryDeadline` also applies. Recheck coverage if
+  completion slips and before recording success. Hold if coverage is uncertain.
+- Verify free restore capacity on the target deployment. Require
+  `quota.availableBytes` strictly above a positive, conservative
+  `quota.requiredBytes` estimate including files and temporary space. Hold
+  for owner review if limits or cost prevent verification.
 - Evaluate freshness again before mutation. Keep source revisions, sanitized
   outcomes and review links in the readiness report. Keep recovery credentials,
   backup contents and provider download URLs out of the report.
@@ -54,8 +69,11 @@ evidence.
 2. Escalate migration failures, uncertain writes and incomplete evidence to the
    owner. For a positively identified function failure in a routine or expansion
    release, redeploy prior code only when the prior revision has been proven
-   compatible with **current** persisted data and both earlier clients. Proof
-   from before the failed attempt is insufficient if data may have changed.
+   compatible with **current** persisted data and both earlier clients. Bind
+   rollback proof to the failed candidate, prior backend and same client builds.
+   Collect it after confirmed failure (`failedAt`) and supply a new decision
+   time (`now`) within five minutes of `checkedAt`. Repeat the check if
+   records change. Keep the lock until uncertain operations are reconciled.
 3. The recovery policy has no data restore action. If a recovery point is needed,
    rehearse recovery with disposable data and identify staging writes since the
    recovery point. Any persistent restore requires separate owner authorization
@@ -70,7 +88,9 @@ evidence.
 Run `node --test scripts/staging-backend-recovery.test.mjs` for a disposable
 policy rehearsal. It exercises backup unavailability, quota, compatibility and
 contraction gates, and recovery decisions with synthetic records including a
-post-recovery-point QA edit. The owner still needs provider recovery-point
+post-recovery-point QA edit and interrupted backfill. The
+[synthetic fixtures](../scripts/staging-backend-recovery.fixture.mjs) describe
+the evidence shape for tests only. The owner still needs provider recovery-point
 and quota evidence, an authorized disposable provider rehearsal, and a rerun
 against the actual prior web, older mobile and candidate revisions before applying
 this policy to a hosted risky release.
