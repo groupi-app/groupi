@@ -90,7 +90,10 @@ export async function runStagingRollout(request, adapter, probes = {}) {
           cwd: adapter.cwd,
           configuration: config,
         });
-      const candidate = source(revision, previous.targetConfiguration);
+      const configuration = structuredClone(previous.targetConfiguration);
+      const candidate = source(revision, configuration);
+      if ((await adapter.approvesSource(candidate, configuration)) !== true)
+        return outcome('blocked-approval');
       const reusable = (component, deployed) => {
         if (!fullRevision(deployed?.commit)) return false;
         try {

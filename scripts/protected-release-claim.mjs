@@ -11,6 +11,7 @@ const objectId = value =>
   value !== '0'.repeat(40);
 const maxAge = 15 * 60 * 1000;
 const fields = [
+  'requestKind',
   'repository',
   'repositoryId',
   'workflowId',
@@ -117,6 +118,7 @@ export function verifyReleaseEvidence({
   const observed = Date.parse(observation.observedAt);
   if (
     !exact(approval, fields) ||
+    !['automatic', 'manual', 'corrective'].includes(approval.requestKind) ||
     approval.repository !== 'groupi-app/groupi' ||
     approval.controllerRef !== 'refs/heads/main' ||
     approval.ref !== 'refs/heads/test' ||

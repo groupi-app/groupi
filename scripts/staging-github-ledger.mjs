@@ -11,6 +11,25 @@ const oid = value =>
   /^[a-f0-9]{40}$/.test(value) &&
   value !== '0'.repeat(40);
 
+export function validMonitor(monitor) {
+  if (!oid(monitor?.generation)) return false;
+  const { generation, status, report } = monitor;
+  const record = { generation, status };
+  if (['published', 'complete'].includes(status)) {
+    const { evidence, attempts } = report ?? {};
+    const allowed = ['healthy', 'public-unavailable', 'pair-unverified', 'configuration-drift', 'probe-incomplete'];
+    if (!Number.isSafeInteger(evidence) || evidence < 1 ||
+        !Array.isArray(attempts) ||
+        !(attempts.length === 1 || (attempts.length === 2 && attempts[0] === 'public-unavailable')) ||
+        !attempts.every(reason => allowed.includes(reason))) return false;
+    record.report = {
+      status: attempts.at(-1) === 'healthy' ? 'healthy' : 'unhealthy',
+      evidence, attempts, advancesQualification: false,
+    };
+  } else if (!['pending', 'uncertain'].includes(status)) return false;
+  return JSON.stringify(record) === JSON.stringify(monitor);
+}
+
 function validHistory(history) {
   const positive = value => Number.isSafeInteger(value) && value > 0;
   const seen = new Set();
@@ -19,6 +38,7 @@ function validHistory(history) {
     history.every((entry, index) => {
       const {
         revision,
+        requestKind,
         approvalId,
         runId,
         runAttempt,
@@ -28,6 +48,7 @@ function validHistory(history) {
       } = entry;
       if (
         !oid(revision) ||
+        !['automatic', 'manual', 'corrective'].includes(requestKind) ||
         ![approvalId, runId, runAttempt].every(positive) ||
         typeof checkpoint !== 'string' ||
         !/^[0-9a-f]{64}$/.test(checkpoint)
@@ -39,6 +60,7 @@ function validHistory(history) {
       }
       const record = {
         revision,
+        requestKind,
         approvalId,
         runId,
         runAttempt,
@@ -51,12 +73,18 @@ function validHistory(history) {
         if (!['verified', 'recovered', 'reconciled'].includes(status))
           return false;
         record.pair = publicPair(pair);
+        if (Object.hasOwn(entry, 'monitor')) {
+          if (!validMonitor(entry.monitor)) return false;
+          if (index !== history.length - 1 && (entry.monitor.status !== 'complete' ||
+            (entry.monitor.report.status === 'unhealthy' && history[index+1].requestKind !== 'corrective'))) return false;
+          record.monitor = entry.monitor;
+        }
       }
       return JSON.stringify(entry) === JSON.stringify(record);
     })
   );
 }
-async function read(transport) {
+export async function read(transport) {
   try {
     const snapshot = await transport.readHead({ ...branch, path });
     const history = JSON.parse(snapshot.contents);
@@ -72,8 +100,10 @@ async function read(transport) {
   throw new Error('Protected ledger unavailable');
 }
 
-async function commit(transport, state) {
+export async function commit(transport, state) {
   const contents = JSON.stringify(state.history);
+  if (!oid(state.head) || !validHistory(JSON.parse(contents)))
+    throw new Error('Invalid release history');
   try {
     const result = await transport.createCommitOnBranch({
       branch: { ...branch },
@@ -100,7 +130,7 @@ async function commit(transport, state) {
   throw new Error('Unconfirmed ledger update');
 }
 
-function publicPair(pair, projectId) {
+export function publicPair(pair, projectId) {
   const { web, backend } = pair ?? {};
   if (
     web?.projectId !== projectId ||
@@ -137,7 +167,7 @@ export function stagingGitHubLedger({
   }
   let active = false;
   let claim;
-  let admitted = false;
+  let admitted;
   let pending;
   return {
     async reconcile(expectedHead) {
@@ -184,26 +214,31 @@ export function stagingGitHubLedger({
       } finally {
         active = false;
         claim = undefined;
-        admitted = false;
+        admitted = undefined;
         pending = undefined;
       }
     },
-    async claim(revision) {
+    async claim(revision, request) {
       if (!active || claim) throw new Error('Invalid claim scope');
       claim = {};
       claim = await read(transport);
       if (claim.history.at(-1)?.status === 'held')
         throw new Error('Release held');
+      const monitor = claim.history.at(-1)?.monitor;
+      if (monitor && (monitor.status !== 'complete' ||
+          (monitor.report.status === 'unhealthy' && request?.kind !== 'corrective')))
+        throw new Error('Monitoring hold');
       const evidence = structuredClone(await readEvidence(revision));
       await requireControl(revision);
       const {
         approvalId,
         runId,
         runAttempt,
+        requestKind,
         revision: approved,
         projectId: project,
       } = verifyReleaseEvidence({ ...evidence, now: clock() });
-      if (approved !== revision || project !== projectId)
+      if (approved !== revision || project !== projectId || requestKind !== request?.kind)
         throw new Error('Invalid release target');
       if (
         claim.history.some(
@@ -216,6 +251,7 @@ export function stagingGitHubLedger({
         return false;
       claim.history.push({
         revision,
+        requestKind,
         approvalId,
         runId,
         runAttempt,
@@ -224,12 +260,18 @@ export function stagingGitHubLedger({
       });
       await commit(transport, claim);
       await requireControl(revision);
-      verifyReleaseEvidence({ ...evidence, now: clock() });
-      admitted = true;
+      admitted = verifyReleaseEvidence({ ...evidence, now: clock() });
       return true;
     },
+    approvesSource(candidate, configuration) {
+      return Boolean(admitted &&
+        admitted.revision === candidate.revision &&
+        admitted.tree === candidate.tree &&
+        admitted.configuration.web === configuration.web &&
+        admitted.configuration.backend === configuration.backend);
+    },
     async publish(revision, pair) {
-      if (!admitted || pending || revision !== claim.history.at(-1).revision)
+      if (!admitted || pair?.kind !== admitted.requestKind || pending || revision !== claim.history.at(-1).revision)
         throw new Error('Invalid publication');
       pending = publicPair(pair, projectId);
       return true;
