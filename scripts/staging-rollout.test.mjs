@@ -1,3 +1,7 @@
+import {
+  recoveryRelease,
+  recoveryFailure,
+} from './staging-backend-recovery.fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { stagingFileLedger } from './staging-rollout-adapter.mjs';
@@ -130,6 +134,7 @@ function rehearsal(t, changedPath) {
   const adapter = {
     cwd: repo.cwd,
     projectId,
+    permitted: async () => true,
     withExclusiveRollout: callback => callback(),
     currentTest: async () => head,
     claim: async ({ revision }) => {
@@ -149,14 +154,16 @@ function rehearsal(t, changedPath) {
       web: originalWeb,
       backend: originalBackend,
     }),
-    backendRelease: async () => ({
-      kind: 'routine',
-      deploymentId: originalBackend.deploymentId,
-      previousRevision: initial.revision,
-      priorWebDeploymentId: originalWeb.deploymentId,
-      candidateRevision: candidate.revision,
-      previousCodeAvailable: true,
-    }),
+    verifyTransition: async () => true,
+    backendRelease: async () =>
+      recoveryRelease({
+        kind: 'routine',
+        deploymentId: originalBackend.deploymentId,
+        previousRevision: initial.revision,
+        priorWebDeploymentId: originalWeb.deploymentId,
+        candidateRevision: candidate.revision,
+        previousCodeAvailable: true,
+      }),
     deployBackend: async () => {
       traces.push('deploy-backend');
       backend = server(candidate);
@@ -172,6 +179,7 @@ function rehearsal(t, changedPath) {
       traces.push('route-alias');
       alias = candidateWeb;
     },
+    reconcileAlias: async () => true,
     containWeb: async () => {
       traces.push('contain-web');
       alias = originalWeb;
@@ -181,6 +189,7 @@ function rehearsal(t, changedPath) {
       return true;
     },
     smokePolicy,
+    immutableSmoke: async () => ({ status: 'passed' }),
     smoke: async expected => {
       assert.deepEqual(expected.smoke, smokePolicy);
       return { status: 'passed' };
@@ -193,8 +202,12 @@ function rehearsal(t, changedPath) {
       return true;
     },
   };
+  let time = 100_000_000;
   const probes = {
-    wait: async () => {},
+    now: () => time,
+    wait: async ms => {
+      time += ms;
+    },
     fetcher: async url => {
       const { hostname, pathname } = new URL(url);
       if (pathname === '/api/v2/health') return Response.json({ status: 'ok' });
@@ -208,6 +221,8 @@ function rehearsal(t, changedPath) {
   };
   return {
     adapter,
+    request,
+    probes,
     traces,
     run: (override = request) => runStagingRollout(override, adapter, probes),
     newHead: () => {
@@ -255,7 +270,12 @@ test('a newer merge lets an active backend step finish, then supersedes it and k
     revision: automatic.candidateRevision,
   });
   assert.equal(explicit.status, 'candidate-recorded');
-  assert.deepEqual(scenario.traces, ['deploy-backend', 'record-candidate']);
+  assert.deepEqual(scenario.traces, [
+    'build-preview',
+    'deploy-backend',
+    'verify-recovery',
+    'record-candidate',
+  ]);
 });
 
 test('a preview build failure preserves the working alias', async t => {
@@ -266,7 +286,7 @@ test('a preview build failure preserves the working alias', async t => {
   const result = await scenario.run();
   assert.equal(result.phase, 'web-build');
   assert.equal(scenario.alias(), 'dpl_old');
-  assert.deepEqual(scenario.traces, ['deploy-backend']);
+  assert.deepEqual(scenario.traces, []);
 });
 
 test('a wrong binding is contained and the retained pair reverified', async t => {
@@ -305,15 +325,8 @@ test('recovery redeploys code only with current compatibility proof', async t =>
   scenario.adapter.deployBackend = async () => {
     throw new Error('function failure');
   };
-  scenario.adapter.backendFailure = async () => ({
-    failure: 'function-failure',
-    rollbackCompatibility: {
-      revision: (await prepare()).previousRevision,
-      existingRecords: true,
-      priorWeb: true,
-      olderMobile: true,
-    },
-  });
+  scenario.adapter.backendFailure = async () =>
+    recoveryFailure(await prepare());
   scenario.adapter.restoreBackend = scenario.restoreBackend;
   assert.equal((await scenario.run()).status, 'recovered');
   assert.deepEqual(scenario.traces, ['restore-code', 'verify-recovery']);
@@ -373,4 +386,124 @@ test('failed smoke contains the routed preview and prevents publication', async 
     'contain-web',
     'verify-recovery',
   ]);
+});
+
+test('failed immutable acceptance never exposes the candidate', async t => {
+  const scenario = rehearsal(t, 'packages/shared/src/change.ts');
+  scenario.adapter.immutableSmoke = async expected => {
+    assert.equal(expected.web.deploymentId, 'dpl_new');
+    assert.equal(expected.backend.commit, expected.web.commit);
+    return { status: 'failed' };
+  };
+  const result = await scenario.run();
+  assert.equal(result.phase, 'immutable-smoke');
+  assert.equal(result.status, 'recovered');
+  assert.equal(scenario.alias(), 'dpl_old');
+  assert.ok(!scenario.traces.includes('route-alias'));
+});
+
+test('follow-up regression five minutes after acceptance prevents publication', async t => {
+  const scenario = rehearsal(t, 'packages/web/change.ts');
+  const checks = [];
+  scenario.adapter.smoke = async () => {
+    checks.push(scenario.probes.now());
+    return { status: checks.length === 1 ? 'passed' : 'failed' };
+  };
+  const result = await scenario.run();
+  assert.deepEqual(checks, [100_000_000, 100_300_000]);
+  assert.equal(result.phase, 'follow-up');
+  assert.equal(scenario.alias(), 'dpl_old');
+  assert.ok(!scenario.traces.includes('publish'));
+});
+
+test('post-build provider drift blocks backend and alias writes', async t => {
+  const scenario = rehearsal(t, 'packages/shared/change.ts');
+  scenario.adapter.verifyTransition = async () => false;
+  assert.equal((await scenario.run()).status, 'blocked-target');
+  assert.deepEqual(scenario.traces, ['build-preview']);
+});
+
+test('a held manual release can retry after resume and still needs compatibility', async t => {
+  const scenario = rehearsal(t, 'convex/change.ts');
+  const manual = { ...scenario.request, kind: 'manual' };
+  scenario.adapter.permitted = async () => false;
+  assert.equal((await scenario.run(manual)).status, 'blocked-controls');
+  scenario.adapter.permitted = async () => true;
+  const prepare = scenario.adapter.backendRelease;
+  scenario.adapter.backendRelease = async () => ({
+    ...(await prepare()),
+    compatibility: null,
+  });
+  assert.equal((await scenario.run(manual)).status, 'blocked-recovery');
+  assert.deepEqual(scenario.traces, []);
+});
+
+test('an unsettled alias assignment retains the lease even when the old target is visible', async t => {
+  const scenario = rehearsal(t, 'packages/web/change.ts');
+  const ledger = stagingFileLedger(join(scenario.adapter.cwd, 'ledger'));
+  scenario.adapter.withExclusiveRollout = ledger.withExclusiveRollout;
+  scenario.adapter.routeAlias = async () => {
+    throw new Error('private sentinel');
+  };
+  scenario.adapter.reconcileAlias = async () => false;
+  const result = await scenario.run();
+  assert.equal(result.status, 'owner-review');
+  assert.equal(JSON.stringify(result).includes('private sentinel'), false);
+  assert.deepEqual(scenario.traces, ['build-preview']);
+  await assert.rejects(scenario.run(), /lease held/);
+});
+
+test('a recovery point that expired during preview preparation blocks the backend', async t => {
+  const scenario = rehearsal(t, 'packages/shared/change.ts');
+  const prepare = scenario.adapter.backendRelease;
+  scenario.adapter.backendRelease = async () => {
+    const {
+      deploymentId,
+      priorWebDeploymentId,
+      previousRevision,
+      candidateRevision,
+    } = await prepare();
+    return recoveryRelease({
+      deploymentId,
+      priorWebDeploymentId,
+      previousRevision,
+      candidateRevision,
+      kind: 'expansion',
+    });
+  };
+  await scenario.probes.wait(1);
+  const result = await scenario.run();
+  assert.deepEqual(result.blockers, ['recovery-point-unavailable']);
+  assert.deepEqual(scenario.traces, ['build-preview']);
+});
+
+test('an early timer cannot certify the five-minute check', async t => {
+  const scenario = rehearsal(t, 'docs/change.md');
+  scenario.probes.wait = async () => {};
+  const result = await scenario.run();
+  assert.equal(result.phase, 'follow-up');
+  assert.ok(!scenario.traces.includes('publish'));
+});
+
+test('ambiguous publication keeps the lease and never retries the write', async t => {
+  const scenario = rehearsal(t, 'docs/change.md');
+  const ledger = stagingFileLedger(join(scenario.adapter.cwd, 'ledger'));
+  scenario.adapter.withExclusiveRollout = ledger.withExclusiveRollout;
+  scenario.adapter.publishIfCurrent = async () => false;
+  const result = await scenario.run();
+  assert.equal(result.status, 'owner-review');
+  assert.equal(result.phase, 'publication');
+  await assert.rejects(scenario.run(), /lease held/);
+});
+
+test('a superseded candidate cannot release an unverified backend transition', async t => {
+  const scenario = rehearsal(t, 'convex/change.ts');
+  const deploy = scenario.adapter.deployBackend;
+  scenario.adapter.deployBackend = async () => {
+    scenario.newHead();
+    return deploy();
+  };
+  scenario.adapter.verifyRecoveredCompatibility = async () => false;
+  assert.equal((await scenario.run()).status, 'owner-review');
+  assert.deepEqual(scenario.traces, ['deploy-backend']);
 });

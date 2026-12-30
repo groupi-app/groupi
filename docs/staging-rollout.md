@@ -6,6 +6,36 @@ its disposable rehearsal on `test` and on demand. Its hosted job remains
 disabled pending provider and GitHub trust verification. The legacy
 deployment-status workflow supplies advisory public reachability.
 
+## Table of contents
+
+- [Owner controls](#owner-controls)
+- [Provider adapter contract](#provider-adapter-contract)
+- [Source and configuration reuse](#source-and-configuration-reuse)
+- [Hosted acceptance](#hosted-acceptance)
+- [Scheduled monitoring](#scheduled-monitoring)
+
+## Owner controls
+
+Supply a trusted `controls` store independent of the release request.
+`read()` returns a versioned snapshot with `paused`, `reconciled`, `healthy`
+and `automationEnabled`. Require an explicit unpaused, reconciled state.
+Only owner-reviewed `corrective` requests may proceed during an incident.
+`manual` dispatch always requires owner verification. Both require the
+same authorized protected push, eligible merge, qualification and recovery
+proof as an automatic request. Keep the original `automatic` kind when the
+owner approves a protected push during qualification. Independent dispatch
+earns no qualification credit.
+
+`verifyOwner(request, snapshot)` authenticates the exact action and release
+against protected evidence. It must be safe to recheck. Use
+`adapter.setPaused(true, authorization)` to pause admission independently
+of an active claim. Allow active writes to settle. Resume with
+`setPaused(false, authorization)` only after reconciliation, healthy
+monitoring and a fresh `verifyResume(snapshot)` check of the live pair.
+The store's `setPaused(paused, snapshot)` must atomically compare the
+generation, reject replay and record the decision. Resume cannot clear
+a held claim or enable automation.
+
 ## Provider adapter contract
 
 The protected caller uses
@@ -22,7 +52,10 @@ allowlisted target identifiers and Git source identities to those methods.
 Provider implementations must keep management credentials out of candidate
 build execution and redact provider diagnostics before reporting.
 
-The file ledger requires a trusted persistent filesystem shared by every writer.
+Use the [protected GitHub ledger contract](staging-github-ledger.md) for
+offline claim rehearsals. Nonterminal outcomes after admission, including
+supersession, retain its hold for owner reconciliation. Keep advisory
+candidate requests separate. The file ledger requires a trusted persistent filesystem shared by every writer.
 Its exclusive lease survives process exit and holds after uncertain outcomes.
 Use durable storage outside the runner workspace or an equivalent durable
 ledger backed by an existing trusted service. After a retained lock, verify
@@ -44,7 +77,12 @@ before releasing it under owner review.
   project ID separately. It attests that every other writer is controlled.
   Verify prior retained web and backend identities and working compatibility
   before treating them as recovery targets. Preserve the details across retries.
-- `backendRelease` supplies the reviewed change kind, exact deployment and
+- Prepare and validate the immutable web identity first. Before backend
+  changes and routing, `verifyTransition` must independently verify the
+  retained alias, actual backend, prepared preview, configuration and
+  compatibility against the candidate. Recheck after gathering recovery
+  evidence. Evaluate backup age against the controller clock at write time.
+  `backendRelease` supplies the reviewed change kind, exact deployment and
   candidate revisions, prior web deployment ID, retained code availability and
   recovery evidence. See [Backend recovery](staging-backend-recovery.md).
   `deployBackend` stamps the clean candidate checkout and uses credentials scoped
@@ -55,8 +93,12 @@ before releasing it under owner review.
   suppressed and without backend deployment credentials. The coordinator
   verifies that preview before `routeAlias` compares the current alias target
   with the known prior target and assigns the new one. Reconcile any partial
-  alias update before returning. `containWeb` is safe to repeat and only isolates
-  the candidate or restores the independently validated prior alias.
+  alias update before returning. Require conditional assignment against
+  `expected` in both directions. After an uncertain assignment,
+  `reconcileAlias` must prove provider operations have settled before
+  containment. A single alias read cannot prove that. Require fresh
+  `verifyRollbackTarget` compatibility before restoring the retained web
+  deployment. Leave any third-party destination untouched.
 - `backendFailure` classifies the actual provider outcome and supplies proof
   that prior code can serve the **current** records and clients.
   `restoreBackend` may redeploy prior code after the recovery policy allows it.
@@ -64,10 +106,14 @@ before releasing it under owner review.
   unless the verified hosted pair is still compatible, has approved public
   configuration and passes the read-only browser checks.
 - The protected adapter receives reviewed public smoke settings and Playwright
-  browser types. After readiness, the browser smoke verifies both web targets
-  against the expected backend. A failed smoke follows alias containment.
-  Published pairs include the reviewed `smoke` policy and the passing
-  `smokeEvidence` report for the exact pair.
+  browser types. Check the immutable preview against the verified backend
+  before alias movement. Check both targets immediately after routing and
+  again at least five minutes after acceptance, holding the claim throughout.
+  A failed smoke follows alias containment. The advisory result includes
+  `immutableEvidence`, `smokeEvidence`, `followUpEvidence`, `acceptedAt` and
+  `followUpAt`. Only synthetic rehearsals inject `probes.now` and
+  `probes.wait` in milliseconds. Retain full sanitized evidence separately
+  from the protected ledger's component identities.
 - `publishIfCurrent` conditionally publishes against the protected ref and
   provider deployment identities. Check current provider bindings and ref
   immediately before publication. Keep evidence immutable and candidate-keyed.

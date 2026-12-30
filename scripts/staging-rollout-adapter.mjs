@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rmdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { runStagingSmoke } from '../packages/web/scripts/staging-smoke.mjs';
+import * as smokeChecks from '../packages/web/scripts/staging-smoke.mjs';
 import { fullRevision } from './staging-rollout-source.mjs';
 
 const repository = 'groupi-app/groupi';
@@ -133,12 +133,49 @@ export function createStagingRolloutAdapter({
   verifyCandidate,
   smokePolicy,
   browserTypes,
+  controls,
 }) {
   if (typeof projectId !== 'string' || !/^prj_[a-zA-Z0-9]+$/.test(projectId)) {
     throw new Error('Review the staging project before using the adapter');
   }
   let active = false;
+  let claimed;
   let revision;
+  async function permitted(request) {
+    if (!controls) return false;
+    const state = await controls.read();
+    if (
+      state?.paused !== false ||
+      state.reconciled !== true ||
+      !['automatic', 'manual', 'corrective'].includes(request.kind)
+    )
+      return false;
+    if (request.kind !== 'corrective' && state.healthy !== true) return false;
+    if (request.kind === 'automatic' && state.automationEnabled === true)
+      return true;
+    return (await controls.verifyOwner(request, state)) === true;
+  }
+  async function setPaused(paused, authorization) {
+    if (typeof paused !== 'boolean') return false;
+    // The protected control store compares its generation atomically. A pause
+    // must remain available even while a provider operation owns the claim.
+    const state = await controls.read();
+    if (
+      (await controls.verifyOwner(
+        { ...authorization, kind: paused ? 'pause' : 'resume' },
+        state
+      )) !== true
+    )
+      return false;
+    if (
+      !paused &&
+      (state?.reconciled !== true ||
+        state.healthy !== true ||
+        (await controls.verifyResume(state)) !== true)
+    )
+      return false;
+    return (await controls.setPaused(paused, state)) === true;
+  }
   let retainedDeployment;
 
   async function verifyWriterControl() {
@@ -165,7 +202,12 @@ export function createStagingRolloutAdapter({
     return web;
   }
   async function requireCurrent() {
-    if (!active || !revision || (await currentTest()) !== revision) {
+    if (
+      !active ||
+      !revision ||
+      !(await permitted(claimed)) ||
+      (await currentTest()) !== revision
+    ) {
       throw new Error('Staging lease or current revision unavailable');
     }
     await verifyWriterControl();
@@ -176,19 +218,32 @@ export function createStagingRolloutAdapter({
     if ((await provider.readAlias({ projectId, alias })) !== expected) {
       throw new Error('Staging alias drift');
     }
-    await provider.assignAlias({ projectId, alias, deploymentId: next });
+    await provider.assignAlias({
+      projectId,
+      alias,
+      expected,
+      deploymentId: next,
+    });
     if ((await provider.readAlias({ projectId, alias })) !== next) {
       throw new Error('Staging alias assignment could not be confirmed');
     }
   }
 
   return {
+    permitted,
+    setPaused,
     cwd,
     projectId,
     currentTest,
     smokePolicy,
+    immutableSmoke: (expected, { fetcher }) =>
+      smokeChecks.runImmutableStagingSmoke(expected, browserTypes, {
+        fetcher,
+        compatible: (web, backend) =>
+          web === expected.web && backend === expected.backend,
+      }),
     smoke: (expected, { fetcher }) =>
-      runStagingSmoke(expected, browserTypes, {
+      smokeChecks.runStagingSmoke(expected, browserTypes, {
         fetcher,
         // The coordinator already proved per-component source compatibility.
         compatible: (web, backend) =>
@@ -201,6 +256,7 @@ export function createStagingRolloutAdapter({
           return await action();
         } finally {
           active = false;
+          claimed = undefined;
           revision = undefined;
           retainedDeployment = undefined;
         }
@@ -211,11 +267,18 @@ export function createStagingRolloutAdapter({
         !active ||
         authorizedPush?.kind !== 'automatic' ||
         request.revision !== authorizedPush.revision ||
-        (await verifyMerge(request.revision)) !== true
+        // Standalone automatic ledger rehearsals have no provider controls.
+        // The coordinator and each forward provider write require them.
+        ((controls || request.kind !== 'automatic') &&
+          !(await permitted(request))) ||
+        (await verifyMerge(request.revision, request)) !== true
       )
         throw new Error('Merged revision is not eligible for rollout');
+      if ((await ledger.claim(request.revision, request)) !== true)
+        return false;
+      claimed = request;
       revision = request.revision;
-      return ledger.claim(revision);
+      return true;
     },
     async recordCandidate(request) {
       if ((await verifyCandidate(request)) !== true)
@@ -229,6 +292,24 @@ export function createStagingRolloutAdapter({
       const inspection = await provider.inspect({ projectId, backendId, web });
       retainedDeployment = deployment;
       return { ...inspection, web, hooksControlled: true };
+    },
+    async verifyTransition({ previous, selectedWeb, backend, candidate }) {
+      await requireCurrent();
+      if (
+        candidate.revision !== revision ||
+        previous.web.deploymentId !== retainedDeployment ||
+        (await provider.readAlias({ projectId, alias })) !== retainedDeployment
+      )
+        return false;
+      await verifyDeployment(selectedWeb.deploymentId);
+      return provider.verifyTransition({
+        projectId,
+        backendId,
+        previous,
+        selectedWeb,
+        backend,
+        candidate,
+      });
     },
     backendRelease: (request, prior) => provider.backendRelease(request, prior),
     async deployBackend(candidate, release) {
@@ -245,8 +326,25 @@ export function createStagingRolloutAdapter({
       return verifyDeployment(id);
     },
     routeAlias,
-    async containWeb(previous, candidate) {
-      if (!active || previous.web?.deploymentId !== retainedDeployment) {
+    async reconcileAlias(previous, candidate) {
+      if (!active || previous.web.deploymentId !== retainedDeployment)
+        return false;
+      await verifyWriterControl();
+      return provider.reconcileAlias({
+        projectId,
+        alias,
+        expected: retainedDeployment,
+        next: candidate.deploymentId,
+      });
+    },
+    async containWeb(previous, candidate, backend) {
+      if (
+        !active ||
+        !claimed ||
+        !controls ||
+        !retainedDeployment ||
+        previous.web?.deploymentId !== retainedDeployment
+      ) {
         throw new Error('Prior alias identity unavailable');
       }
       await verifyWriterControl();
@@ -255,6 +353,15 @@ export function createStagingRolloutAdapter({
       // Refuse to overwrite a third-party deployment that raced this rollout.
       if (actual !== candidate?.deploymentId)
         throw new Error('Staging alias drift');
+      if (
+        (await provider.verifyRollbackTarget({
+          projectId,
+          backendId,
+          web: previous.web,
+          backend,
+        })) !== true
+      )
+        throw new Error('Unsafe prior frontend');
       await verifyDeployment(actual);
       await verifyDeployment(retainedDeployment);
       if ((await provider.readAlias({ projectId, alias })) !== actual) {
@@ -263,6 +370,7 @@ export function createStagingRolloutAdapter({
       await provider.assignAlias({
         projectId,
         alias,
+        expected: actual,
         deploymentId: retainedDeployment,
       });
       if (
@@ -273,7 +381,17 @@ export function createStagingRolloutAdapter({
     },
     backendFailure: (request, prior) => provider.backendFailure(request, prior),
     async restoreBackend(previous, release) {
-      if (!active) throw new Error('Staging lease unavailable');
+      if (
+        !active ||
+        !claimed ||
+        !controls ||
+        !retainedDeployment ||
+        previous.web?.deploymentId !== retainedDeployment ||
+        release.candidateRevision !== revision ||
+        release.deploymentId !== backendId ||
+        (await provider.readAlias({ projectId, alias })) !== retainedDeployment
+      )
+        throw new Error('Staging lease or recovery target unavailable');
       await verifyWriterControl();
       return provider.restoreBackend({ backendId, previous, release });
     },
@@ -294,6 +412,8 @@ export function createStagingRolloutAdapter({
           true
       )
         throw new Error('Staging provider state drifted before publication');
+      if (controls && !(await permitted(claimed)))
+        throw new Error('Release controls changed');
       if ((await currentTest()) !== revision) return false;
       return ledger.publish(revision, pair);
     },
