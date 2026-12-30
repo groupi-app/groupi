@@ -1,14 +1,122 @@
+import { validWeb } from './staging-readiness.mjs';
+import { createHash } from 'node:crypto';
+import { recoverEvidence } from './trusted-evidence-proof.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { classifyReceipt } from './browser-verification/diagnostics.mjs';
 
 const threshold = 10;
 
-export function evaluateStagingQualification({
-  reports,
-  currentRevision,
-  operationalSince,
-}) {
+function authenticatedReports(config, { preflight = false } = {}) {
+  const evidence = preflight ? config.preflight : config;
+  const records = recoverEvidence(evidence.reports, evidence.checkpoint);
+  if (
+    config.repositoryId !== 645521167 ||
+    !Number.isSafeInteger(config.workflowId) ||
+    config.workflowId < 1 ||
+    ![config.policy, config.tests, config.currentRevision].every(sha) ||
+    !Number.isFinite(Date.parse(config.operationalSince))
+  )
+    throw new Error();
+  // A valid checkpoint proves only what was written. Reconcile it against
+  // the independent observer's complete inventory, including excluded runs.
+  const { expectedAttempts } = evidence;
+  const { exceptions } = config;
+  if (
+    !Array.isArray(expectedAttempts) ||
+    expectedAttempts.length !== records.length ||
+    !exceptions ||
+    !['exceptions', 'productCases', 'safetyCases'].every(key =>
+      Array.isArray(exceptions[key])
+    )
+  )
+    throw new Error();
+  const expected = new Map(
+    expectedAttempts.map(entry => [entry.runId + '/' + entry.runAttempt, entry])
+  );
+  const reports = records.map(({ observation }) => {
+    const bytes = evidence.manifests[observation.manifestDigest];
+    if (
+      typeof bytes !== 'string' ||
+      createHash('sha256').update(bytes).digest('hex') !==
+        observation.manifestDigest
+    )
+      throw new Error('Manifest digest mismatch');
+    const input = JSON.parse(bytes);
+    const { runId, runAttempt, revision, tree, generation, kind } = input;
+    const key = runId + '/' + runAttempt;
+    if (
+      !isDeepStrictEqual(expected.get(key), {
+        runId,
+        runAttempt,
+        revision,
+        tree,
+        generation,
+        kind,
+      }) ||
+      !isDeepStrictEqual(input.exceptions, exceptions) ||
+      observation.repositoryId !== config.repositoryId ||
+      observation.workflowId !== config.workflowId ||
+      observation.policy !== config.policy ||
+      observation.tests !== config.tests ||
+      input.tree !== observation.source ||
+      input.runId !== observation.runId ||
+      input.runAttempt !== observation.runAttempt ||
+      input.observedAt !== observation.observedAt
+    )
+      throw new Error();
+    if (preflight && (kind !== 'staging' || input.hosted != null))
+      throw new Error('Expected pre-deployment evidence');
+    const report = validateStagingReport(
+      input,
+      exceptions,
+      config.capacityApprovals
+    );
+    return { ...report, trust: 'protected' };
+  });
+  return reports;
+}
+
+export function evaluateStagingQualification(config) {
+  const { currentRevision, operationalSince } = config;
+  const reports = config.manifests ? authenticatedReports(config) : [];
+  if (config.preflight) {
+    // Each ledger is immutable per attempt. Join only after authenticating
+    // both checkpoints and inventories against the same protected policy.
+    const key = report => report.runId + '/' + report.runAttempt;
+    const finals = new Map(reports.map(report => [key(report), report]));
+    for (const pre of authenticatedReports(config, { preflight: true })) {
+      const final = finals.get(key(pre));
+      if (!final) {
+        if (pre.checksPassed) pre.status = 'pending';
+        reports.push(pre);
+        continue;
+      }
+      if (
+        pre.revision !== final.revision ||
+        pre.tree !== final.tree ||
+        pre.generation !== final.generation ||
+        !['staging', 'documentation-reuse'].includes(final.kind) ||
+        Date.parse(pre.observedAt) > Date.parse(final.observedAt)
+      )
+        throw new Error('Conflicting staging preflight');
+      if (!pre.checksPassed && final.status !== 'reset') {
+        final.kind = 'staging';
+        final.checksPassed = false;
+        if (pre.status === 'reset' || final.status !== 'blocked')
+          final.status = pre.status;
+      } else if (
+        final.status === 'clean' &&
+        hasExceptions(
+          pre.ci,
+          pre.desktop.concat(pre.mobile).flatMap(result => result.attempts)
+        )
+      ) {
+        final.status = 'pause';
+      }
+    }
+  }
   const start = Date.parse(operationalSince);
-  const counted = new Set();
+  const seen = new Set();
   const rejected = new Set();
   const attempts = new Map();
   const generations = new Map();
@@ -41,20 +149,31 @@ export function evaluateStagingQualification({
     )
       throw new Error('Conflicting staging generation');
     generations.set(report.generation, report);
+    const repeated = seen.has(report.revision);
+    seen.add(report.revision);
     if (report.status === 'reset') rejected.add(report.revision);
     if (report.status === 'reset' || report.status === 'blocked') count = 0;
     if (
       report.status === 'clean' &&
       report.runAttempt === 1 &&
-      !counted.has(report.revision) &&
+      !repeated &&
       !rejected.has(report.revision)
     ) {
-      counted.add(report.revision);
       count++;
     }
     latest = {
       ...report,
-      status: rejected.has(report.revision) ? 'reset' : report.status,
+      releaseEligible:
+        report.revision === currentRevision &&
+        !repeated &&
+        report.checksPassed &&
+        report.status !== 'blocked' &&
+        !rejected.has(report.revision),
+      status: rejected.has(report.revision)
+        ? 'reset'
+        : repeated && report.status === 'clean'
+          ? 'pause'
+          : report.status,
     };
   }
 
@@ -89,6 +208,25 @@ const kinds = [
   'feasibility',
 ];
 
+export function failedRunnerProbe(steps) {
+  return (
+    Array.isArray(steps) &&
+    !steps.some(
+      step =>
+        step?.name === 'Run selected project in a disposable local stack' &&
+        step.conclusion !== 'skipped'
+    ) &&
+    steps.some(
+      step =>
+        (step?.name === 'Record hosted Docker runner unavailable' &&
+          step.conclusion === 'success') ||
+        (step?.name ===
+          'Check hosted Docker runner before executing candidate code' &&
+          step.conclusion === 'failure')
+    )
+  );
+}
+
 function classifyBrowser(browser, entries, input, policy) {
   const runs = Array.isArray(entries) && entries.length <= 20 ? entries : [];
   const attempts = [];
@@ -108,7 +246,16 @@ function classifyBrowser(browser, entries, input, policy) {
       browser,
       revision: input.revision,
       exitCode: run.jobSucceeded === true,
-      runnerUnavailable: run.infrastructureConfirmed === true,
+      runnerUnavailable:
+        run.infrastructureConfirmed === true &&
+        index === 0 &&
+        typeof run.jobSucceeded === 'boolean' &&
+        failedRunnerProbe(run.jobSteps) &&
+        receipt?.diagnosticOnly === true &&
+        receipt.inventory?.status === 'incomplete' &&
+        receipt.exitCode === undefined &&
+        run.testsStarted === false &&
+        receipt?.suiteExitCode == null,
       now: new Date(input.observedAt),
       policy,
     });
@@ -118,16 +265,42 @@ function classifyBrowser(browser, entries, input, policy) {
     if (
       cleanBrowser.has(status) &&
       (!inventoryConfirmed ||
-        !run.jobSucceeded ||
+        run.jobSucceeded !== true ||
         (classification.status === 'passed' &&
           (receipt.status !== 'passed' ||
             receipt.inventory.status !== 'passed')) ||
-        (desktopBrowsers.includes(browser) && receipt.diagnosticOnly))
+        (index === 0 &&
+          desktopBrowsers.includes(browser) &&
+          receipt.diagnosticOnly))
     ) {
       status = 'unconfirmed-pass';
     }
+    if (index > 0 && cleanBrowser.has(status)) {
+      status =
+        index === 1 &&
+        attempts[0].status === 'infrastructure' &&
+        receipt.diagnosticOnly &&
+        status === 'passed'
+          ? 'diagnostic-pass'
+          : 'unconfirmed-pass';
+    }
     attempts.push({
       status,
+      diagnosticReviewed:
+        index === 0 &&
+        mobileBrowsers.includes(browser) &&
+        status === 'failed' &&
+        classification.complete === true &&
+        inventoryConfirmed &&
+        receipt.status === 'failed' &&
+        receipt.inventory.status === 'failed' &&
+        Object.values(classification.cases).every(
+          results =>
+            results.length === 1 &&
+            ['failed', 'passed', 'timedOut'].includes(results[0])
+        ) &&
+        run.regressionConfirmed === false,
+      regressionConfirmed: run.regressionConfirmed === true,
       findings: classification.findings,
       cases: classification.cases ?? {},
       cleanupConfirmed: run.cleanupConfirmed === true,
@@ -156,25 +329,17 @@ function hostedChecks(input) {
     Date.parse(pair.checkedAt) <= Date.parse(input.observedAt);
   const pairVerified =
     rollout?.status === 'verified' &&
+    rollout.advisory !== true &&
+    pair?.kind === 'automatic' &&
+    pair.advisory !== true &&
     rollout.candidateRevision === input.revision &&
     pair?.status === 'verified' &&
     pointInTime &&
     pair.alias === 'https://test.groupi.gg' &&
-    typeof web?.deploymentId === 'string' &&
-    /^dpl_[a-zA-Z0-9]+$/.test(web.deploymentId) &&
-    typeof web.projectId === 'string' &&
-    /^prj_[a-zA-Z0-9]+$/.test(web.projectId) &&
-    typeof web.deploymentHost === 'string' &&
-    /^groupi-[a-z0-9-]+\.vercel\.app$/.test(web.deploymentHost) &&
-    web.branch === 'test' &&
-    web.environment === 'preview' &&
-    web.convexUrl === 'https://zany-rooster-824.convex.cloud' &&
-    web.convexSiteUrl === 'https://zany-rooster-824.convex.site' &&
+    validWeb(web) &&
     backend?.deploymentId === 'zany-rooster-824' &&
     backend.environment === 'staging' &&
     backend.origin === web.convexUrl &&
-    sha(web.commit) &&
-    sha(web.fingerprint) &&
     sha(backend.commit) &&
     sha(backend.fingerprint) &&
     (rollout.reuseWeb === true ||
@@ -184,6 +349,7 @@ function hostedChecks(input) {
         backend.fingerprint === input.tree));
   const binding = evidence =>
     evidence?.generation === input.generation &&
+    evidence.advisory !== true &&
     evidence?.webDeploymentId === web?.deploymentId &&
     evidence?.backendRevision === backend?.commit &&
     timestamp(evidence.checkedAt) &&
@@ -194,26 +360,47 @@ function hostedChecks(input) {
     binding(monitor) &&
     monitor.status === 'healthy' &&
     Array.isArray(monitor.attempts) &&
-    monitor.attempts.at(-1) === 'healthy';
+    monitor.attempts.length === 1 &&
+    monitor.attempts[0] === 'healthy' &&
+    Date.parse(monitor.checkedAt) >= pair.followUpAt;
   const smokeResult = smoke ?? pair?.smokeEvidence;
-  const checks = Array.isArray(smokeResult?.checks) ? smokeResult.checks : [];
-  const smokePassed =
-    pairVerified &&
-    binding(smokeResult) &&
-    smokeResult?.status === 'passed' &&
-    Array.isArray(smokeResult.failures) &&
-    smokeResult.failures.length === 0 &&
-    checks.length === 6 &&
-    desktopBrowsers.every(engine =>
-      ['alias', 'immutable'].every(target =>
-        checks.some(
-          check =>
-            check?.engine === engine &&
-            check.target === target &&
-            check.status === 'passed'
+  function matrixPassed(result) {
+    const checks = result?.checks;
+    return (
+      binding(result) &&
+      result.status === 'passed' &&
+      Array.isArray(result.failures) &&
+      result.failures.length === 0 &&
+      Array.isArray(checks) &&
+      checks.length === 6 &&
+      desktopBrowsers.every(engine =>
+        ['alias', 'immutable'].every(target =>
+          checks.some(
+            check =>
+              check?.engine === engine &&
+              check.target === target &&
+              check.status === 'passed'
+          )
         )
       )
     );
+  }
+  const smokePassed =
+    pairVerified &&
+    (!smoke ||
+      !pair.smokeEvidence ||
+      isDeepStrictEqual(smoke, pair.smokeEvidence)) &&
+    matrixPassed(smokeResult) &&
+    id(pair.acceptedAt) &&
+    Date.parse(smokeResult.checkedAt) <= pair.acceptedAt;
+  const followUpPassed =
+    smokePassed &&
+    id(pair.followUpAt) &&
+    pair.followUpAt - pair.acceptedAt >= 300_000 &&
+    matrixPassed(pair.followUpEvidence) &&
+    Date.parse(pair.followUpEvidence.checkedAt) >= pair.followUpAt &&
+    Date.parse(pair.followUpEvidence.checkedAt) <=
+      Date.parse(monitor?.checkedAt);
   return {
     pairVerified: Boolean(pairVerified),
     documentationReuse:
@@ -222,6 +409,7 @@ function hostedChecks(input) {
       rollout.reuseBackend === true,
     configuration: Boolean(configuration),
     smokePassed: Boolean(smokePassed),
+    followUpPassed: Boolean(followUpPassed),
     webRevision: sha(web?.commit)
       ? web.commit
       : sha(input.publicIdentity?.webRevision)
@@ -239,7 +427,75 @@ function hostedChecks(input) {
   };
 }
 
-export function validateStagingReport(input, policy) {
+function releaseChecks(input, approvals) {
+  const ci = input.ci;
+  const cli = Array.isArray(ci?.cli) ? ci.cli : [];
+  const checks = [ci, ci?.rehearsal, ...cli];
+  const complete =
+    cli.length === 6 &&
+    ['windows', 'linux', 'macos'].every(os =>
+      [22, 24].every(node =>
+        cli.some(job => job?.os === os && job.node === node)
+      )
+    );
+  const bound = check =>
+    check?.revision === input.revision &&
+    check.advisory !== true &&
+    id(check.runId) &&
+    check.runAttempt === 1 &&
+    check.event === 'push' &&
+    check.branch === 'test';
+  const exceptions = cli.filter(
+    job =>
+      bound(job) &&
+      job.os === 'macos' &&
+      job.status === 'cancelled' &&
+      job.reason === 'runner-capacity' &&
+      job.runnerAllocated === false &&
+      job.testsStarted === false &&
+      approvals.filter(proof =>
+        isDeepStrictEqual(proof, {
+          revision: input.revision,
+          tree: input.tree,
+          generation: input.generation,
+          runId: job.runId,
+          runAttempt: job.runAttempt,
+          os: job.os,
+          node: job.node,
+          owner: 'TheiaSurette',
+          ownerApproved: true,
+          equivalentLocalResult: 'success',
+        })
+      ).length === 1
+  );
+  return {
+    capacityExceptions: exceptions.map(({ node, runId }) => ({
+      node,
+      runId,
+      status: 'cancelled',
+    })),
+    status:
+      bound(ci) && ciStatuses.includes(ci.status) ? ci.status : 'unverified',
+    runId: bound(ci) ? ci.runId : null,
+    failed: checks.some(check => check?.status === 'failure'),
+    passed:
+      complete &&
+      checks.every(
+        check =>
+          bound(check) &&
+          (check.status === 'success' || exceptions.includes(check))
+      ),
+  };
+}
+
+function hasExceptions(ci, attempts) {
+  return (
+    ci.capacityExceptions.length > 0 ||
+    attempts.some(attempt => attempt.status === 'passed-with-exceptions')
+  );
+}
+
+export function validateStagingReport(input, policy, approvals = []) {
   const { revision, tree, generation, runId, runAttempt, kind, observedAt } =
     input;
   if (
@@ -252,65 +508,82 @@ export function validateStagingReport(input, policy) {
     !timestamp(observedAt)
   )
     throw new Error('Invalid staging report identity');
-  const ci =
-    input.ci?.revision === revision &&
-    id(input.ci.runId) &&
-    ciStatuses.includes(input.ci.status)
-      ? { status: input.ci.status, runId: input.ci.runId }
-      : { status: 'unverified' };
+  const ci = releaseChecks(input, approvals);
   const browser = name =>
     classifyBrowser(name, input.browsers?.[name], input, policy);
   const desktop = desktopBrowsers.map(browser);
   const mobile = mobileBrowsers.map(browser);
-  const required = desktop.flatMap(result => result.attempts);
+  const browsers = [...desktop, ...mobile];
+  const required = browsers.flatMap(result => result.attempts);
   const hosted = hostedChecks(input);
-  const adverse = required.some(
-    attempt =>
-      [
-        'failed',
-        'unexpected-skip',
-        'flaky',
-        'safety-failure',
-        'unsafe',
-      ].includes(attempt.status) ||
-      attempt.findings.some(finding =>
-        ['product', 'flake', 'skip'].includes(finding.kind)
+  const adverse =
+    input.visualRegressionConfirmed === true ||
+    browsers.some(({ browser, attempts }) =>
+      attempts.some(
+        attempt =>
+          attempt.regressionConfirmed ||
+          ['unexpected-skip', 'flaky', 'safety-failure', 'unsafe'].includes(
+            attempt.status
+          ) ||
+          attempt.findings.some(
+            finding =>
+              ['flake', 'skip'].includes(finding.kind) ||
+              (desktopBrowsers.includes(browser) && finding.kind === 'product')
+          )
       )
-  );
-  const cleaned = desktop.every(
+    );
+  const cleaned = browsers.every(
     result =>
       result.complete &&
       result.attempts.every(attempt => attempt.cleanupConfirmed)
   );
+  const visualReviewed =
+    input.visual === 'passed' ||
+    (input.visual === 'failed' && input.visualRegressionConfirmed === false);
+  const passed = attempt =>
+    (cleanBrowser.has(attempt.status) || attempt.diagnosticReviewed) &&
+    attempt.safetyVerified;
   const clean =
     cleaned &&
-    desktop.every(
-      ({ attempts }) =>
-        attempts.length === 1 &&
-        cleanBrowser.has(attempts[0].status) &&
-        attempts[0].safetyVerified
+    visualReviewed &&
+    browsers.every(
+      ({ attempts }) => attempts.length === 1 && passed(attempts[0])
     );
+  const checksPassed =
+    clean &&
+    !adverse &&
+    input.superseded !== true &&
+    input.advisory !== true &&
+    input.hosted?.rollout?.advisory !== true &&
+    (!input.hosted?.rollout?.pair ||
+      input.hosted.rollout.pair.kind === 'automatic') &&
+    runAttempt === 1 &&
+    ci.passed;
   let status = 'blocked';
-  if (adverse || !cleaned || ci.status === 'failure') status = 'reset';
+  if (adverse || !cleaned || ci.failed) status = 'reset';
   else if (
     input.superseded === true ||
-    (required.some(attempt => attempt.status === 'infrastructure') &&
-      required.every(attempt =>
-        ['passed', 'passed-with-exceptions', 'infrastructure'].includes(
-          attempt.status
-        )
+    (required.length <= browsers.length + 1 &&
+      browsers.every(
+        ({ attempts }) =>
+          attempts.length === 1 || attempts[0].status === 'infrastructure'
+      ) &&
+      required.some(attempt => attempt.status === 'infrastructure') &&
+      required.every(
+        attempt =>
+          attempt.status === 'infrastructure' ||
+          (attempt.status === 'diagnostic-pass' && attempt.safetyVerified) ||
+          passed(attempt)
       ))
   )
     status = 'pause';
   else if (
-    clean &&
-    runAttempt === 1 &&
-    ci.status === 'success' &&
+    checksPassed &&
     hosted.pairVerified &&
     hosted.configuration &&
-    hosted.smokePassed
+    hosted.followUpPassed
   )
-    status = 'clean';
+    status = hasExceptions(ci, required) ? 'pause' : 'clean';
 
   const started = Date.parse(input.startedAt);
   const elapsedSeconds =
@@ -330,6 +603,8 @@ export function validateStagingReport(input, policy) {
     observedAt,
     status,
     trust: 'observational',
+    releaseEligible: false,
+    checksPassed,
     ci,
     desktop,
     mobile,

@@ -3,14 +3,11 @@ import console from 'node:console';
 import { readFileSync, statSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 
 import {
   evaluateStagingQualification,
   validateStagingReport,
 } from './staging-qualification.mjs';
-
-const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 
 function readJson(path) {
   if (statSync(path).size > 1024 * 1024) throw new Error();
@@ -18,70 +15,21 @@ function readJson(path) {
 }
 
 function protectedHistory(config, commit, checkpoint) {
-  if (
-    config.repositoryId !== 645521167 ||
-    !Number.isSafeInteger(config.workflowId) ||
-    config.workflowId < 1 ||
-    ![config.policy, config.tests, config.currentRevision].every(sha) ||
-    !Number.isFinite(Date.parse(config.operationalSince))
-  )
-    throw new Error();
   const reader = new URL('./read-trusted-evidence.mjs', import.meta.url);
   const { records, manifests } = JSON.parse(
     execFileSync(
       process.execPath,
-      [fileURLToPath(reader), commit, checkpoint],
+      [fileURLToPath(reader), commit, checkpoint, '--raw-manifests'],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 30000 }
     )
   );
-  // A valid checkpoint proves only what was written. Reconcile it against
-  // the independent observer's complete inventory, including excluded runs.
-  const { expectedAttempts, exceptions } = config;
-  if (
-    !Array.isArray(expectedAttempts) ||
-    expectedAttempts.length !== records.length ||
-    !exceptions ||
-    !['exceptions', 'productCases', 'safetyCases'].every(key =>
-      Array.isArray(exceptions[key])
-    )
-  )
-    throw new Error();
-  const expected = new Map(
-    expectedAttempts.map(entry => [entry.runId + '/' + entry.runAttempt, entry])
-  );
-  const reports = records.map(({ observation }) => {
-    const input = manifests[observation.manifestDigest];
-    const { runId, runAttempt, revision, tree, generation, kind } = input;
-    const key = runId + '/' + runAttempt;
-    if (
-      !isDeepStrictEqual(expected.get(key), {
-        runId,
-        runAttempt,
-        revision,
-        tree,
-        generation,
-        kind,
-      }) ||
-      !isDeepStrictEqual(input.exceptions, exceptions) ||
-      observation.repositoryId !== config.repositoryId ||
-      observation.workflowId !== config.workflowId ||
-      observation.policy !== config.policy ||
-      observation.tests !== config.tests ||
-      input.tree !== observation.source ||
-      input.runId !== observation.runId ||
-      input.runAttempt !== observation.runAttempt ||
-      input.observedAt !== observation.observedAt
-    )
-      throw new Error();
-    const report = validateStagingReport(input, config.exceptions);
-    return { ...report, trust: 'protected' };
-  });
   return {
     evidenceCommit: commit,
     ...evaluateStagingQualification({
-      reports,
-      currentRevision: config.currentRevision,
-      operationalSince: config.operationalSince,
+      ...config,
+      reports: records,
+      manifests,
+      checkpoint,
     }),
   };
 }
@@ -122,6 +70,8 @@ export function renderStagingReport(report, qualification, currentRevision) {
       (report.hosted.configuration ? 'verified' : 'unverified') +
       '. Read-only smoke: ' +
       (report.hosted.smokePassed ? 'passed' : 'unverified') +
+      '. Five-minute follow-up: ' +
+      (report.hosted.followUpPassed ? 'passed' : 'unverified') +
       '.',
     '- Deployed web and backend revisions: ' +
       (report.hosted.webRevision ?? 'unverified') +
@@ -135,6 +85,11 @@ export function renderStagingReport(report, qualification, currentRevision) {
       ' (advisory target 25 minutes).',
     '- Visual comparison (advisory): ' + report.visual + '.',
   ];
+  for (const { node, runId } of report.ci.capacityExceptions) {
+    lines.push(
+      `- macOS Node ${node} [hosted run](https://github.com/groupi-app/groupi/actions/runs/${runId}) cancelled. Owner-approved local proof excludes first-pass credit.`
+    );
+  }
   for (const [label, browsers] of [
     ['Required desktops', report.desktop],
     ['Mobile emulation (advisory)', report.mobile],

@@ -23,11 +23,13 @@ echo "=== Convex + Vercel Build ==="
 echo "VERCEL_ENV: $VERCEL_ENV"
 echo "VERCEL_GIT_COMMIT_REF: $VERCEL_GIT_COMMIT_REF"
 
-# Keep the cron policy review branch offline even if a build is requested.
-if [ "$VERCEL_GIT_COMMIT_REF" = "codex/preview-cron-policy" ]; then
-  echo "Error: deployments are held for the cron policy review branch"
-  exit 1
-fi
+# Keep review branches offline even if a build is requested manually.
+case "$VERCEL_GIT_COMMIT_REF" in
+  codex/preview-cron-policy|codex/shared-test-582)
+    echo "Error: deployments are held for $VERCEL_GIT_COMMIT_REF"
+    exit 1
+    ;;
+esac
 
 # Build command that also captures the Convex URL for E2E tests
 # The URL is written to a static file that can be fetched by the E2E workflow

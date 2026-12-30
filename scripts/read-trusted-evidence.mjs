@@ -20,7 +20,7 @@ function gitObject(...args) {
   }
 }
 
-function readEvidence(commit, checkpoint) {
+function readEvidence(commit, checkpoint, mode) {
   if (
     !/^[a-f0-9]{40}$/.test(commit ?? '') ||
     !/^[a-f0-9]{64}$/.test(checkpoint ?? '')
@@ -48,14 +48,17 @@ function readEvidence(commit, checkpoint) {
     if (createHash('sha256').update(bytes).digest('hex') !== manifestDigest) {
       throw new Error('Manifest digest mismatch');
     }
-    manifests[manifestDigest] = JSON.parse(bytes);
+    manifests[manifestDigest] =
+      mode === '--raw-manifests' ? bytes.toString('utf8') : JSON.parse(bytes);
   }
   return { commit, checkpoint, records, manifests };
 }
 
 try {
-  const [commit, checkpoint] = process.argv.slice(2);
-  process.stdout.write(JSON.stringify(readEvidence(commit, checkpoint)) + '\n');
+  const [commit, checkpoint, mode] = process.argv.slice(2);
+  process.stdout.write(
+    JSON.stringify(readEvidence(commit, checkpoint, mode)) + '\n'
+  );
 } catch (error) {
   // JSON parser errors can contain data from the manifest.
   const message =

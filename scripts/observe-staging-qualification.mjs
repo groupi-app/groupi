@@ -9,7 +9,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { desktopBrowsers, mobileBrowsers } from './staging-qualification.mjs';
+import {
+  desktopBrowsers,
+  mobileBrowsers,
+  failedRunnerProbe,
+} from './staging-qualification.mjs';
 import { classifyReceipt } from './browser-verification/diagnostics.mjs';
 
 const repo = 'groupi-app/groupi';
@@ -296,15 +300,7 @@ function describeAttempt(attempt, index, browser, revision, policy) {
     revision,
     browser,
     policy,
-    runnerUnavailable:
-      attempt.jobSteps?.some(
-        step =>
-          (step.name === 'Record hosted Docker runner unavailable' &&
-            step.conclusion === 'success') ||
-          (step.name ===
-            'Check hosted Docker runner before executing candidate code' &&
-            step.conclusion === 'failure')
-      ) === true,
+    runnerUnavailable: failedRunnerProbe(attempt.jobSteps),
     exitCode: job === 'success',
   });
   if (result.status === 'unsafe')
