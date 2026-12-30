@@ -1,6 +1,8 @@
 name: Staging rollout
 
 on:
+  pull_request:
+    branches: [test]
   push:
     branches: [test]
   workflow_dispatch:
@@ -20,7 +22,16 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - run: node --test scripts/staging-{rollout,rollout-adapter,readiness,backend-recovery}.test.mjs packages/web/scripts/staging-smoke.test.mjs
+      - run: >-
+          node --test
+          scripts/staging-*.test.mjs
+          scripts/observe-staging-qualification.test.mjs
+          scripts/protected-promotion.test.mjs
+          scripts/protected-release-claim.test.mjs
+          scripts/read-trusted-evidence.test.mjs
+          scripts/trusted-evidence-proof.test.mjs
+          scripts/vercel-build.test.mjs
+          packages/web/scripts/staging-smoke.test.mjs
 
   protected-rollout:
     name: Protected hosted rollout (pending activation)
