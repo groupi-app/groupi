@@ -115,6 +115,14 @@ test('alias drift blocks assignment after an earlier inspection', async t => {
   };
   const adapter = createStagingRolloutAdapter({
     provider,
+    controls: {
+      read: async () => ({
+        paused: false,
+        healthy: true,
+        reconciled: true,
+        automationEnabled: true,
+      }),
+    },
     projectId: 'prj_staging',
     ledger: stagingFileLedger(await directory(t)),
     currentTest: async () => revision,
@@ -133,6 +141,106 @@ test('alias drift blocks assignment after an earlier inspection', async t => {
       adapter.containWeb(previous, { deploymentId: 'dpl_new' }),
       /alias drift/i
     );
+    return { status: 'owner-review' };
+  });
+});
+
+test('owner pause holds manual dispatch until verified resume and corrective approval requires reconciliation', async t => {
+  let state = { paused: false, healthy: true, reconciled: true };
+  let verified = false;
+  const adapter = createStagingRolloutAdapter({
+    projectId: 'prj_staging',
+    ledger: stagingFileLedger(await directory(t)),
+    currentTest: async () => revision,
+    authorizedPush: stagingPush(request, 15),
+    verifyMerge: async () => true,
+    controls: {
+      read: async () => state,
+      verifyOwner: async command => command.approval === 'owner',
+      verifyResume: async () => verified,
+      setPaused: async paused => {
+        state = { ...state, paused };
+        return true;
+      },
+    },
+  });
+  const manual = { kind: 'manual', revision, approval: 'owner' };
+  assert.equal(await adapter.setPaused(true, {}), false);
+  assert.equal(await adapter.setPaused(true, { approval: 'owner' }), true);
+  assert.equal(await adapter.permitted(manual), false);
+  assert.equal(await adapter.setPaused(false, { approval: 'owner' }), false);
+  verified = true;
+  assert.equal(await adapter.setPaused(false, { approval: 'owner' }), true);
+  assert.equal(await adapter.permitted(manual), true);
+  assert.equal(await adapter.permitted({ kind: 'manual', revision }), false);
+  state.healthy = false;
+  assert.equal(await adapter.permitted(manual), false);
+  const corrective = { ...manual, kind: 'corrective' };
+  assert.equal(await adapter.permitted(corrective), true);
+  state.reconciled = false;
+  assert.equal(await adapter.permitted(corrective), false);
+});
+
+test('a new head during final control verification cannot publish stale evidence', async t => {
+  const ledger = stagingFileLedger(await directory(t));
+  let head = revision;
+  let change = false;
+  const adapter = createStagingRolloutAdapter({
+    ledger,
+    projectId: 'prj_staging',
+    currentTest: async () => head,
+    authorizedPush: stagingPush(request, 15),
+    verifyMerge: async () => true,
+    controls: {
+      read: async () => {
+        if (change) head = 'f'.repeat(40);
+        return {
+          paused: false,
+          healthy: true,
+          reconciled: true,
+          automationEnabled: true,
+        };
+      },
+    },
+    provider: {
+      verifyExclusiveWriters: async () => true,
+      readAlias: async () => 'dpl_test',
+      verifyPairIdentity: async () => true,
+    },
+  });
+  await adapter.withExclusiveRollout(async () => {
+    const push = stagingPush(request, 15);
+    assert.equal(await adapter.claim(push), true);
+    change = true;
+    assert.equal(
+      await adapter.publishIfCurrent(push, {
+        web: { deploymentId: 'dpl_test' },
+      }),
+      false
+    );
+    return { status: 'superseded' };
+  });
+  await assert.rejects(ledger.readPair(revision), { code: 'ENOENT' });
+});
+
+test('standalone ledger admission grants no provider writes without protected controls', async t => {
+  const push = stagingPush(request, 15);
+  const adapter = createStagingRolloutAdapter({
+    ledger: stagingFileLedger(await directory(t)),
+    projectId: 'prj_staging',
+    currentTest: async () => revision,
+    authorizedPush: push,
+    verifyMerge: async () => true,
+    provider: {
+      verifyExclusiveWriters: async () => true,
+      restoreBackend: async () => true,
+    },
+  });
+  assert.equal(await adapter.permitted(push), false);
+  await adapter.withExclusiveRollout(async () => {
+    assert.equal(await adapter.claim(push), true);
+    await assert.rejects(adapter.deployBackend({}, {}), /unavailable/);
+    await assert.rejects(adapter.restoreBackend({}, {}), /unavailable/);
     return { status: 'owner-review' };
   });
 });

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkStaging, stagingEvent } from './staging-readiness.mjs';
+import {
+  checkStaging,
+  checkStagingWeb,
+  stagingEvent,
+} from './staging-readiness.mjs';
 
 const alias = 'https://test.groupi.gg';
 const backendOrigin = 'https://zany-rooster-824.convex.cloud';
@@ -39,6 +43,136 @@ function fixture({ aliasManifest = web, backendIdentity = backend } = {}) {
   };
 }
 const noWait = async () => {};
+
+test('immutable preflight and alias each require complete, current binding and build configuration', async () => {
+  for (const patch of [
+    { convexUrl: undefined },
+    { convexSiteUrl: 'https://other.convex.site' },
+    { fingerprint: 'f'.repeat(40) },
+    { environment: 'production' },
+    { projectId: 'prj_other' },
+    { deploymentHost: undefined },
+  ]) {
+    const manifest = { ...web, ...patch };
+    await assert.rejects(
+      checkStagingWeb(web, { fetcher: async () => Response.json(manifest) }),
+      /Immutable web identity mismatch/
+    );
+    await assert.rejects(
+      checkStaging(expected, {
+        fetcher: fixture({ aliasManifest: manifest }),
+        wait: noWait,
+      }),
+      /Staging alias/
+    );
+  }
+});
+
+test('an alias redirect cannot be hidden by a later matching response', async () => {
+  let first = true;
+  await assert.rejects(
+    checkStaging(expected, {
+      wait: noWait,
+      fetcher: async (url, options) => {
+        if (url.startsWith(alias) && first) {
+          first = false;
+          return Response.redirect('https://' + host);
+        }
+        return fixture()(url, options);
+      },
+    }),
+    /redirect/i
+  );
+});
+
+test('invalid backend evidence blocks the pair before any network request', async () => {
+  for (const patch of [
+    { commit: [web.commit] },
+    { fingerprint: [web.fingerprint] },
+    { origin: undefined },
+  ]) {
+    let reads = 0;
+    await assert.rejects(
+      checkStaging(
+        { web, backend: { ...backend, ...patch } },
+        {
+          fetcher: async () => {
+            reads++;
+            return Response.json(web);
+          },
+          wait: noWait,
+        },
+        { compatible: () => true }
+      ),
+      /Invalid expected staging backend identity/
+    );
+    assert.equal(reads, 0);
+  }
+});
+
+test('preflight refuses non-string provider metadata before fetching configuration', async () => {
+  for (const key of [
+    'deploymentHost',
+    'projectId',
+    'deploymentId',
+    'commit',
+    'fingerprint',
+  ]) {
+    const malformed = { ...web, [key]: [web[key]] };
+    await assert.rejects(
+      checkStagingWeb(malformed, { fetcher: fixture() }),
+      /Invalid expected staging web identity/,
+      key
+    );
+  }
+});
+
+test('component reuse requires an affirmative compatibility decision', async () => {
+  const prior = { ...backend, commit: 'd'.repeat(40) };
+  for (const compatible of [async () => false, () => 'unverified']) {
+    await assert.rejects(
+      checkStaging(
+        { web, backend: prior },
+        { fetcher: fixture({ backendIdentity: prior }), wait: noWait },
+        { compatible }
+      ),
+      /Invalid expected staging backend identity/
+    );
+  }
+});
+
+test('rejects a successful response from a different URL at every identity endpoint', async () => {
+  for (const target of [
+    'https://' + host + '/.well-known/e2e-config.json',
+    alias + '/.well-known/e2e-config.json',
+    web.convexSiteUrl + '/api/v2/health',
+    web.convexSiteUrl + '/.well-known/staging-identity',
+  ]) {
+    await assert.rejects(
+      checkStaging(expected, {
+        wait: noWait,
+        fetcher: async (url, options) => {
+          const response = await fixture()(url, options);
+          if (url === target)
+            Object.defineProperty(response, 'url', {
+              value: 'https://other.example/',
+            });
+          return response;
+        },
+      }),
+      /mismatch|alias redirected|health unavailable/,
+      target
+    );
+  }
+});
+
+test('preview preflight rejects a mutable Vercel branch alias even with matching config', async () => {
+  const branch = { ...web, deploymentHost: 'groupi-git-test-team.vercel.app' };
+  await assert.rejects(
+    checkStagingWeb(branch, { fetcher: async () => Response.json(branch) }),
+    /Invalid expected staging web identity/
+  );
+});
 
 test('verifies the independently pinned pair at the immutable URL and alias', async () => {
   const result = await checkStaging(expected, {

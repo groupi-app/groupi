@@ -36,6 +36,47 @@ For staging revision `57294e66`, all five archive sizes and SHA-256 digests matc
 
 The candidate still runs the browser tests and produces the receipts. The local inventory and checkpoint share that source of trust. At inspection, default branch `e7c866ca` lacked the qualification workflow and exception policy. The protected rollout and monitor were disabled. Before counting a revision, demonstrate independent collection and writer restrictions, verify rejected unauthorized writes and interruption recovery on a governed ref, and repeat restoration after confirmed artifact expiry (expected December 25 for the seven-day receipts). The local exercise cannot establish hosted durability.
 
+## Shared TEST claim rehearsal
+
+Run `node --test scripts/protected-release-claim.test.mjs` for the offline
+[#582](https://github.com/groupi-app/groupi/issues/582) checks. No workflow
+uses this module. It cannot activate releases or earn qualification credit.
+
+The reviewed controller must independently establish the current protected
+main revision and workflow, eligible merged PR, protected test push, candidate
+commit and tree, component configuration revisions, TEST project and targets,
+run and attempt, and explicit owner approval. Supply this expected binding as
+`approval` from trusted state. Never copy it from a candidate report. Verify the
+complete qualification report separately, including all adverse attempts,
+inventory, isolation and cleanup, and supply its SHA-256 as
+`verifiedQualificationDigest`. Missing provider proof must stop the controller
+before it calls the rehearsal.
+
+`verifyReleaseEvidence({ approval, records, checkpoint, verifiedQualificationDigest, now })`
+checks the independently pinned ledger tip against the exact compact UTF-8
+`JSON.stringify(approval)` bytes, including key order. The observation source
+is the candidate commit. The manifest also binds its tree. Use epoch
+milliseconds for approval, expiry and clock values. The observation must
+fall between approval and the current time. The rehearsal caps approval age
+at 15 minutes and honors earlier expiry. This provisional limit needs owner
+review before activation.
+
+`rehearseReleaseClaim(directory, readEvidence, clock, action)` takes the
+existing `staging.lock` in a pre-existing, private POSIX directory before
+reading evidence. It syncs exclusive revision, approval and run records and
+rechecks freshness before calling the simulated writer with the binding.
+Use a single lease for backend and alias changes. Do not nest the rollout
+adapter's lock or claim the same revision twice. Only verified and recovered
+outcomes unlock after a claim. On runner loss, partial persistence, unknown
+status or lost acknowledgement, stop and have the owner reconcile both
+providers and migration state. Preserve consumed claims during recovery.
+Recheck the protected head and provider state before publication.
+
+The local model assumes trusted inputs and storage. It cannot prove issuer
+identity, atomicity across hosted runners, independent checkpoint retention
+or an exclusive provider writer. Keep hosted release admission disabled
+until those controls and recovery after artifact expiry have been demonstrated.
+
 ## Restore a Git checkpoint locally
 
 From a trusted tooling checkout, run the reader with the evidence Git checkout as

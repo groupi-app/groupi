@@ -61,7 +61,9 @@ test('a Git checkpoint restores a durable manifest independently of artifacts', 
 
   // The reader recovers committed data even when the working copy is damaged.
   writeFileSync(manifestPath, '{}');
-  assert.equal(JSON.parse(read(commit, records[0].digest)).records.length, 1);
+  const restored = JSON.parse(read(commit, records[0].digest));
+  assert.equal(restored.records.length, 1);
+  assert.deepEqual(restored.manifests[manifestDigest], JSON.parse(manifest));
   assert.throws(() => read(commit, 'e'.repeat(64)), /trusted checkpoint/);
   assert.throws(() => read('HEAD', records[0].digest), /immutable commit/);
 

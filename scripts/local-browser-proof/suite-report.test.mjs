@@ -13,6 +13,32 @@ import { validFailureDiagnostic } from './failure-diagnostic.mjs';
 const first = 'a'.repeat(64);
 const second = 'b'.repeat(64);
 
+test('realtime feed failures admit only enumerated readiness phases', () => {
+  const accepts = phase =>
+    validFailureDiagnostic([first, 0, 'assertion', phase, 211], {
+      [first]: ['failed'],
+    });
+  for (const state of [
+    'redirected',
+    'event-loading',
+    'event-error',
+    'absent',
+    'loading',
+    'error',
+    'nonempty',
+    'other',
+    'unavailable',
+  ]) {
+    assert.equal(accepts('realtime-feed-' + state), true, state);
+  }
+  for (const value of [
+    'private',
+    'loading\nprivate',
+    'https://private.invalid',
+  ])
+    assert.equal(accepts('realtime-feed-' + value), false);
+});
+
 test('requires every selected-source case and separates flaky passes from clean passes', () => {
   assert.equal(
     accountForSuite([first, second], { [first]: ['passed'] }).status,

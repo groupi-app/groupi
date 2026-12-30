@@ -14,6 +14,7 @@ import {
   authenticateFixture,
   fixtureAuthConfig,
 } from '../../helpers/fixture-auth';
+import { realtimeFeedPhase } from '../../helpers/realtime-feed';
 
 const api = anyApi as unknown as typeof generatedApi;
 
@@ -202,13 +203,21 @@ test('a second session sees an incoming vote without refresh', async ({
 
 test('open Event feed and discussion receive posts, edits, pins and replies', async ({
   collaboration,
-}) => {
+}, testInfo) => {
   const { owner, member, eventId, eventUrl } = collaboration;
   // The empty feed signals subscription readiness without waiting for images.
   await member.page.goto(eventUrl, { waitUntil: 'domcontentloaded' });
-  await expect(
-    member.page.getByText('Nothing has been shared yet.', { exact: true })
-  ).toBeVisible();
+  try {
+    await expect(
+      member.page.getByText('Nothing has been shared yet.', { exact: true })
+    ).toBeVisible();
+  } catch (error) {
+    testInfo.annotations.push({
+      type: 'suite-phase',
+      description: await realtimeFeedPhase(member.page, eventUrl),
+    });
+    throw error;
+  }
   const title = 'Collaboration thread';
   const card = member.page.getByTestId('post-card').filter({ hasText: title });
   await expect(card).toHaveCount(0);

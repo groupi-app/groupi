@@ -12,23 +12,15 @@ export async function probeStaging(
   expected,
   { fetcher = fetch, compatible } = {}
 ) {
-  const responses = [];
+  let confirmedOutage = false;
   async function observe(url, init) {
-    const observation = { url, transient: false };
-    responses.push(observation);
+    confirmedOutage = false;
     const response = await fetcher(url, init);
-    observation.transient =
-      !response.redirected && temporaryStatus.has(response.status);
+    confirmedOutage =
+      !response.redirected &&
+      (!response.url || response.url === url) &&
+      temporaryStatus.has(response.status);
     return response;
-  }
-  function confirmedOutage() {
-    const failed = responses.at(-1);
-    return (
-      failed?.transient &&
-      responses
-        .filter(response => response.url === failed.url)
-        .every(response => response.transient)
-    );
   }
   let pair;
   try {
@@ -36,13 +28,15 @@ export async function probeStaging(
       expected,
       {
         fetcher: observe,
-        wait: async () => {},
+        // Only rollout waits for alias convergence. The monitor owns one retry.
+        wait: async () => {
+          throw new Error('Alias not current');
+        },
       },
       { compatible }
     );
   } catch {
-    // Alias convergence can make several attempts at the failing endpoint.
-    if (confirmedOutage()) return unavailable(true);
+    if (confirmedOutage) return unavailable(true);
     return { status: 'failed', reason: 'pair-unverified' };
   }
 
@@ -63,12 +57,12 @@ export async function probeStaging(
     }
   }
 
-  responses.length = 0;
+  confirmedOutage = false;
   try {
     if (await verifyConfiguration(pair, expected, observe))
       return { status: 'healthy' };
   } catch {
-    if (confirmedOutage()) return unavailable(true);
+    if (confirmedOutage) return unavailable(true);
   }
   return { status: 'failed', reason: 'configuration-drift' };
 }

@@ -1,3 +1,8 @@
+import {
+  completeInput,
+  history as stagingHistory,
+  outcome,
+} from './staging-qualification-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -40,24 +45,9 @@ const hooks = {
 };
 
 function activationInput() {
-  const qualification = {
-    checkpoint: 'b'.repeat(64),
-    operationalSince: '2026-12-01T00:00:00Z',
-    currentRevision: sha(10),
-    reports: Array.from({ length: 10 }, (_, index) => {
-      const generation = index + 1;
-      return {
-        generation,
-        runId: generation,
-        revision: sha(generation),
-        status: 'clean',
-        trust: 'protected',
-        kind: 'staging',
-        runAttempt: 1,
-        observedAt: `2026-12-${String(generation).padStart(2, '0')}T00:00:00Z`,
-      };
-    }),
-  };
+  const qualification = stagingHistory(
+    Array.from({ length: 10 }, (_, i) => completeInput(outcome(i + 1)))
+  );
   const rehearsal = {
     target: 'merge-queue-rehearsal',
     protected: true,
@@ -90,11 +80,26 @@ function activationInput() {
 
 test('only the tenth distinct revision authorizes activation with pinned hosted evidence', () => {
   const input = activationInput();
-  const tenth = input.qualification.reports.pop();
-  assert.equal(pinActivation(input).reason, 'staging-qualification-incomplete');
-  input.qualification.reports.push({ ...tenth, revision: sha(9) });
-  assert.equal(pinActivation(input).reason, 'staging-qualification-incomplete');
-  input.qualification.reports[9] = tenth;
+  for (const last of [
+    [],
+    [completeInput(outcome(10, 'clean', { revision: sha(9) }))],
+  ]) {
+    const qualification = stagingHistory([
+      ...Array.from({ length: 9 }, (_, i) => completeInput(outcome(i + 1))),
+      ...last,
+    ]);
+    assert.equal(
+      pinActivation({
+        ...input,
+        qualification,
+        approval: {
+          ...input.approval,
+          qualificationCheckpoint: qualification.checkpoint,
+        },
+      }).reason,
+      'staging-qualification-incomplete'
+    );
+  }
   assert.equal(pinActivation(input).status, 'activation-authorized');
 
   input.rehearsal.cases['forged-workflow'].check = 'offline';

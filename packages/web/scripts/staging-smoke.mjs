@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { checkStaging } from '../../../scripts/staging-readiness.mjs';
+import {
+  checkStaging,
+  checkStagingBackend,
+  checkStagingWeb,
+} from '../../../scripts/staging-readiness.mjs';
 
 const engines = ['chromium', 'firefox', 'webkit'];
 const sessionPath = '/api/auth/get-session';
@@ -25,7 +29,17 @@ async function readJson(fetcher, url) {
   return response.json();
 }
 
-export async function verifyConfiguration(pair, expected, fetcher) {
+function webTargets(pair, immutableOnly) {
+  const immutable = 'https://' + pair.web.deploymentHost;
+  return immutableOnly ? { immutable } : { alias: pair.alias, immutable };
+}
+
+export async function verifyConfiguration(
+  pair,
+  expected,
+  fetcher,
+  targets = webTargets(pair, false)
+) {
   const { alias, web } = pair;
   const policy = expected.smoke;
   if (
@@ -57,7 +71,7 @@ export async function verifyConfiguration(pair, expected, fetcher) {
   )
     return false;
 
-  for (const origin of [alias, 'https://' + web.deploymentHost]) {
+  for (const origin of Object.values(targets)) {
     const settings = await readJson(fetcher, origin + '/api/auth/e2e-login');
     if (settings.testAuthentication !== false) return false;
   }
@@ -97,7 +111,7 @@ function allowRequest(request, origin) {
   const url = new URL(request.url());
   if (url.origin !== origin || !['GET', 'HEAD'].includes(request.method()))
     return false;
-  if (['/', '/sign-in'].includes(url.pathname)) return true;
+  if (['/', '/sign-in', '/report-bug'].includes(url.pathname)) return true;
   if (allowedAuthPaths.includes(url.pathname)) return !url.search;
   if (url.pathname === '/_next/image') {
     const source = url.searchParams.get('url');
@@ -308,6 +322,17 @@ async function checkBrowserTarget(browser, origin, pair, checked) {
       )
       .catch(() => false);
     if (!queryWorked) failures.add('public-query-unavailable');
+
+    await page.goto(origin + '/report-bug', { timeout });
+    await page
+      .getByRole('heading', { name: 'Report a bug', exact: true })
+      .waitFor({ timeout });
+    await page
+      .getByRole('textbox', { name: 'What happened?', exact: true })
+      .waitFor({ timeout });
+    await page
+      .getByRole('button', { name: 'Send report', exact: true })
+      .waitFor({ timeout });
   } catch {
     failures.add('browser-journey');
   } finally {
@@ -321,11 +346,75 @@ async function checkBrowserTarget(browser, origin, pair, checked) {
   };
 }
 
-export async function runStagingSmoke(
+// Keep POST outside the browser allowlist. Neither the page nor caller can
+// supply a submission ID, proxy credentials, or an arbitrary destination.
+async function checkBugRoutes(pair, targets, fetcher) {
+  const direct = pair.web.convexSiteUrl + '/bug-reports';
+  const probes = [
+    ['direct-report', direct, 403],
+    ['direct-receipt', direct + '/receipt', 403],
+    ...Object.entries(targets).map(([target, origin]) => [
+      target + '-receipt',
+      origin + '/api/bug-reports/receipt',
+      400,
+    ]),
+  ];
+  const failures = [];
+  for (const [name, url, status] of probes) {
+    try {
+      const response = await fetcher(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(timeout),
+      });
+      if (
+        response.redirected ||
+        (response.url && response.url !== url) ||
+        response.status !== status ||
+        (status === 400 &&
+          (await response.json()).code !== 'invalid-submission-id')
+      )
+        failures.push(name);
+    } catch {
+      failures.push(name);
+    }
+  }
+  return failures;
+}
+
+async function checkImmutablePair({ web, backend }, probes, { compatible }) {
+  const matches = compatible
+    ? await compatible(web, backend)
+    : web.commit === backend.commit && web.fingerprint === backend.fingerprint;
+  if (matches !== true) throw new Error('Incompatible staging pair');
+  return {
+    status: 'verified',
+    // Auth and passkeys stay bound to TEST even before routing changes.
+    alias: 'https://test.groupi.gg',
+    web: await checkStagingWeb(web, probes),
+    backend: await checkStagingBackend(backend, probes),
+  };
+}
+
+export function runImmutableStagingSmoke(expected, browserTypes, options) {
+  return runSmoke(expected, browserTypes, options, true);
+}
+
+export function runStagingSmoke(expected, browserTypes, options) {
+  return runSmoke(expected, browserTypes, options, false);
+}
+
+async function runSmoke(
   expected,
   browserTypes,
-  { checkPair = checkStaging, fetcher = fetch, compatible } = {}
+  { fetcher = fetch, compatible } = {},
+  immutableOnly
 ) {
+  const checkPair = immutableOnly ? checkImmutablePair : checkStaging;
   const failures = [];
   const checks = [];
   let pair;
@@ -337,17 +426,16 @@ export async function runStagingSmoke(
   }
 
   if (pair && !failures.length) {
+    const targets = webTargets(pair, immutableOnly);
     const configurationVerified = await verifyConfiguration(
       pair,
       expected,
-      fetcher
+      fetcher,
+      targets
     ).catch(() => false);
     if (!configurationVerified) failures.push('configuration-drift');
     else {
-      const targets = {
-        alias: pair.alias,
-        immutable: 'https://' + pair.web.deploymentHost,
-      };
+      failures.push(...(await checkBugRoutes(pair, targets, fetcher)));
       for (const engine of engines) {
         let browser;
         try {
@@ -374,7 +462,7 @@ export async function runStagingSmoke(
         );
         if (
           current.status !== 'verified' ||
-          !(await verifyConfiguration(current, expected, fetcher))
+          !(await verifyConfiguration(current, expected, fetcher, targets))
         )
           throw new Error();
       } catch {
