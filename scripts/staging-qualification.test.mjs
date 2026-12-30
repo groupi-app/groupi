@@ -6,26 +6,26 @@ import {
   validateStagingReport,
 } from './staging-qualification.mjs';
 
-const revision = generation => generation.toString(16).padStart(40, '0');
+import {
+  outcome,
+  completeInput,
+  revision,
+  history,
+} from './staging-qualification-fixture.mjs';
 const current = 10;
-const outcome = (generation, status = 'clean', extras = {}) => ({
-  generation,
-  trust: 'protected',
-  revision: revision(generation),
-  runId: generation,
-  runAttempt: 1,
-  observedAt: '2026-12-15T16:00:00Z',
-  kind: 'staging',
-  status,
-  ...extras,
-});
 const evaluate = (reports, extras = {}) =>
-  evaluateStagingQualification({
-    reports,
-    currentRevision: revision(current),
-    operationalSince: '2026-12-15T15:00:00Z',
-    ...extras,
-  });
+  evaluateStagingQualification(
+    history(
+      reports.map(report => {
+        const input = completeInput(report);
+        if (report.status === 'reset') input.ci.status = 'failure';
+        if (report.status === 'pause') input.superseded = true;
+        if (report.status === 'blocked') delete input.ci.cli;
+        return input;
+      }),
+      extras
+    )
+  );
 
 test('the tenth distinct qualifying staging revision reaches the advisory threshold', () => {
   const reports = Array.from({ length: current }, (_, i) => outcome(i + 1));
@@ -105,115 +105,11 @@ test('observational evidence cannot count even if it claims a protected result',
   });
   assert.equal(report.trust, 'observational');
   assert.equal(report.status, 'reset');
-  assert.equal(evaluate([report]).count, 0);
+  assert.equal(evaluateStagingQualification({ reports: [report] }).count, 0);
   const summary = renderStagingReport(report, { count: 0 }, revision(10));
   assert.match(summary, /qualification assessment is unverified/);
   assert.doesNotMatch(summary, /Combined assessment: reset/);
 });
-
-function completeInput() {
-  const input = outcome(10);
-  const tree = revision(20);
-  const browserNames = ['chromium', 'firefox', 'webkit'];
-  const checkedAt = '2026-12-15T15:59:59Z';
-  const caseId = 'a'.repeat(64);
-  const webDeploymentId = 'dpl_preview';
-  const backendRevision = input.revision;
-  const convexUrl = 'https://zany-rooster-824.convex.cloud';
-  const binding = {
-    checkedAt,
-    generation: 10,
-    webDeploymentId,
-    backendRevision,
-  };
-  return {
-    ...input,
-    tree,
-    ci: { status: 'success', revision: input.revision, runId: 20 },
-    inventory: Object.fromEntries(browserNames.map(name => [name, [caseId]])),
-    browsers: Object.fromEntries(
-      browserNames.map(name => [
-        name,
-        [
-          {
-            ordinal: 1,
-            jobSucceeded: true,
-            cleanupConfirmed: true,
-            isolationConfirmed: true,
-            captureConfirmed: true,
-            receipt: {
-              revision: input.revision,
-              browser: name,
-              scenario: 'normal',
-              status: 'passed',
-              phase: 'complete',
-              mode: 'suite',
-              attempt: 'groupi-proof-' + 'a'.repeat(20),
-              inventory: {
-                status: 'passed',
-                expectedCases: [caseId],
-                cases: { [caseId]: ['passed'] },
-              },
-              releaseEligible: false,
-              diagnosticOnly: false,
-              injected: false,
-              isolated: true,
-              captureVerified: true,
-              fixtureRetired: true,
-              discarded: true,
-              elapsedSeconds: 300,
-              startupSeconds: 100,
-              preparationSeconds: 50,
-              diskAvailableKiB: 1000,
-            },
-          },
-        ],
-      ])
-    ),
-    hosted: {
-      rollout: {
-        status: 'verified',
-        candidateRevision: input.revision,
-        pair: {
-          status: 'verified',
-          checkedAt,
-          alias: 'https://test.groupi.gg',
-          web: {
-            deploymentId: webDeploymentId,
-            projectId: 'prj_fixture',
-            deploymentHost: 'groupi-preview.vercel.app',
-            branch: 'test',
-            environment: 'preview',
-            convexUrl,
-            convexSiteUrl: 'https://zany-rooster-824.convex.site',
-            commit: input.revision,
-            fingerprint: tree,
-          },
-          backend: {
-            deploymentId: 'zany-rooster-824',
-            environment: 'staging',
-            origin: convexUrl,
-            commit: input.revision,
-            fingerprint: tree,
-          },
-        },
-      },
-      monitor: { ...binding, status: 'healthy', attempts: ['healthy'] },
-      smoke: {
-        ...binding,
-        status: 'passed',
-        failures: [],
-        checks: browserNames.flatMap(engine =>
-          ['alias', 'immutable'].map(target => ({
-            engine,
-            target,
-            status: 'passed',
-          }))
-        ),
-      },
-    },
-  };
-}
 
 test('combined validation requires independent case inventory and the matching deployed pair', () => {
   const input = completeInput();
@@ -278,6 +174,7 @@ for (const field of ['isolationConfirmed', 'captureConfirmed']) {
     const attempt = input.browsers.webkit[0];
     attempt.jobSucceeded = false;
     attempt.infrastructureConfirmed = true;
+    attempt.testsStarted = false;
     Object.assign(attempt.receipt, {
       status: 'runner-unavailable',
       phase: 'runner-probe',
@@ -311,3 +208,313 @@ for (const [field, value] of [
     assert.equal(validateStagingReport(input).status, 'blocked');
   });
 }
+
+test('release needs every push check for this revision', () => {
+  const input = completeInput();
+  delete input.ci.cli;
+  assert.equal(validateStagingReport(input).status, 'blocked');
+});
+
+test('only a pinned owner exception for this cancelled macOS job can pause', () => {
+  const input = completeInput();
+  const job = input.ci.cli[5];
+  Object.assign(job, {
+    status: 'cancelled',
+    reason: 'runner-capacity',
+    runnerAllocated: false,
+    testsStarted: false,
+  });
+  const proof = {
+    revision: input.revision,
+    tree: input.tree,
+    generation: 10,
+    runId: 22,
+    runAttempt: 1,
+    os: 'macos',
+    node: 24,
+    owner: 'TheiaSurette',
+    ownerApproved: true,
+    equivalentLocalResult: 'success',
+  };
+  input.capacityApprovals = [proof];
+  assert.equal(validateStagingReport(input).status, 'blocked');
+  const evaluate = () => validateStagingReport(input, undefined, [proof]);
+  assert.equal(evaluate().status, 'pause');
+  assert.equal(evaluate().ci.passed, true);
+  for (const key of Object.keys(proof)) {
+    assert.equal(
+      validateStagingReport(input, undefined, [{ ...proof, [key]: null }])
+        .status,
+      'blocked'
+    );
+  }
+  job.testsStarted = true;
+  assert.equal(evaluate().status, 'blocked');
+  job.status = 'failure';
+  assert.equal(evaluate().status, 'reset');
+});
+
+test('mobile and visual diagnostics require complete outcomes and investigation', () => {
+  const input = completeInput();
+  const status = () => validateStagingReport(input).status;
+  const [run] = input.browsers['mobile-safari'];
+  input.browsers['mobile-safari'] = [];
+  assert.notEqual(status(), 'clean');
+  input.browsers['mobile-safari'] = [run];
+  run.receipt.inventory.status = 'failed';
+  run.receipt.status = 'failed';
+  run.receipt.inventory.cases['a'.repeat(64)] = ['failed'];
+  run.jobSucceeded = false;
+  assert.equal(status(), 'blocked');
+  run.regressionConfirmed = false;
+  assert.equal(status(), 'clean');
+  input.visual = 'failed';
+  assert.equal(status(), 'blocked');
+  input.visualRegressionConfirmed = false;
+  assert.equal(status(), 'clean');
+  input.visualRegressionConfirmed = true;
+  assert.equal(status(), 'reset');
+  input.visual = 'passed';
+  delete input.visualRegressionConfirmed;
+  run.regressionConfirmed = true;
+  assert.equal(status(), 'reset');
+});
+
+test('only one retry after a confirmed pre-test outage is diagnostic', () => {
+  const input = completeInput();
+  const runs = input.browsers.webkit;
+  const first = runs[0];
+  runs.push({ ...first, ordinal: 2 });
+  first.jobSucceeded = false;
+  first.infrastructureConfirmed = true;
+  first.testsStarted = false;
+  first.receipt = {
+    ...first.receipt,
+    status: 'runner-unavailable',
+    phase: 'runner-probe',
+    isolated: false,
+    captureVerified: false,
+    fixtureRetired: false,
+    inventory: { status: 'incomplete', expectedCases: [], cases: {} },
+  };
+  assert.equal(validateStagingReport(input).status, 'pause');
+  runs.push({ ...runs[1], ordinal: 3 });
+  assert.equal(validateStagingReport(input).status, 'blocked');
+});
+
+test('approved browser skips stay visible without first-pass credit', () => {
+  const input = completeInput();
+  const receipt = input.browsers.chromium[0].receipt;
+  const caseId = 'a'.repeat(64);
+  Object.assign(receipt, {
+    status: 'failed',
+    exitCode: 0,
+    backendExitCode: null,
+    suiteExitCode: 0,
+  });
+  receipt.inventory.status = 'failed';
+  receipt.inventory.cases[caseId] = ['skipped'];
+  const policy = {
+    productCases: [caseId],
+    safetyCases: [],
+    exceptions: [
+      {
+        caseId,
+        browser: 'chromium',
+        owner: 'TheiaSurette',
+        category: 'product',
+        issue: 512,
+        reason: 'fixture',
+        alternativeCoverage: 'manual',
+        approvedAt: '2026-12-14',
+        expiresAt: '2026-12-16',
+      },
+    ],
+  };
+  const report = validateStagingReport(input, policy);
+  assert.equal(report.desktop[0].attempts[0].status, 'passed-with-exceptions');
+  assert.equal(report.status, 'pause');
+});
+
+test('both smoke matrices and monitor must cover the five minute window for the same rollout', () => {
+  const input = completeInput();
+  const { pair } = input.hosted.rollout;
+  const status = () => validateStagingReport(input).status;
+  delete pair.followUpEvidence;
+  assert.equal(status(), 'blocked');
+  pair.acceptedAt = Date.parse('2026-12-15T15:54:59Z');
+  pair.followUpAt = pair.acceptedAt + 300000;
+  pair.followUpEvidence = {
+    ...input.hosted.smoke,
+    checkedAt: '2026-12-15T15:59:59Z',
+  };
+  assert.equal(status(), 'clean');
+  pair.followUpAt--;
+  assert.equal(status(), 'blocked');
+  pair.followUpAt++;
+  pair.followUpEvidence.generation++;
+  assert.equal(status(), 'blocked');
+  pair.followUpEvidence.generation--;
+  pair.followUpEvidence.checks = [];
+  assert.equal(status(), 'blocked');
+});
+
+test('no caller-supplied report can self-authenticate a streak', () => {
+  assert.equal(
+    evaluateStagingQualification({
+      reports: [outcome(10)],
+      currentRevision: revision(10),
+      operationalSince: '2026-12-15T15:00:00Z',
+    }).count,
+    0
+  );
+});
+
+test('a new run ID cannot turn an excluded attempt into a first pass', () => {
+  const first = completeInput(outcome(1));
+  first.superseded = true;
+  const retry = completeInput(
+    outcome(2, 'clean', { revision: first.revision })
+  );
+  const result = evaluateStagingQualification(
+    history([first, retry], { currentRevision: first.revision })
+  );
+  assert.equal(result.count, 0);
+  assert.equal(result.current, false);
+});
+
+test('only an independently observed protected push is eligible, including owner-approved pushes', () => {
+  const input = completeInput();
+  input.ownerApproved = true;
+  const evaluate = () => evaluateStagingQualification(history([input]));
+  assert.equal(evaluate().latest.releaseEligible, true);
+  assert.equal(evaluate().count, 1);
+  assert.equal(validateStagingReport(input).releaseEligible, false);
+  input.hosted.rollout.advisory = true;
+  assert.equal(evaluate().count, 0);
+  delete input.hosted.rollout.advisory;
+  input.hosted.rollout.pair.kind = 'manual';
+  assert.equal(evaluate().count, 0);
+  input.kind = 'candidate';
+  assert.equal(evaluate().latest, null);
+});
+
+test('cancellations need a single approval by the repository owner for the hosted job', () => {
+  const input = completeInput();
+  const job = input.ci.cli[4];
+  Object.assign(job, {
+    status: 'cancelled',
+    reason: 'runner-capacity',
+    runnerAllocated: false,
+    testsStarted: false,
+  });
+  const proof = {
+    revision: input.revision,
+    tree: input.tree,
+    generation: 10,
+    runId: 22,
+    runAttempt: 1,
+    os: 'macos',
+    node: 22,
+    ownerApproved: true,
+    equivalentLocalResult: 'success',
+    owner: 'TheiaSurette',
+  };
+  const assess = capacityApprovals =>
+    evaluateStagingQualification(history([input], { capacityApprovals }));
+  assert.equal(assess([proof]).latest.releaseEligible, true);
+  assert.equal(assess([proof]).count, 0);
+  assert.equal(assess([proof, proof]).latest.releaseEligible, false);
+  assert.equal(
+    assess([{ ...proof, owner: 'other' }]).latest.releaseEligible,
+    false
+  );
+  job.os = 'linux';
+  assert.equal(
+    assess([{ ...proof, os: 'linux' }]).latest.releaseEligible,
+    false
+  );
+});
+
+test('every release check is bound to the first protected push attempt', () => {
+  for (const target of [
+    ci => ci,
+    ci => ci.rehearsal,
+    ...Array.from({ length: 6 }, (_, i) => ci => ci.cli[i]),
+  ]) {
+    for (const patch of [
+      { status: 'failure' },
+      { status: 'cancelled' },
+      { runAttempt: 2 },
+      { revision: revision(8) },
+      { branch: 'main' },
+      { event: 'pull_request' },
+      { advisory: true },
+    ]) {
+      const input = completeInput();
+      Object.assign(target(input.ci), patch);
+      assert.equal(
+        validateStagingReport(input).status,
+        patch.status === 'failure' ? 'reset' : 'blocked'
+      );
+    }
+  }
+  const input = completeInput();
+  input.ci.cli[0] = input.ci.cli[1];
+  assert.equal(validateStagingReport(input).status, 'blocked');
+});
+
+test('a superseded or stale protected release cannot authorize the current head', () => {
+  const input = completeInput();
+  const result = evaluateStagingQualification(
+    history([input], { currentRevision: revision(11) })
+  );
+  assert.equal(result.count, 1);
+  assert.equal(result.latest.releaseEligible, false);
+  input.hosted.monitor.attempts = ['public-unavailable', 'healthy'];
+  assert.equal(evaluateStagingQualification(history([input])).count, 0);
+});
+
+test('advisory run metadata cannot hide a started test as a runner outage', () => {
+  const input = completeInput();
+  const run = input.browsers.chromium[0];
+  run.infrastructureConfirmed = true;
+  run.testsStarted = false;
+  Object.assign(run.receipt, {
+    status: 'runner-unavailable',
+    phase: 'runner-probe',
+    isolated: false,
+    inventory: { status: 'incomplete', expectedCases: [], cases: {} },
+    exitCode: 1,
+    suiteExitCode: 1,
+    backendExitCode: null,
+  });
+  run.jobSucceeded = false;
+  assert.equal(validateStagingReport(input).status, 'blocked');
+});
+
+test('advisory hosted observations do not count even inside a checkpoint', () => {
+  for (const select of [
+    h => h.monitor,
+    h => h.smoke,
+    h => h.rollout.pair.followUpEvidence,
+    h => h.rollout.pair,
+  ]) {
+    const input = completeInput();
+    select(input.hosted).advisory = true;
+    assert.equal(evaluateStagingQualification(history([input])).count, 0);
+  }
+  const config = history([completeInput()]);
+  config.manifests[config.reports[0].observation.manifestDigest] += ' ';
+  assert.throws(() => evaluateStagingQualification(config), /digest mismatch/);
+});
+
+test('manual and candidate rollouts cannot borrow push eligibility', () => {
+  for (const kind of ['manual', 'candidate', 'corrective']) {
+    const input = completeInput();
+    input.hosted.rollout.pair.kind = kind;
+    const result = evaluateStagingQualification(history([input]));
+    assert.equal(result.latest.releaseEligible, false);
+    assert.equal(result.count, 0);
+  }
+});
