@@ -5,6 +5,16 @@ its web, mobile, and command-line interfaces.
 
 ## Language
 
+**Shared TEST**:
+Groupi's persistent environment for people to try changes before release.
+Accounts and content carry over between releases.
+_Avoid_: Disposable preview
+
+**Disposable preview**:
+An isolated Groupi environment created for a specific verification task.
+Its accounts and content are separate from **Shared TEST**.
+_Avoid_: Shared TEST
+
 **Support contribution**:
 A voluntary, one-time payment to help fund Groupi's operation and development.
 It grants no rewards, recognition, or additional features.
