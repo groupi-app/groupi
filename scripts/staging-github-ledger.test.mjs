@@ -1,90 +1,10 @@
 import { createStagingRolloutAdapter } from './staging-rollout-adapter.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { appendEvidence } from './trusted-evidence-proof.mjs';
-import { Buffer } from 'node:buffer';
 import { stagingGitHubLedger } from './staging-github-ledger.mjs';
-
-const now = Date.parse('2026-12-28T12:05:00Z');
-function fixture(overrides = {}) {
-  const approval = {
-    repository: 'groupi-app/groupi',
-    repositoryId: 123,
-    workflowId: 42,
-    controllerRef: 'refs/heads/main',
-    controller: 'a'.repeat(40),
-    ref: 'refs/heads/test',
-    revision: 'b'.repeat(40),
-    tree: 'c'.repeat(40),
-    configuration: { web: 'd'.repeat(40), backend: 'e'.repeat(40) },
-    projectId: 'prj_Example',
-    alias: 'test.groupi.gg',
-    backendId: 'zany-rooster-824',
-    runId: 12,
-    runAttempt: 1,
-    policy: 'f'.repeat(40),
-    tests: '1'.repeat(40),
-    pullRequest: 582,
-    approvalId: 99,
-    ownerId: 88,
-    approvedAt: now - 310000,
-    expiresAt: now + 1000,
-    qualificationDigest: '2'.repeat(64),
-    ...overrides,
-  };
-  const manifestDigest = createHash('sha256')
-    .update(JSON.stringify(approval))
-    .digest('hex');
-  const {
-    repositoryId,
-    workflowId,
-    runId,
-    runAttempt,
-    revision: source,
-    policy,
-    tests,
-  } = approval;
-  const records = appendEvidence([], {
-    repositoryId,
-    workflowId,
-    runId,
-    runAttempt,
-    source,
-    policy,
-    tests,
-    observedAt: '2026-12-28T12:00:00Z',
-    manifestDigest,
-  });
-  return {
-    approval,
-    records,
-    checkpoint: records[0].digest,
-    now,
-    verifiedQualificationDigest: '2'.repeat(64),
-  };
-}
+import { fixture, repository, now } from './staging-github-ledger.fixture.mjs';
 
 const revision = 'b'.repeat(40);
-function repository() {
-  let head = '1'.repeat(40);
-  let contents = '[]';
-  return {
-    async readHead() {
-      return { oid: head, contents };
-    },
-    async createCommitOnBranch(input) {
-      if (head !== input.expectedHeadOid) throw new Error('conflict');
-      contents = Buffer.from(
-        input.fileChanges.additions[0].contents,
-        'base64'
-      ).toString();
-      head = createHash('sha1').update(contents).digest('hex');
-      return { commit: { oid: head } };
-    },
-    history: () => JSON.parse(contents),
-  };
-}
 function controller(transport, options = {}) {
   return stagingGitHubLedger({
     transport,
@@ -98,7 +18,7 @@ function controller(transport, options = {}) {
 }
 function run(ledger, action, sha = revision) {
   return ledger.withExclusiveRollout(async () => {
-    if (!(await ledger.claim(sha))) return { status: 'duplicate' };
+    if (!(await ledger.claim(sha, {kind:'automatic'}))) return { status: 'duplicate' };
     return action();
   });
 }
@@ -121,6 +41,7 @@ test('two runners racing the same head admit only one writer and retain its inte
   assert.deepEqual(transport.history(), [
     {
       revision,
+      requestKind: 'automatic',
       approvalId: 99,
       runId: 12,
       runAttempt: 1,
@@ -132,6 +53,7 @@ test('two runners racing the same head admit only one writer and retain its inte
 });
 
 const pair = {
+  kind:'automatic',
   web: {
     deploymentId: 'dpl_123',
     projectId: 'prj_Example',
@@ -317,4 +239,31 @@ test('a nominal success without an admitted claim cannot report a verified relea
     ledger.withExclusiveRollout(() => ({ status: 'verified' })),
     /claim/
   );
+});
+
+test('monitor state is sanitized before writes and blocks releases until resolved', async () => {
+  const {read, commit} = await import('./staging-github-ledger.mjs');
+  const transport = repository();
+  await run(controller(transport), () => ({status:'recovered', recovery:pair}));
+  const state = await read(transport);
+  const report = {status:'unhealthy', evidence:12, attempts:['configuration-drift'], advancesQualification:false};
+  const generation = state.head;
+  for (const invalid of [undefined, {...report, private:'secret'}, {...report, attempts:['secret']}, {...report,status:'healthy'}]) {
+    state.history[0].monitor = {generation, status:'complete', report:invalid};
+    await assert.rejects(commit(transport,state));
+    assert.equal((await transport.readHead()).oid, generation);
+  }
+  const next = {revision:'7'.repeat(40), approvalId:100, runId:13};
+  const claim = kind => {
+    const ledger = controller(transport, {currentTest:()=>next.revision, readEvidence:()=>fixture({...next,requestKind:kind})});
+    return ledger.withExclusiveRollout(()=>ledger.claim(next.revision,{kind}));
+  };
+  for (const status of ['pending','published','uncertain','complete']) {
+    state.history[0].monitor = {generation,status,...(['pending','uncertain'].includes(status)?{}:{report})};
+    await commit(transport,state);
+    await assert.rejects(claim('automatic'), /monitor/i);
+    await assert.rejects(claim('manual'), /monitor/i);
+    if(status!=='complete') await assert.rejects(claim('corrective'), /monitor/i);
+  }
+  assert.equal(await claim('corrective'),true);
 });

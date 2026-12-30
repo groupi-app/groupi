@@ -285,6 +285,8 @@ export function createStagingRolloutAdapter({
         throw new Error('Candidate authorization unavailable');
       return ledger.recordCandidate(request.revision);
     },
+    approvesSource: (candidate, configuration) =>
+      ledger.approvesSource(candidate, configuration),
     async inspect() {
       await verifyWriterControl();
       const deployment = await provider.readAlias({ projectId, alias });

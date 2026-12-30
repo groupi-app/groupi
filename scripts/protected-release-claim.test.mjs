@@ -11,6 +11,7 @@ import * as release from './protected-release-claim.mjs';
 const now = Date.parse('2026-12-28T12:05:00Z');
 function fixture(overrides = {}) {
   const approval = {
+    requestKind: 'automatic',
     repository: 'groupi-app/groupi',
     repositoryId: 123,
     workflowId: 42,
