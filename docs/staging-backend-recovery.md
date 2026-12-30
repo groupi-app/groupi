@@ -6,6 +6,8 @@ missing or inconclusive. Human QA may continue writing to staging after a recove
 point is taken.
 
 - [Evidence for the gate](#evidence-for-the-gate)
+- [Approved retention policy](#approved-retention-policy)
+- [Recovery rehearsal](#recovery-rehearsal)
 - [Failure and reverification](#failure-and-reverification)
 - [Rehearsal status](#rehearsal-status)
 
@@ -59,6 +61,60 @@ evidence.
 - Evaluate freshness again before mutation. Keep source revisions, sanitized
   outcomes and review links in the readiness report. Keep recovery credentials,
   backup contents and provider download URLs out of the report.
+
+## Approved retention policy
+
+Keep the same pre-write database and file snapshot recoverable through **168
+hours after actual rollout completion** or the later recovery deadline. Check
+the effective expiry (`retainedUntil`) before writing and again at completion.
+If a rollout takes 30 minutes from snapshot creation, seven days from creation
+leaves only 167 hours and 30 minutes. Hold the release if coverage falls short.
+A later snapshot of changed data cannot replace the pre-write recovery point.
+
+[Convex Backup & Restore](https://docs.convex.dev/database/backup-restore)
+lists seven days for manual and daily backups and 14 days for weekly backups.
+Scheduled backups require Pro. File inclusion is optional in Convex and required
+here. Verify the actual snapshot, expiry and eviction limits. A weekly schedule
+alone cannot prove freshness. Migration and destructive changes still require
+a fresh backup for this candidate under the lock. Escalate gaps and costs to
+the owner before changing storage or plans.
+
+### Unapproved fallback requiring separate owner approval
+
+If approved, retain the exact file-inclusive ZIP downloaded from the qualifying
+backup in encrypted, access-controlled storage. Bind its digest and object
+version to the backup ID, deployment, revisions and original snapshot time.
+Verify retrieval, recovery of the decryption key and the decrypted ZIP digest.
+Prove that both object and key remain available through the deadline, including
+lifecycle deletion and key rotation. Record sanitized integrity and expiry
+evidence. Keep archives, keys and signed links out of logs and release reports.
+This option remains unverified and cannot currently clear a hold.
+
+## Recovery rehearsal
+
+Never restore automatically. Rehearse the intended method on an authorized
+disposable target with synthetic data. Confirm the target has the restore
+capacity required [by the gate](#evidence-for-the-gate), including temporary
+space and uncompressed files. Check the effect on tables created after capture.
+
+- The [native restore API](https://docs.convex.dev/deployment-api/restore-backup)
+  creates an import. Confirmation through the import API replaces all tables.
+- A [backup ZIP import](https://docs.convex.dev/database/import-export/import)
+  preserves document IDs and creation times. By default it fails on existing
+  data in affected tables. With `--replace`, it replaces only tables in the
+  archive. Identify and reconcile any remaining tables explicitly.
+
+Verify root records and every [mounted component](../convex/convex.config.ts),
+including Better Auth, Presence and Resend. Check synthetic file bytes against
+checksums, storage IDs against document references and reads through the app.
+Keep external delivery disabled. Rehearse preserving or reconciling inserts,
+edits, deletions and file changes made since capture.
+
+[Convex backups](https://docs.convex.dev/database/backup-restore) exclude pending
+scheduled functions, code, deployment configuration and environment variables.
+Verify compatible code, schema, cron definitions and environment separately.
+Compare pending work with completed effects before deciding which jobs to
+reschedule. Prevent duplicate deliveries. Hold if any state is unaccounted for.
 
 ## Failure and reverification
 
