@@ -130,7 +130,11 @@ export function assessBackendFailure({
 
   if (
     !assessBackendRelease(release).allowed ||
-    !hasCompatibility(release, rollbackCompatibility, release.previousRevision) ||
+    !hasCompatibility(
+      release,
+      rollbackCompatibility,
+      release.previousRevision
+    ) ||
     rollbackCompatibility.candidateRevision !== release.candidateRevision ||
     rollbackCompatibility.olderMobile.revision !==
       release.compatibility.olderMobile.revision ||

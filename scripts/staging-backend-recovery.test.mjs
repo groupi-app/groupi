@@ -94,13 +94,20 @@ test('migration preserves old clients and contract waits for client migration pr
   assert.equal(assessBackendRelease(stale).allowed, false);
   for (const kind of ['migration', 'destructive']) {
     for (const recoveryPoint of [
-      { ...migration.recoveryPoint, createdAt: migration.preWriteStartedAt - 1 },
+      {
+        ...migration.recoveryPoint,
+        createdAt: migration.preWriteStartedAt - 1,
+      },
       {
         ...migration.recoveryPoint,
         candidateRevision: release.previousRevision,
       },
     ]) {
-      const result = assessBackendRelease({ ...migration, kind, recoveryPoint });
+      const result = assessBackendRelease({
+        ...migration,
+        kind,
+        recoveryPoint,
+      });
       assert.ok(result.blockers.includes('recovery-point-unavailable'));
     }
   }
@@ -166,7 +173,8 @@ test('rollback requires fresh post-failure evidence for this failed revision and
   ]) {
     const rollbackCompatibility = { ...proof, ...change };
     assert.equal(
-      assessBackendFailure({ ...failure, release, rollbackCompatibility }).action,
+      assessBackendFailure({ ...failure, release, rollbackCompatibility })
+        .action,
       'owner-review'
     );
   }
