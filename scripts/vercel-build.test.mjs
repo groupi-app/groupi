@@ -222,6 +222,24 @@ test('preview branch names that normalize to test cannot target shared TEST', t 
   assert.deepEqual(preview.calls(), []);
 });
 
+test('Vercel skips automatic deployments for the Shared TEST integration branch', () => {
+  const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
+  assert.equal(config.git.deploymentEnabled['codex/shared-test-582'], false);
+});
+
+for (const environment of ['preview', 'production']) {
+  test(`Shared TEST integration branch blocks manual ${environment} builds`, t => {
+    const build = harness(t, null, {
+      VERCEL_GIT_COMMIT_REF: 'codex/shared-test-582',
+      VERCEL_ENV: environment,
+    });
+    const result = build.run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /deployments are held/);
+    assert.deepEqual(build.calls(), []);
+  });
+}
+
 test('the cron policy review branch cannot deploy via the build command', t => {
   const preview = harness(t, existing, {
     VERCEL_GIT_COMMIT_REF: 'codex/preview-cron-policy',
