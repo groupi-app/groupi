@@ -330,8 +330,10 @@ test('recovery redeploys code only with current compatibility proof', async t =>
   scenario.adapter.deployBackend = async () => {
     throw new Error('function failure');
   };
-  scenario.adapter.backendFailure = async () =>
-    recoveryFailure(await prepare());
+  scenario.adapter.backendFailure = async () => {
+    await scenario.probes.wait(200);
+    return recoveryFailure(await prepare());
+  };
   scenario.adapter.restoreBackend = scenario.restoreBackend;
   assert.equal((await scenario.run()).status, 'recovered');
   assert.deepEqual(scenario.traces, ['restore-code', 'verify-recovery']);
@@ -581,4 +583,113 @@ test('the ledger binds and records automatic, manual and corrective origin indep
     assert.equal((await replay.run()).status, 'owner-review');
     assert.deepEqual(replay.history(), []);
   }
+});
+
+function riskyRollout(t, kind) {
+  const scenario = protectedRollout(t);
+  const prepare = scenario.provider.backendRelease;
+  scenario.provider.backendRelease = async () => {
+    const {deploymentId, previousRevision, priorWebDeploymentId, candidateRevision} = await prepare();
+    return recoveryRelease({deploymentId, previousRevision, priorWebDeploymentId, candidateRevision, kind});
+  };
+  scenario.provider.readRecoveryPoint = async () => ({
+    ...(await scenario.provider.backendRelease()).recoveryPoint,
+    available:true, verifiedAt:scenario.probes.now(),
+  });
+  return scenario;
+}
+
+test('automatic destructive releases need independent owner consent for this revision, risk and release before writes', async t => {
+  for (const mismatch of [undefined, {revision:'a'.repeat(40)}, {risk:'migration'}, {approvalId:100}, {runId:13}, {runAttempt:2}, {}]) {
+    const scenario = riskyRollout(t, 'destructive');
+    if (mismatch) {
+      const approved = {revision:scenario.request.revision, risk:'destructive', approvalId:99, runId:12, runAttempt:1, ...mismatch};
+      scenario.controls.verifyDestructive = async binding =>
+        Object.entries(approved).every(([key,value])=>binding[key]===value);
+    }
+    const result = await scenario.run();
+    if (mismatch && !Object.keys(mismatch).length) {
+      assert.equal(result.status,'verified');
+    } else {
+      assert.equal(result.status,'blocked-destructive');
+      assert.deepEqual(scenario.traces,[]);
+      assert.equal(scenario.history()[0].status,'held');
+    }
+  }
+});
+
+test('publication requires a fresh available backup retained seven days from actual completion', async t => {
+  for (const [kind, override] of [
+    ['migration',{retainedUntil:100_300_500 + 7*86_400_000 - 1}],
+    ['expansion',{available:false}],
+    ['migration',{verified:false}],
+    ['migration',{verifiedAt:100_000_000}],
+    ['migration',{createdAt:100_000_000}],
+    ['destructive',{storage:false}],
+    ['migration',null],
+    ['expansion',{retainedUntil:100_300_500 + 7*86_400_000}],
+  ]) {
+    const scenario = riskyRollout(t,kind);
+    scenario.controls.verifyDestructive = async () => true;
+    const read = scenario.provider.readRecoveryPoint;
+    scenario.provider.readRecoveryPoint = async () => {
+      await scenario.probes.wait(500);
+      if (!override) throw new Error('backup unavailable');
+      return {...await read(), ...override};
+    };
+    const result = await scenario.run();
+    const success = override?.retainedUntil === 705_100_500;
+    assert.equal(result.status, success?'verified':'owner-review');
+    assert.equal(scenario.history()[0].status, success?'verified':'held');
+    assert.deepEqual(scenario.traces,['build-preview','deploy-backend','route-alias']);
+  }
+});
+
+test('rollback checks the controller clock again after asynchronous writer checks', async t => {
+  for (const delay of [0,300_001]) {
+    const scenario = protectedRollout(t, 'convex/change.ts');
+    let failed = false;
+    scenario.provider.deployBackend = async () => { throw new Error('failure'); };
+    scenario.provider.backendFailure = async () => {
+      failed = true;
+      await scenario.probes.wait(200);
+      return recoveryFailure(await scenario.provider.backendRelease());
+    };
+    scenario.provider.verifyExclusiveWriters = async () => {
+      if (failed) await scenario.probes.wait(delay);
+      return true;
+    };
+    const result = await scenario.run();
+    assert.equal(result.status, delay ? 'owner-review' : 'recovered');
+    assert.equal(scenario.history()[0].status, delay ? 'held' : 'recovered');
+    assert.equal(scenario.traces.includes('restore-code'), !delay);
+  }
+});
+
+test('a destructive approval check cannot carry stale backup evidence across the write boundary', async t => {
+  const scenario = riskyRollout(t, 'destructive');
+  let checks = 0;
+  scenario.controls.verifyDestructive = async () => {
+    if (++checks === 2) await scenario.probes.wait(300_001);
+    return true;
+  };
+  assert.equal((await scenario.run()).status, 'blocked-recovery');
+  assert.deepEqual(scenario.traces, ['build-preview']);
+});
+
+test('a backup sized to planned completion cannot cover a late five-minute follow-up', async t => {
+  const scenario = riskyRollout(t, 'migration');
+  const prepare = scenario.provider.backendRelease;
+  scenario.provider.backendRelease = async () => {
+    const release = await prepare();
+    release.releaseAt = 100_300_000;
+    release.recoveryPoint.retainedUntil = 705_100_000;
+    return release;
+  };
+  const wait = scenario.probes.wait;
+  scenario.probes.wait = ms => wait(ms + 1);
+  const result = await scenario.run();
+  assert.equal(result.status, 'owner-review');
+  assert.equal(result.phase, 'publication');
+  assert.equal(scenario.history()[0].status, 'held');
 });

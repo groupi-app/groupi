@@ -204,9 +204,20 @@ export function stagingGitHubLedger({
           );
           const pair =
             outcome.status === 'verified'
-              ? pending
+              ? pending?.pair
               : publicPair(outcome.recovery, projectId);
           if (!pair) throw new Error('Missing verified pair');
+          if (
+            outcome.status === 'verified' &&
+            pending.confirmRetention &&
+            !pending.confirmRetention()
+          )
+            return {
+              status: 'owner-review',
+              phase: 'publication',
+              advisory: true,
+              candidateRevision: claim.history.at(-1).revision,
+            };
           Object.assign(claim.history.at(-1), { pair, status: outcome.status });
           await commit(transport, claim);
         }
@@ -263,6 +274,11 @@ export function stagingGitHubLedger({
       admitted = verifyReleaseEvidence({ ...evidence, now: clock() });
       return true;
     },
+    releaseBinding() {
+      if (!admitted) throw new Error('Missing release approval');
+      const { revision, requestKind, approvalId, runId, runAttempt } = admitted;
+      return { revision, requestKind, approvalId, runId, runAttempt };
+    },
     approvesSource(candidate, configuration) {
       return Boolean(admitted &&
         admitted.revision === candidate.revision &&
@@ -270,10 +286,15 @@ export function stagingGitHubLedger({
         admitted.configuration.web === configuration.web &&
         admitted.configuration.backend === configuration.backend);
     },
-    async publish(revision, pair) {
-      if (!admitted || pair?.kind !== admitted.requestKind || pending || revision !== claim.history.at(-1).revision)
+    async publish(revision, pair, confirmRetention) {
+      if (
+        !admitted ||
+        pair?.kind !== admitted.requestKind ||
+        pending ||
+        revision !== claim.history.at(-1).revision
+      )
         throw new Error('Invalid publication');
-      pending = publicPair(pair, projectId);
+      pending = { pair: publicPair(pair, projectId), confirmRetention };
       return true;
     },
   };

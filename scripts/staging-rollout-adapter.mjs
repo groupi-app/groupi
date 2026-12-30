@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rmdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { assessBackendFailure, assessBackendRelease } from './staging-backend-recovery.mjs';
 import * as smokeChecks from '../packages/web/scripts/staging-smoke.mjs';
 import { fullRevision } from './staging-rollout-source.mjs';
 
@@ -212,6 +213,23 @@ export function createStagingRolloutAdapter({
     }
     await verifyWriterControl();
   }
+  async function authorizeDestructive(release) {
+    if (
+      !active ||
+      release.candidateRevision !== revision ||
+      typeof controls?.verifyDestructive !== 'function'
+    )
+      return false;
+    return (
+      (await controls.verifyDestructive({
+        ...ledger.releaseBinding(),
+        projectId,
+        backendId,
+        risk: release.kind,
+        previousRevision: release.previousRevision,
+      })) === true
+    );
+  }
   async function routeAlias({ expected, next }) {
     await verifyDeployment(next);
     await requireCurrent();
@@ -313,10 +331,24 @@ export function createStagingRolloutAdapter({
         candidate,
       });
     },
+    authorizeDestructive,
     backendRelease: (request, prior) => provider.backendRelease(request, prior),
-    async deployBackend(candidate, release) {
+    readRecoveryPoint: release =>
+      provider.readRecoveryPoint({
+        backendId,
+        revision,
+        recoveryPoint: structuredClone(release.recoveryPoint),
+      }),
+    async deployBackend(candidate, release, now = Date.now) {
       await requireCurrent();
-      return provider.deployBackend({ backendId, candidate, release });
+      if (
+        release.kind === 'destructive' &&
+        !(await authorizeDestructive(release))
+      )
+        throw new Error('Destructive release authorization unavailable');
+      const checked = { ...structuredClone(release), now: now() };
+      if (!assessBackendRelease(checked).allowed) return false;
+      return provider.deployBackend({ backendId, candidate, release: checked });
     },
     async buildPreview(candidate) {
       await requireCurrent();
@@ -382,7 +414,7 @@ export function createStagingRolloutAdapter({
       }
     },
     backendFailure: (request, prior) => provider.backendFailure(request, prior),
-    async restoreBackend(previous, release) {
+    async restoreBackend(previous, release, failure, now = Date.now) {
       if (
         !active ||
         !claimed ||
@@ -395,11 +427,16 @@ export function createStagingRolloutAdapter({
       )
         throw new Error('Staging lease or recovery target unavailable');
       await verifyWriterControl();
+      if (
+        assessBackendFailure({ ...failure, release, now: now() }).action !==
+        'redeploy-prior-code'
+      )
+        throw new Error('Rollback proof unavailable');
       return provider.restoreBackend({ backendId, previous, release });
     },
     verifyRecoveredCompatibility: (pair, context) =>
       provider.verifyRecoveredCompatibility(pair, context),
-    async publishIfCurrent(request, pair) {
+    async publishIfCurrent(request, pair, confirmRetention) {
       if (
         !active ||
         revision !== request.revision ||
@@ -417,7 +454,8 @@ export function createStagingRolloutAdapter({
       if (controls && !(await permitted(claimed)))
         throw new Error('Release controls changed');
       if ((await currentTest()) !== revision) return false;
-      return ledger.publish(revision, pair);
+      if (confirmRetention && !confirmRetention()) return false;
+      return ledger.publish(revision, pair, confirmRetention);
     },
   };
 }
