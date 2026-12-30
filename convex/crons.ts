@@ -3,6 +3,15 @@ import { internal } from './_generated/api';
 
 const crons = cronJobs();
 
+// Convex supplies this origin when it evaluates the cron definitions on deploy.
+// Shared TEST is a Convex preview, so use the backend identity, not its type or
+// the Vercel branch. Review these origins if either backend is replaced.
+const cloudUrl = process.env.CONVEX_CLOUD_URL;
+const fullSchedule =
+  cloudUrl === 'https://trustworthy-warthog-524.convex.cloud' ||
+  cloudUrl === 'https://zany-rooster-824.convex.cloud';
+const expirySweep = fullSchedule ? { minutes: 5 } : { hours: 1 };
+
 // Convex cron expressions use UTC. The off-peak minute avoids the busiest
 // top-of-hour scheduling window.
 crons.cron(
@@ -21,21 +30,23 @@ crons.interval(
 
 crons.interval(
   'prune expired delegated artifacts',
-  { minutes: 5 },
+  expirySweep,
   internal.delegatedApps.storage.pruneExpired,
   {}
 );
 
-crons.interval(
-  'reconcile managed Discord access',
-  { minutes: 1 },
-  internal.groupDiscord.reconcile.dispatch,
-  {}
-);
+if (fullSchedule) {
+  crons.interval(
+    'reconcile managed Discord access',
+    { minutes: 1 },
+    internal.groupDiscord.reconcile.dispatch,
+    {}
+  );
+}
 
 crons.interval(
   'prune bug report receipts',
-  { minutes: 5 },
+  expirySweep,
   internal.bugReports.receipts.prune,
   {}
 );

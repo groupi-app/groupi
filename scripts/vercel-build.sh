@@ -23,6 +23,12 @@ echo "=== Convex + Vercel Build ==="
 echo "VERCEL_ENV: $VERCEL_ENV"
 echo "VERCEL_GIT_COMMIT_REF: $VERCEL_GIT_COMMIT_REF"
 
+# Keep the cron policy review branch offline even if a build is requested.
+if [ "$VERCEL_GIT_COMMIT_REF" = "codex/preview-cron-policy" ]; then
+  echo "Error: deployments are held for the cron policy review branch"
+  exit 1
+fi
+
 # Build command that also captures the Convex URL for E2E tests
 # The URL is written to a static file that can be fetched by the E2E workflow
 BUILD_CMD='pnpm --filter @groupi/web build && node scripts/write-e2e-config.mjs'
@@ -61,11 +67,12 @@ else
   # Sanitize branch name (replace special chars with dashes, lowercase)
   PREVIEW_NAME=$(echo "$PREVIEW_NAME" | sed 's/[^a-zA-Z0-9]/-/g' | tr '[:upper:]' '[:lower:]')
 
-  PREVIEW_HOST="${VERCEL_BRANCH_URL:-${VERCEL_URL:-}}"
-  # The test branch is served at its stable custom domain, including auth.
-  if [ "$VERCEL_GIT_COMMIT_REF" = "test" ]; then
-    PREVIEW_HOST="test.groupi.gg"
+  # A branch such as Test must never push to the shared TEST Convex preview.
+  if [ "$PREVIEW_NAME" = "test" ]; then
+    echo "Error: the Convex preview name test is reserved for shared TEST"
+    exit 1
   fi
+  PREVIEW_HOST="${VERCEL_BRANCH_URL:-${VERCEL_URL:-}}"
   if [ -z "$PREVIEW_HOST" ]; then
     echo "Error: VERCEL_BRANCH_URL or VERCEL_URL is required for preview auth configuration"
     exit 1

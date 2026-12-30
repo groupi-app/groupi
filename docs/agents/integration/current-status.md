@@ -2,11 +2,50 @@
 
 Current feature evidence and historical integration checkpoints. Source verification does not imply live runtime acceptance.
 
+## Convex branch preview schedules (2026-12-29)
+
+The `codex/preview-cron-policy` candidate includes GitHub TEST
+`c790f5e8`. Public deployment metadata identified shared TEST as
+`zany-rooster-824` and production as `trustworthy-warthog-524` at `e7c866ca`.
+Convex supplies the backend origin during deployment analysis. Those two
+origins retain every existing cadence. Other deployments omit recurring
+managed Discord reconciliation and collect expired delegated artifacts and bug
+report receipts hourly. Access-time expiry checks still apply. The normal
+abandoned-fixture recovery and other retention schedules also run on previews.
+Review the origin checks in `convex/crons.ts` if either persistent backend
+moves. Use shared TEST with an isolated fixture for live Discord observation,
+or invoke the internal dispatcher directly in a backend test.
+
+The change takes effect when Convex evaluates a backend push. The TEST
+frontend build is frontend-only. Before approving a backend rollout, verify
+the candidate's cron list on a disposable branch preview. Confirm that
+production and shared TEST register the one-minute reconciliation and
+five-minute expiry sweeps when each is authorized to receive the change.
+The approved Convex patch changeset accompanies the candidate. Live rollout
+awaits separate approval.
+
+Convex inventory returned ten reachable branch previews tied to merged PRs.
+All ten still ran the minute Discord reconciliation during the inventory.
+Existing previews retain their deployed cron definitions. For branch previews
+with no remaining consumers or owed provider cleanup, an owner-approved pause
+skips cron runs while retaining data.
+Convex queues previously scheduled work during a pause and runs it on resume.
+Check each target's identity, active consumers and pending work before pausing.
+Compare per-deployment Discord dispatch and due calls, action compute and fetch
+egress over comparable 24-hour windows. Confirm fixture recovery and retention
+on the active canary and verify continuous reconciliation on shared TEST.
+
+Local validation passed 1,756 Convex tests, 41 deployment and contract
+checks, and `pnpm check`. The cron tests load the actual registration module
+for production, shared TEST and branch previews. Live candidate registration,
+Discord acceptance and measured usage savings await authorized rollout.
+
 ## Google One Tap candidate (2026-12-23)
 
 GROUPI-3Q skips automatic One Tap prompts for WebDriver and HeadlessChrome.
 All three component tests passed against the test branch. Manual Google sign-in
-is unchanged. Hosted CI and a live browser check remain unverified.
+is unchanged. Hosted CI passed before #578 merged at `c974cfaa`. A live
+browser check remains unverified.
 
 ## Group Events #401 candidate (2026-12-12)
 
