@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   assessBackendFailure,
   assessBackendRelease,
@@ -19,9 +20,12 @@ function identity(source, deployment) {
   );
 }
 
-export async function runStagingRollout(request, adapter, probes) {
+export async function runStagingRollout(request, adapter, probes = {}) {
   const { revision, kind } = request;
-  if (!fullRevision(revision) || !['automatic', 'candidate'].includes(kind)) {
+  if (
+    !fullRevision(revision) ||
+    !['automatic', 'candidate', 'manual', 'corrective'].includes(kind)
+  ) {
     throw new Error('Invalid rollout request');
   }
   const outcome = (status, details = {}) => ({
@@ -51,8 +55,27 @@ export async function runStagingRollout(request, adapter, probes) {
     let release;
     let selectedWeb;
     let backend;
+    async function verifyRetained(server) {
+      const pair = await checkStaging(
+        { web: previous.web, backend: server },
+        probes,
+        { compatible: () => true }
+      );
+      if (
+        (await adapter.verifyRecoveredCompatibility(pair, { release })) !== true
+      )
+        throw new Error('Retained pair unverified');
+      return pair;
+    }
+    async function superseded() {
+      // A finished backend write can leave a mixed pair serving testers.
+      if (release) await verifyRetained(backend);
+      return outcome('superseded');
+    }
     try {
-      if (!(await adapter.claim(request))) return outcome('duplicate');
+      if ((await adapter.permitted(request)) !== true)
+        return outcome('blocked-controls');
+      if ((await adapter.claim(request)) !== true) return outcome('duplicate');
       previous = await adapter.inspect();
       if (previous.hooksControlled !== true) return outcome('blocked-hooks');
       if (
@@ -83,35 +106,20 @@ export async function runStagingRollout(request, adapter, probes) {
       const reuseWeb = reusable('web', previous.web);
       const reuseBackend = reusable('backend', previous.backend);
 
-      backend = previous.backend;
-      if (!reuseBackend) {
-        release = await adapter.backendRelease(request, previous);
-        if (
-          release?.deploymentId !== previous.backend?.deploymentId ||
-          release?.deploymentId !== 'zany-rooster-824' ||
-          release?.priorWebDeploymentId !== previous.web?.deploymentId ||
-          release?.previousRevision !== previous.backend?.commit ||
-          release?.candidateRevision !== revision
-        )
-          return outcome('blocked-recovery');
-        const prerequisites = assessBackendRelease(release);
-        if (!prerequisites.allowed) {
-          return outcome('blocked-recovery', {
-            blockers: prerequisites.blockers,
-          });
-        }
-        if (!(await current())) return outcome('superseded');
-        phase = 'backend';
-        // This call must reach a safe stopping point and reconcile any provider
-        // operation before returning or throwing, even when a newer merge arrives.
-        backend = await adapter.deployBackend(candidate, release);
-        if (!identity(candidate, backend)) throw new Error('backend identity');
+      const policy = adapter.smokePolicy;
+      if (
+        policy?.passkeyRpId !== 'test.groupi.gg' ||
+        typeof policy.emailDelivery !== 'boolean' ||
+        typeof policy.discordDelivery !== 'boolean'
+      ) {
+        throw new Error('Reviewed staging smoke policy unavailable');
       }
-
-      phase = reuseBackend ? 'backend-verification' : 'backend';
-      await checkStagingBackend(backend, probes);
-      if (!(await current())) return outcome('superseded');
-
+      const smoke = {
+        passkeyRpId: policy.passkeyRpId,
+        emailDelivery: policy.emailDelivery,
+        discordDelivery: policy.discordDelivery,
+      };
+      backend = previous.backend;
       phase = 'web-build';
       selectedWeb = reuseWeb
         ? previous.web
@@ -125,6 +133,53 @@ export async function runStagingRollout(request, adapter, probes) {
       await checkStagingWeb(selectedWeb, probes);
       if (!(await current())) return outcome('superseded');
 
+      phase = 'recovery';
+      const transition = () =>
+        adapter.verifyTransition({ previous, selectedWeb, backend, candidate });
+      if ((await transition()) !== true) return outcome('blocked-target');
+      if (!reuseBackend) {
+        release = await adapter.backendRelease(request, previous);
+        if (
+          release?.deploymentId !== previous.backend?.deploymentId ||
+          release?.deploymentId !== 'zany-rooster-824' ||
+          release?.priorWebDeploymentId !== previous.web?.deploymentId ||
+          release?.previousRevision !== previous.backend?.commit ||
+          release?.candidateRevision !== revision
+        )
+          return outcome('blocked-recovery');
+        if ((await transition()) !== true) return outcome('blocked-target');
+        if (!(await current())) return outcome('superseded');
+        release = { ...release, now: (probes?.now ?? Date.now)() };
+        const prerequisites = assessBackendRelease(release);
+        if (!prerequisites.allowed) {
+          return outcome('blocked-recovery', {
+            blockers: prerequisites.blockers,
+          });
+        }
+        phase = 'backend';
+        // This call must reach a safe stopping point and reconcile any provider
+        // operation before returning or throwing, even when a newer merge arrives.
+        backend = await adapter.deployBackend(candidate, release);
+        if (!identity(candidate, backend)) throw new Error('backend identity');
+      }
+
+      phase = reuseBackend ? 'backend-verification' : 'backend';
+      await checkStagingBackend(backend, probes);
+      phase = 'transition';
+      if (!(await current())) return await superseded();
+
+      phase = 'immutable-smoke';
+      const immutableEvidence = await adapter.immutableSmoke(
+        { alias: 'https://test.groupi.gg', web: selectedWeb, backend, smoke },
+        probes
+      );
+      if (immutableEvidence?.status !== 'passed')
+        throw new Error('Immutable acceptance failed');
+      phase = 'transition';
+      if (!(await current())) return await superseded();
+      if ((await transition()) !== true)
+        return outcome('owner-review', { phase });
+      if (!(await current())) return await superseded();
       if (!reuseWeb) {
         phase = 'alias';
         await adapter.routeAlias({
@@ -133,55 +188,73 @@ export async function runStagingRollout(request, adapter, probes) {
         });
       }
       phase = 'pair-verification';
-      const pair = await checkStaging({ web: selectedWeb, backend }, probes, {
-        // Each component independently matched the current candidate tree or
-        // had its source and configuration equivalence proven above.
-        compatible: (web, verifiedBackend) =>
-          web === selectedWeb && verifiedBackend === backend,
-      });
-      phase = 'smoke';
-      const policy = adapter.smokePolicy;
-      if (
-        policy?.passkeyRpId !== new URL(pair.alias).hostname ||
-        typeof policy.emailDelivery !== 'boolean' ||
-        typeof policy.discordDelivery !== 'boolean'
-      ) {
-        throw new Error('Reviewed staging smoke policy unavailable');
-      }
-      const smoke = {
-        passkeyRpId: policy.passkeyRpId,
-        emailDelivery: policy.emailDelivery,
-        discordDelivery: policy.discordDelivery,
+      const verifyPair = () =>
+        checkStaging({ web: selectedWeb, backend }, probes, {
+          compatible: (web, server) =>
+            web === selectedWeb && server === backend,
+        });
+      const accept = async pair => {
+        const report = await adapter.smoke({ ...pair, smoke }, probes);
+        if (report?.status !== 'passed')
+          throw new Error('Staging smoke did not pass');
+        return report;
       };
-      const smokeEvidence = await adapter.smoke({ ...pair, smoke }, probes);
-      if (smokeEvidence?.status !== 'passed')
-        throw new Error('Staging smoke did not pass');
-      const verified = { ...pair, smoke, smokeEvidence };
+      const pair = await verifyPair();
+      phase = 'smoke';
+      const smokeEvidence = await accept(pair);
+      phase = 'follow-up';
+      const { now = Date.now, wait = delay } = probes ?? {};
+      const acceptedAt = now();
+      const interval = 300_000;
+      await wait(interval);
+      const followUpAt = now();
+      if (
+        !Number.isSafeInteger(acceptedAt) ||
+        !Number.isSafeInteger(followUpAt) ||
+        followUpAt - acceptedAt < interval
+      )
+        throw new Error('Follow-up not due');
+      const followUp = await verifyPair();
+      const followUpEvidence = await accept(followUp);
+      const verified = {
+        ...pair,
+        kind,
+        smoke,
+        immutableEvidence,
+        smokeEvidence,
+        acceptedAt,
+        followUpAt,
+        followUpEvidence,
+      };
       phase = 'publication';
-      if (!(await adapter.publishIfCurrent(request, verified))) {
+      if (!(await current())) return outcome('superseded');
+      if ((await adapter.publishIfCurrent(request, verified)) !== true) {
+        if (await current()) return outcome('owner-review', { phase });
         return outcome('superseded');
       }
       return outcome('verified', { pair: verified, reuseWeb, reuseBackend });
     } catch {
+      if (phase === 'web-build') return outcome('blocked-build', { phase });
       try {
         if (
-          ['web-binding', 'alias', 'pair-verification', 'smoke'].includes(phase)
+          [
+            'web-binding',
+            'immutable-smoke',
+            'alias',
+            'pair-verification',
+            'smoke',
+            'follow-up',
+          ].includes(phase)
         ) {
           // The adapter discards or isolates a bad candidate and reconciles the
           // alias against the retained known deployment using provider state.
-          await adapter.containWeb(previous, selectedWeb);
-          const recovery = await checkStaging(
-            { web: previous.web, backend },
-            probes,
-            { compatible: () => true }
-          );
           if (
-            (await adapter.verifyRecoveredCompatibility(recovery, {
-              release,
-            })) !== true
-          ) {
+            phase === 'alias' &&
+            (await adapter.reconcileAlias(previous, selectedWeb)) !== true
+          )
             return outcome('owner-review', { phase });
-          }
+          await adapter.containWeb(previous, selectedWeb, backend);
+          const recovery = await verifyRetained(backend);
           return outcome('recovered', { phase, recovery });
         }
         if (phase === 'backend' && release) {
@@ -191,16 +264,7 @@ export async function runStagingRollout(request, adapter, probes) {
             'redeploy-prior-code'
           ) {
             await adapter.restoreBackend(previous, release);
-            const recovery = await checkStaging(previous, probes, {
-              compatible: () => true,
-            });
-            if (
-              (await adapter.verifyRecoveredCompatibility(recovery, {
-                release,
-              })) !== true
-            ) {
-              return outcome('owner-review', { phase });
-            }
+            const recovery = await verifyRetained(previous.backend);
             return outcome('recovered', { phase, recovery });
           }
         }
