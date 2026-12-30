@@ -86,7 +86,7 @@ function SignInContent() {
     if (!oauthError) return;
     const errorMessages: Record<string, string> = {
       account_not_linked:
-        'This account is already associated with a different user. Try signing in with a different method.',
+        'This sign-in method isn’t linked to your Groupi account yet. Enter the same email address and select “Continue with email”. Once signed in, go to Settings → Account → Linked Accounts to link it.',
       signup_disabled: 'New account registration is currently disabled.',
       unable_to_create_user: 'Unable to create your account. Please try again.',
       INVALID_TOKEN:
