@@ -22,7 +22,8 @@
       "codex/group-application-review-accessibility": false,
       "codex/groups-spec-activation": false,
       "codex/event-description-invite-timezone": false,
-      "codex/preview-cron-policy": false
+      "codex/preview-cron-policy": false,
+      "codex/test-http-proxy-2012": false
     }
   }
 }
