@@ -18,7 +18,8 @@ function controller(transport, options = {}) {
 }
 function run(ledger, action, sha = revision) {
   return ledger.withExclusiveRollout(async () => {
-    if (!(await ledger.claim(sha, {kind:'automatic'}))) return { status: 'duplicate' };
+    if (!(await ledger.claim(sha, { kind: 'automatic' })))
+      return { status: 'duplicate' };
     return action();
   });
 }
@@ -53,7 +54,7 @@ test('two runners racing the same head admit only one writer and retain its inte
 });
 
 const pair = {
-  kind:'automatic',
+  kind: 'automatic',
   web: {
     deploymentId: 'dpl_123',
     projectId: 'prj_Example',
@@ -242,28 +243,77 @@ test('a nominal success without an admitted claim cannot report a verified relea
 });
 
 test('monitor state is sanitized before writes and blocks releases until resolved', async () => {
-  const {read, commit} = await import('./staging-github-ledger.mjs');
+  const { read, commit } = await import('./staging-github-ledger.mjs');
   const transport = repository();
-  await run(controller(transport), () => ({status:'recovered', recovery:pair}));
+  await run(controller(transport), () => ({
+    status: 'recovered',
+    recovery: pair,
+  }));
   const state = await read(transport);
-  const report = {status:'unhealthy', evidence:12, attempts:['configuration-drift'], advancesQualification:false};
+  const report = {
+    status: 'unhealthy',
+    evidence: 12,
+    attempts: ['configuration-drift'],
+    advancesQualification: false,
+  };
   const generation = state.head;
-  for (const invalid of [undefined, {...report, private:'secret'}, {...report, attempts:['secret']}, {...report,status:'healthy'}]) {
-    state.history[0].monitor = {generation, status:'complete', report:invalid};
-    await assert.rejects(commit(transport,state));
+  for (const invalid of [
+    undefined,
+    { ...report, private: 'secret' },
+    { ...report, attempts: ['secret'] },
+    { ...report, status: 'healthy' },
+  ]) {
+    state.history[0].monitor = {
+      generation,
+      status: 'complete',
+      report: invalid,
+    };
+    await assert.rejects(commit(transport, state));
     assert.equal((await transport.readHead()).oid, generation);
   }
-  const next = {revision:'7'.repeat(40), approvalId:100, runId:13};
+  const next = { revision: '7'.repeat(40), approvalId: 100, runId: 13 };
   const claim = kind => {
-    const ledger = controller(transport, {currentTest:()=>next.revision, readEvidence:()=>fixture({...next,requestKind:kind})});
-    return ledger.withExclusiveRollout(()=>ledger.claim(next.revision,{kind}));
+    const ledger = controller(transport, {
+      currentTest: () => next.revision,
+      readEvidence: () => fixture({ ...next, requestKind: kind }),
+    });
+    return ledger.withExclusiveRollout(() =>
+      ledger.claim(next.revision, { kind })
+    );
   };
-  for (const status of ['pending','published','uncertain','complete']) {
-    state.history[0].monitor = {generation,status,...(['pending','uncertain'].includes(status)?{}:{report})};
-    await commit(transport,state);
+  for (const status of ['pending', 'published', 'uncertain', 'complete']) {
+    state.history[0].monitor = {
+      generation,
+      status,
+      ...(['pending', 'uncertain'].includes(status) ? {} : { report }),
+    };
+    await commit(transport, state);
     await assert.rejects(claim('automatic'), /monitor/i);
     await assert.rejects(claim('manual'), /monitor/i);
-    if(status!=='complete') await assert.rejects(claim('corrective'), /monitor/i);
+    if (status !== 'complete')
+      await assert.rejects(claim('corrective'), /monitor/i);
   }
-  assert.equal(await claim('corrective'),true);
+  assert.equal(await claim('corrective'), true);
+});
+
+test('recovery cannot release the claim if retention lapses during terminal writer checks', async () => {
+  const transport = repository();
+  let retained = true;
+  let recovering = false;
+  const ledger = controller(transport, {
+    verifyExclusiveWriters: async () => {
+      if (recovering) retained = false;
+      return true;
+    },
+  });
+  const result = await ledger.withExclusiveRollout(
+    async () => {
+      await ledger.claim(revision, { kind: 'automatic' });
+      recovering = true;
+      return { status: 'recovered', recovery: pair };
+    },
+    () => retained
+  );
+  assert.equal(result.status, 'owner-review');
+  assert.equal(transport.history()[0].status, 'held');
 });

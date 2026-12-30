@@ -65,7 +65,8 @@ export async function runStagingRollout(request, adapter, probes = {}) {
       : outcome('duplicate');
   }
 
-  return adapter.withExclusiveRollout(async () => {
+  let recoveryRetention;
+  async function execute() {
     const current = async () => (await adapter.currentTest()) === revision;
     try {
       if (!(await current())) return outcome('superseded');
@@ -89,6 +90,22 @@ export async function runStagingRollout(request, adapter, probes = {}) {
       )
         throw new Error('Retained pair unverified');
       return pair;
+    }
+    const now = probes.now ?? Date.now;
+    async function retentionCheck(earliest) {
+      const startedAt = now();
+      const point = structuredClone(await adapter.readRecoveryPoint(release));
+      return () =>
+        startedAt >= earliest &&
+        retainedAtCompletion(release, point, startedAt, now());
+    }
+    async function recovered(server) {
+      const recovery = await verifyRetained(server);
+      if (phase !== 'web-binding' && release && release.kind !== 'routine') {
+        recoveryRetention = await retentionCheck(release.now);
+        if (!recoveryRetention()) return outcome('owner-review', { phase });
+      }
+      return outcome('recovered', { phase, recovery });
     }
     async function superseded() {
       // A finished backend write can leave a mixed pair serving testers.
@@ -242,7 +259,7 @@ export async function runStagingRollout(request, adapter, probes = {}) {
       phase = 'smoke';
       const smokeEvidence = await accept(pair);
       phase = 'follow-up';
-      const { now = Date.now, wait = delay } = probes ?? {};
+      const { wait = delay } = probes ?? {};
       const acceptedAt = now();
       const interval = 300_000;
       await wait(interval);
@@ -269,16 +286,15 @@ export async function runStagingRollout(request, adapter, probes = {}) {
       if (!(await current())) return outcome('superseded');
       let confirmRetention;
       if (release && release.kind !== 'routine') {
-        const startedAt = now();
-        const point = structuredClone(await adapter.readRecoveryPoint(release));
-        confirmRetention = () =>
-          startedAt >= followUpAt &&
-          retainedAtCompletion(release, point, startedAt, now());
+        confirmRetention = await retentionCheck(followUpAt);
         if (!confirmRetention()) return outcome('owner-review', { phase });
       }
       if (
-        (await adapter.publishIfCurrent(request, verified, confirmRetention)) !==
-        true
+        (await adapter.publishIfCurrent(
+          request,
+          verified,
+          confirmRetention
+        )) !== true
       ) {
         if (await current()) return outcome('owner-review', { phase });
         return outcome('superseded');
@@ -305,21 +321,18 @@ export async function runStagingRollout(request, adapter, probes = {}) {
           )
             return outcome('owner-review', { phase });
           await adapter.containWeb(previous, selectedWeb, backend);
-          const recovery = await verifyRetained(backend);
-          return outcome('recovered', { phase, recovery });
+          return await recovered(backend);
         }
         if (phase === 'backend' && release) {
           const failure = structuredClone(
             await adapter.backendFailure(request, previous)
           );
-          const now = probes.now ?? Date.now;
           if (
             assessBackendFailure({ ...failure, release, now: now() }).action ===
             'redeploy-prior-code'
           ) {
             await adapter.restoreBackend(previous, release, failure, now);
-            const recovery = await verifyRetained(previous.backend);
-            return outcome('recovered', { phase, recovery });
+            return await recovered(previous.backend);
           }
         }
       } catch {
@@ -327,5 +340,9 @@ export async function runStagingRollout(request, adapter, probes = {}) {
       }
       return outcome('owner-review', { phase });
     }
-  });
+  }
+  return adapter.withExclusiveRollout(
+    execute,
+    () => !recoveryRetention || recoveryRetention()
+  );
 }

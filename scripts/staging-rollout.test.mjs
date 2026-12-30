@@ -5,8 +5,15 @@ import {
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { stagingGitHubLedger } from './staging-github-ledger.mjs';
-import { fixture, repository as ledgerRepository, now } from './staging-github-ledger.fixture.mjs';
-import { createStagingRolloutAdapter, stagingFileLedger } from './staging-rollout-adapter.mjs';
+import {
+  fixture,
+  repository as ledgerRepository,
+  now,
+} from './staging-github-ledger.fixture.mjs';
+import {
+  createStagingRolloutAdapter,
+  stagingFileLedger,
+} from './staging-rollout-adapter.mjs';
 import { runStagingRollout } from './staging-rollout.mjs';
 
 test('an already superseded rollout does not inspect or change staging', async () => {
@@ -515,51 +522,93 @@ test('a superseded candidate cannot release an unverified backend transition', a
   assert.deepEqual(scenario.traces, ['deploy-backend']);
 });
 
-function protectedRollout(t, path = 'packages/shared/change.ts', approval = {}) {
+function protectedRollout(
+  t,
+  path = 'packages/shared/change.ts',
+  approval = {}
+) {
   const scenario = rehearsal(t, path);
-  const { adapter: simulation, request, probes, candidate, candidateWeb } = scenario;
+  const {
+    adapter: simulation,
+    request,
+    probes,
+    candidate,
+    candidateWeb,
+  } = scenario;
   const transport = ledgerRepository();
   const { projectId, currentTest, cwd } = simulation;
   const verifyExclusiveWriters = async () => true;
   const ledger = stagingGitHubLedger({
-    transport, projectId, currentTest, verifyExclusiveWriters,
+    transport,
+    projectId,
+    currentTest,
+    verifyExclusiveWriters: () => provider.verifyExclusiveWriters(),
     clock: () => now,
-    readEvidence: () => fixture({ projectId, revision: request.revision, tree: candidate.tree, ...approval }),
+    readEvidence: () =>
+      fixture({
+        projectId,
+        revision: request.revision,
+        tree: candidate.tree,
+        ...approval,
+      }),
   });
   const provider = {
     verifyExclusiveWriters,
     readAlias: scenario.alias,
-    readPreview: async ({deploymentId}) => deploymentId === candidateWeb.deploymentId ? candidateWeb : (await simulation.inspect()).web,
+    readPreview: async ({ deploymentId }) =>
+      deploymentId === candidateWeb.deploymentId
+        ? candidateWeb
+        : (await simulation.inspect()).web,
     inspect: simulation.inspect,
     buildPreview: async () => (await simulation.buildPreview()).deploymentId,
     deployBackend: simulation.deployBackend,
     backendRelease: simulation.backendRelease,
     verifyTransition: simulation.verifyTransition,
-    assignAlias: ({expected, deploymentId}) => simulation.routeAlias({expected, next: deploymentId}),
+    assignAlias: ({ expected, deploymentId }) =>
+      simulation.routeAlias({ expected, next: deploymentId }),
     verifyPairIdentity: async () => true,
     verifyRecoveredCompatibility: simulation.verifyRecoveredCompatibility,
     restoreBackend: scenario.restoreBackend,
   };
   const controls = {
-    read: async () => ({paused:false, reconciled:true, healthy:true, automationEnabled:true}),
+    read: async () => ({
+      paused: false,
+      reconciled: true,
+      healthy: true,
+      automationEnabled: true,
+    }),
     verifyOwner: async () => true,
   };
   const adapter = createStagingRolloutAdapter({
-    cwd, projectId, ledger, provider, currentTest, smokePolicy, controls,
-    authorizedPush: request, verifyMerge: async () => true,
+    cwd,
+    projectId,
+    ledger,
+    provider,
+    currentTest,
+    smokePolicy,
+    controls,
+    authorizedPush: request,
+    verifyMerge: async () => true,
   });
   // Synthetic browser verdicts keep the rehearsal offline.
   adapter.smoke = simulation.smoke;
   adapter.immutableSmoke = simulation.immutableSmoke;
-  return {...scenario, provider, controls, history:transport.history,
-    run: (kind = 'automatic') => runStagingRollout({...request, kind}, adapter, probes)};
+  return {
+    ...scenario,
+    rolloutAdapter: adapter,
+    provider,
+    controls,
+    history: transport.history,
+    run: (kind = 'automatic') =>
+      runStagingRollout({ ...request, kind }, adapter, probes),
+  };
 }
 
 test('independent approval must match the actual tree and both configuration IDs before build or reuse', async t => {
   for (const approval of [
-    {tree:'a'.repeat(40)},
-    {configuration:{...configuration, web:'a'.repeat(40)}},
-    {configuration:{...configuration, backend:'a'.repeat(40)}},
+    { tree: 'a'.repeat(40) },
+    { configuration: { ...configuration, web: 'a'.repeat(40) } },
+    { configuration: { ...configuration, backend: 'a'.repeat(40) } },
   ]) {
     for (const path of ['packages/shared/change.ts', 'docs/change.md']) {
       const scenario = protectedRollout(t, path, approval);
@@ -576,10 +625,12 @@ test('the ledger binds and records automatic, manual and corrective origin indep
     assert.equal((await mismatch.run(kind)).status, 'owner-review');
     assert.deepEqual(mismatch.history(), []);
     assert.deepEqual(mismatch.traces, []);
-    const approved = protectedRollout(t, 'docs/change.md', {requestKind:kind});
+    const approved = protectedRollout(t, 'docs/change.md', {
+      requestKind: kind,
+    });
     assert.equal((await approved.run(kind)).status, 'verified');
     assert.equal(approved.history()[0].requestKind, kind);
-    const replay = protectedRollout(t, 'docs/change.md', {requestKind:kind});
+    const replay = protectedRollout(t, 'docs/change.md', { requestKind: kind });
     assert.equal((await replay.run()).status, 'owner-review');
     assert.deepEqual(replay.history(), []);
   }
@@ -589,67 +640,102 @@ function riskyRollout(t, kind) {
   const scenario = protectedRollout(t);
   const prepare = scenario.provider.backendRelease;
   scenario.provider.backendRelease = async () => {
-    const {deploymentId, previousRevision, priorWebDeploymentId, candidateRevision} = await prepare();
-    return recoveryRelease({deploymentId, previousRevision, priorWebDeploymentId, candidateRevision, kind});
+    const {
+      deploymentId,
+      previousRevision,
+      priorWebDeploymentId,
+      candidateRevision,
+    } = await prepare();
+    return recoveryRelease({
+      deploymentId,
+      previousRevision,
+      priorWebDeploymentId,
+      candidateRevision,
+      kind,
+    });
   };
   scenario.provider.readRecoveryPoint = async () => ({
     ...(await scenario.provider.backendRelease()).recoveryPoint,
-    available:true, verifiedAt:scenario.probes.now(),
+    available: true,
+    verifiedAt: scenario.probes.now(),
   });
   return scenario;
 }
 
 test('automatic destructive releases need independent owner consent for this revision, risk and release before writes', async t => {
-  for (const mismatch of [undefined, {revision:'a'.repeat(40)}, {risk:'migration'}, {approvalId:100}, {runId:13}, {runAttempt:2}, {}]) {
+  for (const mismatch of [
+    undefined,
+    { revision: 'a'.repeat(40) },
+    { risk: 'migration' },
+    { approvalId: 100 },
+    { runId: 13 },
+    { runAttempt: 2 },
+    {},
+  ]) {
     const scenario = riskyRollout(t, 'destructive');
     if (mismatch) {
-      const approved = {revision:scenario.request.revision, risk:'destructive', approvalId:99, runId:12, runAttempt:1, ...mismatch};
+      const approved = {
+        revision: scenario.request.revision,
+        risk: 'destructive',
+        approvalId: 99,
+        runId: 12,
+        runAttempt: 1,
+        ...mismatch,
+      };
       scenario.controls.verifyDestructive = async binding =>
-        Object.entries(approved).every(([key,value])=>binding[key]===value);
+        Object.entries(approved).every(
+          ([key, value]) => binding[key] === value
+        );
     }
     const result = await scenario.run();
     if (mismatch && !Object.keys(mismatch).length) {
-      assert.equal(result.status,'verified');
+      assert.equal(result.status, 'verified');
     } else {
-      assert.equal(result.status,'blocked-destructive');
-      assert.deepEqual(scenario.traces,[]);
-      assert.equal(scenario.history()[0].status,'held');
+      assert.equal(result.status, 'blocked-destructive');
+      assert.deepEqual(scenario.traces, []);
+      assert.equal(scenario.history()[0].status, 'held');
     }
   }
 });
 
 test('publication requires a fresh available backup retained seven days from actual completion', async t => {
   for (const [kind, override] of [
-    ['migration',{retainedUntil:100_300_500 + 7*86_400_000 - 1}],
-    ['expansion',{available:false}],
-    ['migration',{verified:false}],
-    ['migration',{verifiedAt:100_000_000}],
-    ['migration',{createdAt:100_000_000}],
-    ['destructive',{storage:false}],
-    ['migration',null],
-    ['expansion',{retainedUntil:100_300_500 + 7*86_400_000}],
+    ['migration', { retainedUntil: 100_300_500 + 7 * 86_400_000 - 1 }],
+    ['expansion', { available: false }],
+    ['migration', { verified: false }],
+    ['migration', { verifiedAt: 100_000_000 }],
+    ['migration', { createdAt: 100_000_000 }],
+    ['destructive', { storage: false }],
+    ['migration', null],
+    ['expansion', { retainedUntil: 100_300_500 + 7 * 86_400_000 }],
   ]) {
-    const scenario = riskyRollout(t,kind);
+    const scenario = riskyRollout(t, kind);
     scenario.controls.verifyDestructive = async () => true;
     const read = scenario.provider.readRecoveryPoint;
     scenario.provider.readRecoveryPoint = async () => {
       await scenario.probes.wait(500);
       if (!override) throw new Error('backup unavailable');
-      return {...await read(), ...override};
+      return { ...(await read()), ...override };
     };
     const result = await scenario.run();
     const success = override?.retainedUntil === 705_100_500;
-    assert.equal(result.status, success?'verified':'owner-review');
-    assert.equal(scenario.history()[0].status, success?'verified':'held');
-    assert.deepEqual(scenario.traces,['build-preview','deploy-backend','route-alias']);
+    assert.equal(result.status, success ? 'verified' : 'owner-review');
+    assert.equal(scenario.history()[0].status, success ? 'verified' : 'held');
+    assert.deepEqual(scenario.traces, [
+      'build-preview',
+      'deploy-backend',
+      'route-alias',
+    ]);
   }
 });
 
 test('rollback checks the controller clock again after asynchronous writer checks', async t => {
-  for (const delay of [0,300_001]) {
+  for (const delay of [0, 300_001]) {
     const scenario = protectedRollout(t, 'convex/change.ts');
     let failed = false;
-    scenario.provider.deployBackend = async () => { throw new Error('failure'); };
+    scenario.provider.deployBackend = async () => {
+      throw new Error('failure');
+    };
     scenario.provider.backendFailure = async () => {
       failed = true;
       await scenario.probes.wait(200);
@@ -692,4 +778,79 @@ test('a backup sized to planned completion cannot cover a late five-minute follo
   assert.equal(result.status, 'owner-review');
   assert.equal(result.phase, 'publication');
   assert.equal(scenario.history()[0].status, 'held');
+});
+
+test('a pause or new head during destructive approval prevents dispatch', async t => {
+  for (const change of ['pause', 'head']) {
+    const scenario = riskyRollout(t, 'destructive');
+    let checks = 0;
+    scenario.controls.verifyDestructive = async () => {
+      if (++checks === 2) {
+        if (change === 'head') scenario.newHead();
+        else scenario.controls.read = async () => ({ paused: true });
+      }
+      return true;
+    };
+    assert.equal((await scenario.run()).status, 'owner-review');
+    assert.deepEqual(scenario.traces, ['build-preview']);
+    assert.equal(scenario.history()[0].status, 'held');
+  }
+});
+
+test('recovery holds risky writes without a fresh seven-day snapshot even after code rollback', async t => {
+  for (const kind of ['migration', 'expansion']) {
+    for (const available of [false, true]) {
+      const scenario = riskyRollout(t, kind);
+      if (kind === 'migration') {
+        scenario.rolloutAdapter.immutableSmoke = async () => ({
+          status: 'failed',
+        });
+      } else {
+        scenario.provider.deployBackend = async () => {
+          throw new Error('failure');
+        };
+        scenario.provider.backendFailure = async () => {
+          await scenario.probes.wait(200);
+          return recoveryFailure(await scenario.provider.backendRelease());
+        };
+      }
+      const read = scenario.provider.readRecoveryPoint;
+      scenario.provider.readRecoveryPoint = async () => ({
+        ...(await read()),
+        available,
+      });
+      const result = await scenario.run();
+      assert.ok(
+        scenario.traces.includes(
+          kind === 'migration' ? 'deploy-backend' : 'restore-code'
+        )
+      );
+      assert.equal(result.status, available ? 'recovered' : 'owner-review');
+      assert.equal(
+        scenario.history()[0].status,
+        available ? 'recovered' : 'held'
+      );
+    }
+  }
+});
+
+test('recovery requires 168 hours remaining after the last writer check', async t => {
+  for (const delay of [0, 1]) {
+    const scenario = riskyRollout(t, 'migration');
+    scenario.rolloutAdapter.immutableSmoke = async () => ({ status: 'failed' });
+    const read = scenario.provider.readRecoveryPoint;
+    scenario.provider.readRecoveryPoint = async () => {
+      const point = await read();
+      scenario.provider.verifyExclusiveWriters = async () => {
+        await scenario.probes.wait(delay);
+        return true;
+      };
+      return { ...point, retainedUntil: point.verifiedAt + 7 * 86_400_000 };
+    };
+    assert.equal(
+      (await scenario.run()).status,
+      delay ? 'owner-review' : 'recovered'
+    );
+    assert.equal(scenario.history()[0].status, delay ? 'held' : 'recovered');
+  }
 });

@@ -17,14 +17,29 @@ export function validMonitor(monitor) {
   const record = { generation, status };
   if (['published', 'complete'].includes(status)) {
     const { evidence, attempts } = report ?? {};
-    const allowed = ['healthy', 'public-unavailable', 'pair-unverified', 'configuration-drift', 'probe-incomplete'];
-    if (!Number.isSafeInteger(evidence) || evidence < 1 ||
-        !Array.isArray(attempts) ||
-        !(attempts.length === 1 || (attempts.length === 2 && attempts[0] === 'public-unavailable')) ||
-        !attempts.every(reason => allowed.includes(reason))) return false;
+    const allowed = [
+      'healthy',
+      'public-unavailable',
+      'pair-unverified',
+      'configuration-drift',
+      'probe-incomplete',
+    ];
+    if (
+      !Number.isSafeInteger(evidence) ||
+      evidence < 1 ||
+      !Array.isArray(attempts) ||
+      !(
+        attempts.length === 1 ||
+        (attempts.length === 2 && attempts[0] === 'public-unavailable')
+      ) ||
+      !attempts.every(reason => allowed.includes(reason))
+    )
+      return false;
     record.report = {
       status: attempts.at(-1) === 'healthy' ? 'healthy' : 'unhealthy',
-      evidence, attempts, advancesQualification: false,
+      evidence,
+      attempts,
+      advancesQualification: false,
     };
   } else if (!['pending', 'uncertain'].includes(status)) return false;
   return JSON.stringify(record) === JSON.stringify(monitor);
@@ -75,8 +90,13 @@ function validHistory(history) {
         record.pair = publicPair(pair);
         if (Object.hasOwn(entry, 'monitor')) {
           if (!validMonitor(entry.monitor)) return false;
-          if (index !== history.length - 1 && (entry.monitor.status !== 'complete' ||
-            (entry.monitor.report.status === 'unhealthy' && history[index+1].requestKind !== 'corrective'))) return false;
+          if (
+            index !== history.length - 1 &&
+            (entry.monitor.status !== 'complete' ||
+              (entry.monitor.report.status === 'unhealthy' &&
+                history[index + 1].requestKind !== 'corrective'))
+          )
+            return false;
           record.monitor = entry.monitor;
         }
       }
@@ -190,7 +210,7 @@ export function stagingGitHubLedger({
       Object.assign(held, { status: 'reconciled', pair });
       await commit(transport, state);
     },
-    async withExclusiveRollout(action) {
+    async withExclusiveRollout(action, confirmRecovery) {
       if (active) throw new Error('Release already active');
       active = true;
       try {
@@ -207,11 +227,11 @@ export function stagingGitHubLedger({
               ? pending?.pair
               : publicPair(outcome.recovery, projectId);
           if (!pair) throw new Error('Missing verified pair');
-          if (
-            outcome.status === 'verified' &&
-            pending.confirmRetention &&
-            !pending.confirmRetention()
-          )
+          const confirmRetention =
+            outcome.status === 'verified'
+              ? pending.confirmRetention
+              : confirmRecovery;
+          if (confirmRetention && confirmRetention() !== true)
             return {
               status: 'owner-review',
               phase: 'publication',
@@ -236,8 +256,12 @@ export function stagingGitHubLedger({
       if (claim.history.at(-1)?.status === 'held')
         throw new Error('Release held');
       const monitor = claim.history.at(-1)?.monitor;
-      if (monitor && (monitor.status !== 'complete' ||
-          (monitor.report.status === 'unhealthy' && request?.kind !== 'corrective')))
+      if (
+        monitor &&
+        (monitor.status !== 'complete' ||
+          (monitor.report.status === 'unhealthy' &&
+            request?.kind !== 'corrective'))
+      )
         throw new Error('Monitoring hold');
       const evidence = structuredClone(await readEvidence(revision));
       await requireControl(revision);
@@ -249,7 +273,11 @@ export function stagingGitHubLedger({
         revision: approved,
         projectId: project,
       } = verifyReleaseEvidence({ ...evidence, now: clock() });
-      if (approved !== revision || project !== projectId || requestKind !== request?.kind)
+      if (
+        approved !== revision ||
+        project !== projectId ||
+        requestKind !== request?.kind
+      )
         throw new Error('Invalid release target');
       if (
         claim.history.some(
@@ -280,11 +308,13 @@ export function stagingGitHubLedger({
       return { revision, requestKind, approvalId, runId, runAttempt };
     },
     approvesSource(candidate, configuration) {
-      return Boolean(admitted &&
-        admitted.revision === candidate.revision &&
-        admitted.tree === candidate.tree &&
-        admitted.configuration.web === configuration.web &&
-        admitted.configuration.backend === configuration.backend);
+      return Boolean(
+        admitted &&
+          admitted.revision === candidate.revision &&
+          admitted.tree === candidate.tree &&
+          admitted.configuration.web === configuration.web &&
+          admitted.configuration.backend === configuration.backend
+      );
     },
     async publish(revision, pair, confirmRetention) {
       if (

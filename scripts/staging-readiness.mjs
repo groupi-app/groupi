@@ -14,7 +14,7 @@ const positiveId = id => Number.isSafeInteger(id) && id > 0;
 const validString = (pattern, value) =>
   typeof value === 'string' && pattern.test(value);
 
-function validWeb(web) {
+export function validWeb(web) {
   return (
     validString(host, web?.deploymentHost) &&
     validString(deploymentId, web?.deploymentId) &&

@@ -1,6 +1,9 @@
 import { mkdir, open, readFile, rmdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { assessBackendFailure, assessBackendRelease } from './staging-backend-recovery.mjs';
+import {
+  assessBackendFailure,
+  assessBackendRelease,
+} from './staging-backend-recovery.mjs';
 import * as smokeChecks from '../packages/web/scripts/staging-smoke.mjs';
 import { fullRevision } from './staging-rollout-source.mjs';
 
@@ -267,8 +270,8 @@ export function createStagingRolloutAdapter({
         compatible: (web, backend) =>
           web === expected.web && backend === expected.backend,
       }),
-    async withExclusiveRollout(action) {
-      return ledger.withExclusiveRollout(async () => {
+    async withExclusiveRollout(action, confirmRecovery) {
+      async function execute() {
         active = true;
         try {
           return await action();
@@ -278,7 +281,8 @@ export function createStagingRolloutAdapter({
           revision = undefined;
           retainedDeployment = undefined;
         }
-      });
+      }
+      return ledger.withExclusiveRollout(execute, confirmRecovery);
     },
     async claim(request) {
       if (
@@ -341,11 +345,11 @@ export function createStagingRolloutAdapter({
       }),
     async deployBackend(candidate, release, now = Date.now) {
       await requireCurrent();
-      if (
-        release.kind === 'destructive' &&
-        !(await authorizeDestructive(release))
-      )
-        throw new Error('Destructive release authorization unavailable');
+      if (release.kind === 'destructive') {
+        if (!(await authorizeDestructive(release)))
+          throw new Error('Destructive release authorization unavailable');
+        await requireCurrent();
+      }
       const checked = { ...structuredClone(release), now: now() };
       if (!assessBackendRelease(checked).allowed) return false;
       return provider.deployBackend({ backendId, candidate, release: checked });

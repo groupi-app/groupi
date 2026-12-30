@@ -81,15 +81,31 @@ Chrome and Safari failures with `regressionConfirmed` on each affected attempt.
 Record `visual` and review failures with `visualRegressionConfirmed`. Explicit
 false resolves a diagnostic failure. Unknown outcomes hold release and
 confirmed regressions reset the streak. A verified runner outage before tests
-start requires `infrastructureConfirmed: true`, `testsStarted: false`, a failed
-job and a runner-probe receipt. Permit one diagnostic retry. Preserve every
-attempt and every approved deferral.
+start requires `infrastructureConfirmed: true`, `testsStarted: false` and a
+diagnostic runner-probe receipt with empty inventory and no process results.
+Supply `jobSteps` from the independent GitHub job read. Require the failed
+Docker check or successful “Record hosted Docker runner unavailable” step.
+The workflow handles that failure, so `jobSucceeded` can be true. Only one
+successful, safe `diagnosticOnly` retry may accompany the outage. It pauses
+the streak and grants no release eligibility. Preserve every attempt and
+every approved deferral.
 
 ### First-pass qualification
 
 `latest.releaseEligible` describes the current protected push's pre-deployment
-checks. It grants no publication authority. Credit additionally requires a
-verified automatic rollout, both smoke matrices and independent monitoring.
+checks. It grants no publication authority.
+
+Keep preflight observations outside the immutable final ledger. Supply
+`CONFIG.preflight` with its own protected `reports`, `manifests`, `checkpoint`
+and independent `expectedAttempts` under the same policy. Omit `hosted` from
+preflight manifests. A passing preflight is pending and preserves the count.
+Append the final manifest once to the final ledger. Retain both histories.
+The evaluator joins by run and attempt, requires matching revision, tree and
+generation in time order, and preserves failures and exceptions. A missing
+hosted result in a final manifest still cannot qualify.
+
+Credit also requires a verified automatic rollout, both smoke matrices and
+independent monitoring.
 The rollout coordinator currently returns an advisory result. A protected
 observer must independently verify the deployed pair, reuse proofs and
 configuration before recording a release. Never promote a rehearsal by

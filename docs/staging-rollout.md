@@ -86,7 +86,9 @@ before releasing it under owner review.
   candidate revisions, prior web deployment ID, retained code availability and
   recovery evidence. See [Backend recovery](staging-backend-recovery.md).
   `deployBackend` stamps the clean candidate checkout and uses credentials scoped
-  to the reviewed deployment. It waits until provider operations are complete or
+  to the reviewed deployment. After destructive authorization returns, recheck
+  the current head, release controls and exclusive writers before the final
+  synchronous backup freshness check and dispatch. It waits until provider operations are complete or
   a migration has reached a safe stopping point. An uncertain outcome holds the
   rollout for owner review. Runner retirement cannot imply provider cancellation.
 - `buildPreview` creates an immutable Vercel deployment with alias assignment
@@ -104,7 +106,11 @@ before releasing it under owner review.
   `restoreBackend` may redeploy prior code after the recovery policy allows it.
   It issues no data restores. `verifyRecoveredCompatibility` fails closed
   unless the verified hosted pair is still compatible, has approved public
-  configuration and passes the read-only browser checks.
+  configuration and passes the read-only browser checks. After a risky backend
+  write, verify the original snapshot again after recovery checks, including
+  when the new backend stays live or prior code is restored. Recheck 168 hours
+  of remaining coverage and any later deadline after terminal writer checks.
+  Keep the claim held if availability or retention is uncertain.
 - The protected adapter receives reviewed public smoke settings and Playwright
   browser types. Check the immutable preview against the verified backend
   before alias movement. Check both targets immediately after routing and

@@ -174,6 +174,13 @@ for (const field of ['isolationConfirmed', 'captureConfirmed']) {
     const attempt = input.browsers.webkit[0];
     attempt.jobSucceeded = false;
     attempt.infrastructureConfirmed = true;
+    attempt.jobSteps = [
+      {
+        name: 'Check hosted Docker runner before executing candidate code',
+        conclusion: 'failure',
+      },
+    ];
+    attempt.receipt.diagnosticOnly = true;
     attempt.testsStarted = false;
     Object.assign(attempt.receipt, {
       status: 'runner-unavailable',
@@ -284,7 +291,18 @@ test('only one retry after a confirmed pre-test outage is diagnostic', () => {
   const input = completeInput();
   const runs = input.browsers.webkit;
   const first = runs[0];
-  runs.push({ ...first, ordinal: 2 });
+  runs.push({
+    ...first,
+    ordinal: 2,
+    receipt: { ...first.receipt, diagnosticOnly: true },
+  });
+  first.jobSteps = [
+    {
+      name: 'Check hosted Docker runner before executing candidate code',
+      conclusion: 'failure',
+    },
+  ];
+  first.receipt.diagnosticOnly = true;
   first.jobSucceeded = false;
   first.infrastructureConfirmed = true;
   first.testsStarted = false;
@@ -334,6 +352,14 @@ test('approved browser skips stay visible without first-pass credit', () => {
   const report = validateStagingReport(input, policy);
   assert.equal(report.desktop[0].attempts[0].status, 'passed-with-exceptions');
   assert.equal(report.status, 'pause');
+  delete input.hosted;
+  const config = { exceptions: policy };
+  const result = evaluateStagingQualification({
+    ...history([completeInput()], config),
+    preflight: history([input], config),
+  });
+  assert.equal(result.latest.status, 'pause');
+  assert.equal(result.count, 0);
 });
 
 test('both smoke matrices and monitor must cover the five minute window for the same rollout', () => {
@@ -517,4 +543,111 @@ test('manual and candidate rollouts cannot borrow push eligibility', () => {
     assert.equal(result.latest.releaseEligible, false);
     assert.equal(result.count, 0);
   }
+});
+
+test('a mutable branch alias cannot prove an immutable rollout', () => {
+  const input = completeInput();
+  input.hosted.rollout.pair.web.deploymentHost =
+    'groupi-git-test-team.vercel.app';
+  const result = evaluateStagingQualification(history([input]));
+  assert.equal(result.latest.hosted.pairVerified, false);
+  assert.equal(result.count, 0);
+});
+
+test('protected preflight preserves nine passes and the same attempt can finalize once', () => {
+  const previous = Array.from({ length: 9 }, (_, index) =>
+    completeInput(outcome(index + 1))
+  );
+  const candidate = completeInput();
+  const pre = structuredClone(candidate);
+  delete pre.hosted;
+  const evaluate = finals =>
+    evaluateStagingQualification({
+      ...history(finals),
+      preflight: history([pre]),
+    });
+  const pending = evaluate(previous);
+  assert.equal(pending.count, 9);
+  assert.equal(pending.latest.status, 'pending');
+  assert.equal(pending.latest.releaseEligible, true);
+  assert.equal(pending.current, false);
+  const final = evaluate([...previous, candidate]);
+  assert.equal(final.count, 10);
+  assert.equal(final.current, true);
+  pre.ci.status = 'failure';
+  for (const finals of [previous, [...previous, candidate]]) {
+    const result = evaluate(finals);
+    assert.equal(result.count, 0);
+    assert.equal(result.latest.status, 'reset');
+    assert.equal(result.latest.releaseEligible, false);
+  }
+});
+
+test('a handled Docker outage and one successful diagnostic retry only pause qualification', () => {
+  const input = completeInput();
+  const runs = input.browsers.chromium;
+  const first = runs[0];
+  const retry = structuredClone(first);
+  retry.ordinal = 2;
+  retry.receipt.diagnosticOnly = true;
+  runs.push(retry);
+  first.infrastructureConfirmed = true;
+  first.testsStarted = false;
+  first.jobSteps = [
+    { name: 'Record hosted Docker runner unavailable', conclusion: 'success' },
+  ];
+  Object.assign(first.receipt, {
+    attempt: 'groupi-proof-' + '0'.repeat(20),
+    status: 'runner-unavailable',
+    phase: 'runner-probe',
+    diagnosticOnly: true,
+    isolated: false,
+    captureVerified: false,
+    fixtureRetired: false,
+    elapsedSeconds: 0,
+    startupSeconds: 0,
+    preparationSeconds: 0,
+    diskAvailableKiB: 0,
+    inventory: { status: 'incomplete', expectedCases: [], cases: {} },
+  });
+  const evaluate = () =>
+    evaluateStagingQualification(history([completeInput(outcome(9)), input]));
+  const result = evaluate();
+  assert.equal(result.latest.status, 'pause');
+  assert.equal(result.latest.releaseEligible, false);
+  assert.equal(result.count, 1);
+  first.jobSteps[0].conclusion = 'skipped';
+  assert.equal(evaluate().latest.status, 'blocked');
+  first.jobSteps[0].conclusion = 'success';
+  first.jobSteps.push({
+    name: 'Run selected project in a disposable local stack',
+    conclusion: 'failure',
+  });
+  assert.equal(evaluate().latest.status, 'blocked');
+  first.jobSteps.pop();
+  first.testsStarted = true;
+  assert.equal(evaluate().latest.status, 'blocked');
+  first.testsStarted = false;
+  retry.receipt.status = 'failed';
+  retry.receipt.inventory.status = 'failed';
+  retry.receipt.inventory.cases = { ['a'.repeat(64)]: ['failed'] };
+  assert.equal(evaluate().latest.status, 'reset');
+});
+
+test('preflight identity must match and supersession cannot hide a blocked final', () => {
+  const final = completeInput();
+  const pre = structuredClone(final);
+  delete pre.hosted;
+  const evaluate = () =>
+    evaluateStagingQualification({
+      ...history([final]),
+      preflight: history([pre]),
+    });
+  pre.tree = revision(30);
+  assert.throws(evaluate, /Conflicting staging preflight/);
+  pre.tree = final.tree;
+  pre.superseded = true;
+  final.hosted.rollout.pair.web.deploymentHost =
+    'groupi-git-test-team.vercel.app';
+  assert.equal(evaluate().latest.status, 'blocked');
 });
