@@ -3,6 +3,10 @@ import { expect } from 'vitest';
 import schema from '../schema';
 import { Id } from '../_generated/dataModel';
 
+export function futureEventTime() {
+  return new Date(Date.now() + 7 * 86_400_000).toISOString();
+}
+
 // Extract API references to avoid deep type instantiation
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const api: any = require('../_generated/api').api;
