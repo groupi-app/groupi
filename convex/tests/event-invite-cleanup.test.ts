@@ -1,7 +1,11 @@
 import { expect, it } from 'vitest';
 import { api } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
-import { createTestInstance, createTestUser } from './test_helpers';
+import {
+  createTestInstance,
+  createTestUser,
+  futureEventTime,
+} from './test_helpers';
 
 it.each(['event', 'account responsibility'] as const)(
   '%s deletion removes all invitation states only for the deleted Event',
@@ -14,14 +18,14 @@ it.each(['event', 'account responsibility'] as const)(
       api.events.mutations.createEvent,
       {
         title: 'Delete this Event',
-        chosenDateTime: '2027-01-01T12:00:00Z',
+        chosenDateTime: futureEventTime(),
       }
     );
     const retained = await owner.auth.mutation(
       api.events.mutations.createEvent,
       {
         title: 'Keep this Event',
-        chosenDateTime: '2027-01-01T12:00:00Z',
+        chosenDateTime: futureEventTime(),
       }
     );
     const invitationIds = [];

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { api, components } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 const paginationOpts = { numItems: 20, cursor: null };
 describe('authenticated Group moderation', () => {
   it('keeps owner-only appointments separate from ordinary member management and Events', async () => {
@@ -12,7 +12,7 @@ describe('authenticated Group moderation', () => {
     const member = await createAuthAccount(t, 'mod-member');
     const independentEvent = await member.auth.mutation(
       api.events.mutations.createEvent,
-      { title: 'Independent Event', chosenDateTime: '2027-01-01T12:00:00Z' }
+      { title: 'Independent Event', chosenDateTime: futureEventTime() }
     );
     const independentBefore = await t.run(ctx =>
       ctx.db.get(independentEvent.membershipId)
