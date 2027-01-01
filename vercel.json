@@ -13,6 +13,7 @@
       "codex/management-ui-refinement": false,
       "codex/report-bug-test": false,
       "codex/deps-hono-41326": false,
+      "codex/test-glob-1406": false,
       "codex/release-lock-resolution": false,
       "codex/portal-learning-spec": false,
       "codex/red-room-status-return": false,
@@ -25,7 +26,7 @@
       "codex/preview-cron-policy": false,
       "codex/shared-test-582": false,
       "codex/test-http-proxy-2012": false,
-      "codex/test-glob-1406": false
+      "codex/test-hosted-adapters": false
     }
   }
 }
