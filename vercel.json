@@ -26,6 +26,7 @@
       "codex/preview-cron-policy": false,
       "codex/shared-test-582": false,
       "codex/test-http-proxy-2012": false,
+      "codex/test-zod-466": false,
       "codex/test-hosted-adapters": false
     }
   }
