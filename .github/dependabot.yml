@@ -2,6 +2,7 @@ version: 2
 updates:
   # Root and all packages (pnpm monorepo)
   - package-ecosystem: 'npm'
+    target-branch: 'test'
     directories:
       - '/'
       - '/packages/web'
@@ -29,6 +30,7 @@ updates:
 
   # GitHub Actions
   - package-ecosystem: 'github-actions'
+    target-branch: 'test'
     directory: '/'
     schedule:
       interval: 'weekly'
