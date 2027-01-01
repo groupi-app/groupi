@@ -226,12 +226,24 @@ test('Vercel skips automatic deployments for the Shared TEST integration branch'
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   assert.equal(config.git.deploymentEnabled['codex/shared-test-582'], false);
   assert.equal(
+    config.git.deploymentEnabled['codex/test-provider-preflight'],
+    false
+  );
+  assert.equal(
     config.git.deploymentEnabled['codex/test-hosted-adapters'],
     false
   );
 });
 
 for (const environment of ['preview', 'production']) {
+  test(`Provider preflight branch blocks manual ${environment} builds`, t => {
+    const build = harness(t, null, {
+      VERCEL_GIT_COMMIT_REF: 'codex/test-provider-preflight',
+      VERCEL_ENV: environment,
+    });
+    assert.equal(build.run().status, 1);
+    assert.deepEqual(build.calls(), []);
+  });
   test(`Hosted adapters branch blocks manual ${environment} builds`, t => {
     const build = harness(t, null, {
       VERCEL_GIT_COMMIT_REF: 'codex/test-hosted-adapters',
