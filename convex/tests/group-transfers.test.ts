@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { api, components } from '../_generated/api';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 async function fixture() {
   const t = createTestInstance();
@@ -24,7 +24,7 @@ it('requires recipient consent and atomically changes one owner without changing
   const f = await fixture();
   const event = await f.owner.auth.mutation(api.events.mutations.createEvent, {
     title: 'Independent',
-    chosenDateTime: '2027-01-01T12:00:00Z',
+    chosenDateTime: futureEventTime(),
   });
   const before = await f.t.run(ctx =>
     ctx.db
@@ -156,7 +156,7 @@ it('explicit retirement purges private Group records but preserves independent E
   });
   const event = await f.recipient.auth.mutation(
     api.events.mutations.createEvent,
-    { title: 'Independent', chosenDateTime: '2027-01-01T12:00:00Z' }
+    { title: 'Independent', chosenDateTime: futureEventTime() }
   );
   await f.owner.auth.mutation(api.groupTransfers.mutations.offer, {
     groupId: f.groupId,

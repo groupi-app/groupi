@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { api, components, internal } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 
 async function actor(
   t: ReturnType<typeof createTestInstance>,
@@ -106,7 +106,7 @@ it('admits before required onboarding, gates ordinary roster, and preserves reco
     await body(await mod.request(base + '/responses'));
     const event = await member.auth.mutation(api.events.mutations.createEvent, {
       title: 'Independent',
-      chosenDateTime: '2027-01-01T12:00:00Z',
+      chosenDateTime: futureEventTime(),
     });
     expect(
       await member.auth.query(api.events.queries.getEventHeader, {
