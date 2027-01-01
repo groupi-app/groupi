@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import { api } from '../_generated/api';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 it('application approval immediately admits and prompts required onboarding without re-admission on terminal replay', async () => {
   vi.useFakeTimers();
   try {
@@ -68,7 +68,7 @@ it('application approval immediately admits and prompts required onboarding with
       api.events.mutations.createEvent,
       {
         title: 'Independent membership',
-        chosenDateTime: '2027-01-01T12:00:00Z',
+        chosenDateTime: futureEventTime(),
       }
     );
     expect(

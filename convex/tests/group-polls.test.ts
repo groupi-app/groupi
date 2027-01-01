@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../_generated/api';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 const instances: ReturnType<typeof createTestInstance>[] = [];
 beforeEach(() => vi.useFakeTimers());
@@ -398,7 +398,7 @@ it('preserves own snapshots after leave and disabled type without exposing new p
   });
   const event = await member.auth.mutation(api.events.mutations.createEvent, {
     title: 'Independent',
-    chosenDateTime: '2027-01-01T12:00:00Z',
+    chosenDateTime: futureEventTime(),
   });
   await member.auth.mutation(api.groupModeration.mutations.leaveGroup, {
     groupId,

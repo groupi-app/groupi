@@ -849,6 +849,8 @@ describe('Attendance privacy, validation and scheduling lifecycle', () => {
     ).toBe(403);
   });
   it('validates offset/calendar/future/end and cross-event poll selection with unchanged event state', async () => {
+    // Keep the explicit offset examples in the future under this suite's fake timers.
+    vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
     const { organizer, eventId, event, start } = await fixture();
     const option = event.potentialDateTimeOptions[0];
     const invalid = [
