@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
 
 afterEach(() => {
@@ -213,7 +213,7 @@ it('enumerates every responsibility by paginated owner principal and rechecks ow
     await owner.auth.mutation(api.groups.mutations.createGroup, { name });
   const event = await owner.auth.mutation(api.events.mutations.createEvent, {
     title: 'Owned Event',
-    chosenDateTime: '2027-01-01T12:00:00Z',
+    chosenDateTime: futureEventTime(),
   });
   const first = await owner.auth.query(
     api.accountResolution.queries.listOwned,
@@ -247,7 +247,7 @@ it('enumerates every responsibility by paginated owner principal and rechecks ow
   ).toEqual({ hasOwnedGroups: false, hasOwnedEvents: false, canDelete: true });
   await owner.auth.mutation(api.events.mutations.createEvent, {
     title: 'New responsibility',
-    chosenDateTime: '2027-01-01T12:00:00Z',
+    chosenDateTime: futureEventTime(),
   });
   await expect(
     owner.auth.mutation(api.users.mutations.deleteUserAccount, {
@@ -274,7 +274,7 @@ it('admin deletion applies the current creator guard and retains orphan-profile 
   });
   const event = await owner.auth.mutation(api.events.mutations.createEvent, {
     title: 'No admin succession',
-    chosenDateTime: '2027-01-01T12:00:00Z',
+    chosenDateTime: futureEventTime(),
   });
   await expect(
     admin.auth.mutation(api.admin.mutations.deletePerson, {
@@ -360,7 +360,7 @@ it('pages current Events and live eligible transfer members without exposing for
       (
         await owner.auth.mutation(api.events.mutations.createEvent, {
           title,
-          chosenDateTime: '2027-01-01T12:00:00Z',
+          chosenDateTime: futureEventTime(),
         })
       ).eventId
     );
@@ -436,7 +436,7 @@ it('explicit Event responsibility deletion removes its image as well as resource
   const owner = await createAuthAccount(t, 'image-owner');
   const event = await owner.auth.mutation(api.events.mutations.createEvent, {
     title: 'Image cleanup',
-    chosenDateTime: '2027-01-01T12:00:00Z',
+    chosenDateTime: futureEventTime(),
   });
   const imageId = await t.run(async ctx => {
     const image = await ctx.storage.store(

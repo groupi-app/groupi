@@ -6,7 +6,7 @@ import { listForPerson } from '../accountResolution/model';
 import { listForms } from '../groupForms/queries';
 import { list } from '../groupForms/model';
 import { createAuthAccount, registerBetterAuth } from './auth.helpers';
-import { createTestInstance } from './test_helpers';
+import { createTestInstance, futureEventTime } from './test_helpers';
 
 // convex-test omits the optional metadata emitted by hosted Convex and does not
 // validate function returns. Keep its real data/auth/queries, but reproduce the
@@ -64,7 +64,7 @@ it.each(['GROUP', 'EVENT'] as const)(
       else
         await owner.auth.mutation(api.events.mutations.createEvent, {
           title,
-          chosenDateTime: '2027-01-01T12:00:00Z',
+          chosenDateTime: futureEventTime(),
         });
     }
     const first = await t.run(ctx =>
