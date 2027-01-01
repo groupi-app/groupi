@@ -25,7 +25,8 @@
       "codex/event-description-invite-timezone": false,
       "codex/preview-cron-policy": false,
       "codex/shared-test-582": false,
-      "codex/test-http-proxy-2012": false
+      "codex/test-http-proxy-2012": false,
+      "codex/test-hosted-adapters": false
     }
   }
 }
