@@ -7,6 +7,7 @@
     "deploymentEnabled": {
       "codex/test-future-event-fixtures": false,
       "codex/deps-convex-148": false,
+      "codex/test-babel-7296": false,
       "codex/cli-single-macos": false,
       "codex/shared-feed-readiness": false,
       "codex/shared-content-creation": false,
