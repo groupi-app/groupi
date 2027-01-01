@@ -225,9 +225,21 @@ test('preview branch names that normalize to test cannot target shared TEST', t 
 test('Vercel skips automatic deployments for the Shared TEST integration branch', () => {
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   assert.equal(config.git.deploymentEnabled['codex/shared-test-582'], false);
+  assert.equal(
+    config.git.deploymentEnabled['codex/test-hosted-adapters'],
+    false
+  );
 });
 
 for (const environment of ['preview', 'production']) {
+  test(`Hosted adapters branch blocks manual ${environment} builds`, t => {
+    const build = harness(t, null, {
+      VERCEL_GIT_COMMIT_REF: 'codex/test-hosted-adapters',
+      VERCEL_ENV: environment,
+    });
+    assert.equal(build.run().status, 1);
+    assert.deepEqual(build.calls(), []);
+  });
   test(`Shared TEST integration branch blocks manual ${environment} builds`, t => {
     const build = harness(t, null, {
       VERCEL_GIT_COMMIT_REF: 'codex/shared-test-582',
