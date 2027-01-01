@@ -25,7 +25,7 @@ echo "VERCEL_GIT_COMMIT_REF: $VERCEL_GIT_COMMIT_REF"
 
 # Keep review branches offline even if a build is requested manually.
 case "$VERCEL_GIT_COMMIT_REF" in
-  codex/preview-cron-policy|codex/shared-test-582|codex/test-hosted-adapters)
+  codex/preview-cron-policy|codex/shared-test-582|codex/test-hosted-adapters|codex/test-provider-preflight)
     echo "Error: deployments are held for $VERCEL_GIT_COMMIT_REF"
     exit 1
     ;;
