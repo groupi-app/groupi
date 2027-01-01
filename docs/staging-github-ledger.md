@@ -1,9 +1,11 @@
 # Shared TEST GitHub release ledger
 
 [Phase 4](shared-test-release-plan.md) remains offline. The
-[ledger](../scripts/staging-github-ledger.mjs) has no network client,
-credentials, workflow or bootstrap operation. Run
-`node --test scripts/staging-github-ledger.test.mjs` for in-memory checks.
+[ledger](../scripts/staging-github-ledger.mjs) has an inactive
+[GitHub transport](../scripts/staging-github-transport.mjs) with no default
+credentials, network binding or bootstrap operation. Run
+`node --test scripts/staging-github-ledger.test.mjs scripts/staging-github-transport.test.mjs`
+for in-memory checks.
 
 ## Controller contract
 
@@ -35,6 +37,20 @@ file ledger or POSIX rehearsal. Only trusted controller code may call it.
 The proposed branch is `groupi-app/groupi` at `shared-test-ledger`.
 Provisioning requires separate approval. The initial `releases.json` must
 contain exactly `[]`. Preserve compact JSON bytes, key order and all entries.
+
+Use a dedicated branch containing only this regular file. Supply the protected
+controller's `stagingGitHubTransport({ fetcher, token, verifyHead })` to both
+release and monitor ledgers. The fetcher must honor redirect rejection and
+timeouts without retries. The transport targets GitHub GraphQL, binds the
+ref ID and expected commit, and refuses files over 512 KiB. Monitor growth
+before reaching that limit. Never truncate history to regain capacity.
+
+For each read and immediately before writing, `verifyHead` receives
+`{ repositoryNameWithOwner, repositoryId, branchName, path, refId, oid, contents }`.
+Return literal true only after independently checking branch protection,
+publisher identity and history continuity against a trusted checkpoint.
+The transport cannot supply this authority. Hosted schema compatibility,
+permissions and checkpoint persistence still require a disposable rehearsal.
 
 - `transport.readHead({repositoryNameWithOwner, branchName, path})` returns
   `{oid, contents}` with complete UTF-8 text at that exact commit. Reject

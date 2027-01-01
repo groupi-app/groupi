@@ -6,6 +6,7 @@
   "git": {
     "deploymentEnabled": {
       "codex/deps-convex-148": false,
+      "codex/test-babel-7296": false,
       "codex/cli-single-macos": false,
       "codex/shared-feed-readiness": false,
       "codex/shared-content-creation": false,
@@ -25,7 +26,7 @@
       "codex/preview-cron-policy": false,
       "codex/shared-test-582": false,
       "codex/test-http-proxy-2012": false,
-      "codex/test-babel-7296": false
+      "codex/test-hosted-adapters": false
     }
   }
 }
