@@ -46,8 +46,14 @@ check for existing writers even when the protected jobs are disabled.
 3. Prove durable [release claims](staging-github-ledger.md), independent
    checkpoints, versioned [owner controls](staging-rollout.md#owner-controls)
    and mutual exclusion with [monitoring](staging-monitor.md). These are
-   adapter contracts. The GitHub ledger lacks a network transport and cannot
-   supply the monitor lease. Rehearse rejection, lost acknowledgements,
+   adapter contracts. The [release entry point](../scripts/staging-protected-release.mjs)
+   binds an independently authenticated controller to the push, merge and
+   approval. The [monitor entry point](../scripts/staging-protected-monitor.mjs)
+   requires a separately authenticated scheduled run. Both must use the same
+   [ledger transport](../scripts/staging-github-transport.mjs). No hosted
+   caller supplies these identities, provider operations or credentials yet.
+   Keep incident writes under a separate identity with a complete issue
+   inventory and no write retries. Rehearse rejection, lost acknowledgements,
    interrupted migrations, prior-client compatibility and recovery with
    disposable synthetic data. Verify retention and cost before provisioning.
 4. Obtain separate owner decisions for hosted changes and rehearsals,
